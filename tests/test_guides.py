@@ -134,3 +134,15 @@ def test_the_worked_example_works(tmp_path: Path):
     assert not wrong and tried >= 9, "\n".join(wrong)
     for constant in (Judged(True, "x"), Judged(False, "x"), None):
         assert cases.problems(adapter, {**functions, "apt_own_updates": lambda row, see, constant=constant: constant})[1]
+
+
+def test_every_message_in_the_guide_is_one_of_the_program():
+    """Words in capitals and everything that changes from case to case are left out. What stays between them has to stand in the code."""
+    code = " ".join(path.read_text(encoding="utf-8") for path in ROOT.glob("usvaf/**/*.py"))
+    code = re.sub(r"\{[^{}]*\}", "\0", code.replace("`", "").replace("\\n", " "))
+    text = (ROOT / "docs/troubleshooting.md").read_text(encoding="utf-8")
+    messages = [message for row in re.findall(r"^\| (`.+?) \| ", text, re.M) for message in re.findall(r"`([^`]+)`", row)]
+    assert len(messages) > 35
+    parts = [(message, part.strip()) for message in messages for part in re.split(r"[A-Z]{2,}(?!\w)|\.\.\.|\d+|~/\.usvaf|deep|standard", message)]
+    wrong = [f"{message}: {part}" for message, part in parts if len(part) > 5 and part not in code]
+    assert not wrong, "\n".join(wrong)

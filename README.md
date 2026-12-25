@@ -6,13 +6,13 @@ A read-only security check for a company's own servers, storage, directories and
 2. **What is weak and what lies open**, the worst first, with the repair and what the repair can break.
 3. **What could not be checked.** That stands on top and never counts as fine.
 
-**State: under construction.** Many checks were only tried on examples from makers' documents. [docs/products.md](docs/products.md) says for each product what it was tried on.
+**State: under construction.** Many checks were only tried on makers' examples: see [docs/products.md](docs/products.md).
 
 ## What it never does
 
 - It changes nothing, tries no exploits and guesses no passwords. Every line that it may send stands in `checks/`: `usvaf admin questions` prints them.
 - It asks nothing without a written approval with an end, and signs in nowhere before you compared the key of the system.
-- It sends nothing about your systems to anybody. There is no server and no account.
+- It sends nothing about your systems to anybody.
 - It never says "secure". A pass means: at this moment, for this question, on this system.
 
 Only check systems whose owner has allowed it in writing.
@@ -27,26 +27,26 @@ Linux, or Windows with WSL, and Python 3.10 or newer. As yourself, not as root:
 
 ## A first scan in ten minutes
 
-Your own computer is the first system. It needs a running SSH server (`sudo apt install openssh-server`). Every address that begins with 127 is the computer itself.
-We take 127.23.0.1, because services that listen on 127.0.0.1 alone are not open to others. Name a folder of your own instead of `/srv/projects`, and a group that may use it.
+Your own computer is the first system. It needs an SSH server (`sudo apt install openssh-server`). 127.23.0.1 is the computer itself.
+We do not take 127.0.0.1, because services that listen there alone are not open to others. Name a folder and a group of your own.
 
     ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf
     usvaf target add this-computer 127.23.0.1 --class ubuntu --login check --root
     usvaf approve this-computer --network 127.23.0.1 --by "Ana Example" --reference TICKET-1
     usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub > make-account.sh
 
-Read `make-account.sh`, then run it as root: `sudo sh make-account.sh`. It makes an account whose key can ask the listed questions and nothing else. Then:
+Read `make-account.sh`, then run it as root: `sudo sh make-account.sh`. Its account can ask the listed questions and nothing else. Then:
 
     usvaf credential add check --kind key --for this-computer --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
     usvaf data add projects --title "the project files" --place this-computer:/srv/projects --may group:project-a
     usvaf doctor
     usvaf scan
 
-`usvaf doctor` shows the key of the SSH server and asks whether it is the right one. If it says that the lock does not work, it also prints the repair.
+`usvaf doctor` asks whether the key of the SSH server is the right one. If its lock does not work, it prints the repair.
 
 ## What comes out
 
-From a practice server, shortened. The same as a web page lies in `~/.usvaf/results`.
+From a practice server, shortened. A web page with all of it lies in `~/.usvaf/results`.
 
 ```text
 1 person who should not can reach the project files. 3 of 14 kinds of ways were asked. Not asked: smb, snapshot, copy, backup, ...
@@ -78,7 +78,7 @@ Repairs that close the ways, best first
 | [docs/report.md](docs/report.md) | how to read a report |
 | [docs/products.md](docs/products.md) | every product: how it is asked, what it was tried on, which account it needs |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | what a message means and what to do |
-| [docs/windows.md](docs/windows.md), [docs/homes.md](docs/homes.md), [docs/open-places.md](docs/open-places.md), [docs/tools.md](docs/tools.md) | Windows, passwords in home directories, open places, other scanners |
+| [windows](docs/windows.md), [homes](docs/homes.md), [open-places](docs/open-places.md), [tools](docs/tools.md) | Windows, passwords in home directories, open places, other scanners |
 | [docs/threat-model.md](docs/threat-model.md) | what could go wrong with this tool itself |
 | [docs/design.md](docs/design.md), [docs/new-product.md](docs/new-product.md) | how it is built, and how to add a product |
 

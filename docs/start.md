@@ -123,6 +123,8 @@ Is it the same? [y/N] y
 build-a: ssh, the key is stored now
 ```
 
+If the first line says that the lock does not work, the lines after it repair it. On Ubuntu since 23.10 that is the normal case.
+
 Run that `ssh-keygen` line on the server itself, by its console or by a way that you trust. Without a stored key nobody signs in there.
 `usvaf doctor` ends with 0 when all is ready, else with 1.
 
@@ -178,7 +180,7 @@ In another terminal, or by any program that can create a file:
 usvaf admin stop
 ```
 
-It lays the file `~/.usvaf/STOP`. Every run looks for it before each question. What was already sent runs to its end, so a run ends within seconds: 12 in our try.
+It lays the file `~/.usvaf/STOP`. Every run looks for it before each question. What was already sent runs to its end, so a run ends within some seconds.
 The systems that were cut off stand under "NOT ASSESSED", and the exit code is 4. Nothing runs again before `usvaf admin go`.
 
 ## 11. Every week by itself
