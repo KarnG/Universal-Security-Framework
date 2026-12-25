@@ -88,7 +88,7 @@ checks:
   CS-ADMIN-PASSWORD:
     each: people
     from: [root]
-    may_miss: [users.is2faenabled, users.is2famandated, users.usersource, machines.account, machines.domainid, machines.project, machines.projectid, accounts.apikeyaccess]
+    may_miss: [users.usersource, machines.projectid]
     object: "{who}"
     class: admin.password_only
     weight: high
@@ -117,7 +117,7 @@ checks:
     tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
     broken_by: {permissions: ['"rolename": "Operators", "rule": "listVirtualMachines"', '"rolename": "Operators", "rule": "*"']}
     also:
-      - {what: a rule behind a rule that denies all, change: {permissions: ['"rolename": "Operators", "rule": "*", "permission": "deny"}', '"rolename": "Operators", "rule": "*", "permission": "deny"}, {"id": "p19", "roleid": "r5", "rolename": "Operators", "rule": "*", "permission": "allow"}']}, want: pass}
+      - {what: a rule behind a rule that denies all, change: {permissions: ['"rule": "startVirtualMachine", "permission": "allow"}, {"id": "p14", "roleid": "r5", "rolename": "Operators", "rule": "*", "permission": "deny"', '"rule": "*", "permission": "deny"}, {"id": "p14", "roleid": "r5", "rolename": "Operators", "rule": "*", "permission": "allow"']}, want: pass}
   CS-SOURCE-ANY:
     each: sources
     from: [sources_on]
@@ -148,8 +148,9 @@ checks:
     also:
       - {what: so many that it does not matter, change: {attempts: ['"value": "5"', '"value": "1000"']}, want: fail}
   CS-SAML-UNSIGNED:
-    each: saml
-    from: [saml_signed]
+    each: saml_signed
+    from: [saml]
+    excused_by: [saml]
     object: "saml2.check.signature"
     class: login.forged_token
     weight: critical
@@ -210,8 +211,8 @@ checks:
   CS-TIER-OPEN:
     each: tier_rules
     from: [networks, root]
+    excused_by: [networks]
     empty: {pass_if: root}
-    may_miss: [tier_rules.startport, tier_rules.endport, networks.aclid]
     object: "{aclname}/{number}"
     class: network.open_to_all
     weight: high
@@ -228,7 +229,6 @@ checks:
     each: groups
     from: [root]
     empty: {pass_if: root}
-    may_miss: [groups.ingressrule, groups.ingressrule.cidr, groups.ingressrule.startport, groups.ingressrule.endport]
     object: "{name}"
     class: network.open_to_all
     weight: high
@@ -242,8 +242,8 @@ checks:
   CS-TEMPLATE-PUBLIC:
     each: templates
     from: [accounts, root]
+    excused_by: [accounts]
     empty: {pass_if: root}
-    may_miss: [templates.account, templates.domainid]
     object: "{name}"
     class: data.public_image
     weight: medium
@@ -258,7 +258,7 @@ checks:
     each: networks
     from: [root]
     empty: {pass_if: root}
-    may_miss: [networks.egressdefaultpolicy]
+    may_miss: [networks.vpcid]
     depth: standard
     object: "{name}"
     class: network.egress_open

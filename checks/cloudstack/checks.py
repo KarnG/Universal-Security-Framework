@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from functools import lru_cache
 
 from usvaf.readers import Odd
@@ -94,7 +95,7 @@ def _may(role, command: str, see) -> bool:
 
 @lru_cache(maxsize=2)
 def _powers(see) -> dict[str, str]:
-    """role -> how somebody with this role gets at the files of the machines in his reach. An empty text: not at all."""
+    """role -> how somebody with this role gets at the files of the machines in their reach. An empty text: not at all."""
     out = {}
     for role in see.all("roles"):
         found = next((words for commands, words in WAYS_IN if all(_may(role, command, see) for command in commands)), "")
@@ -134,7 +135,7 @@ def _owned(machine) -> tuple[str, str]:
 
 
 def people(user, see) -> dict | None:
-    """One row for each user: which machines he gets at, and what he needs to sign in."""
+    """One row for each user: which machines they get at, and what they need to sign in."""
     kind, role = user["accounttype"], user["roleid"]
     if kind not in range(5):
         raise NotProved("a kind of account that is not known here")
@@ -176,7 +177,7 @@ def fact_account(user, see) -> dict | None:
 
 
 def _part(person, see) -> str:
-    """Somebody who gets at some machines only has a system of his own, so that the others stay closed."""
+    """Somebody who gets at some machines only has a system of their own, so that the others stay closed."""
     name = see.one("target")["name"]
     return name if person["all"] else f"{name}, the part of {person['who']}"
 
@@ -188,18 +189,26 @@ def fact_admin(person, see) -> dict | None:
     return {"system": _part(person, see), "who": person["who"], "kind": "account", "how": person["how"], **({"second_factor": second} if second is not None else {})}
 
 
-def _holds(system: str, wanted: set[str] | None, see) -> list[dict]:
-    """The names and addresses by which others know these machines."""
-    here, names, silent = {"system": system, "kind": "hypervisor"}, set(), []
+@lru_cache(maxsize=2)
+def _known(see) -> dict[str, tuple[str, set[str]]]:
+    """machine -> its name and its addresses."""
+    out = {}
     for machine in see.all("machines"):
-        if wanted is not None and machine["id"] not in wanted:
-            continue
         cards = machine.maybe("nic") or ()
-        addresses = {card.maybe(field) for card in cards for field in ("ipaddress", "ip6address", "publicip")} | {extra["ipaddress"] for card in cards for extra in card.maybe("secondaryip") or ()} | {machine.maybe("publicip")}
-        names |= {machine["name"], *(address for address in addresses if address)}
-        if not any(addresses):
-            silent.append(machine["name"])
-    return [{**here, "hosts": sorted(names)}] + ([{**here, "gap": f"{len(silent)} machines have no address here, so they are known by name only: {some(silent)}"}] if silent else [])
+        found = {card.maybe(field) for card in cards for field in ("ipaddress", "ip6address", "publicip")} | {extra["ipaddress"] for card in cards for extra in card.maybe("secondaryip") or ()} | {machine.maybe("publicip")}
+        out[machine["id"]] = (machine["name"], {address for address in found if address})
+    return out
+
+
+def _holds(system: str, wanted: set[str] | None, see) -> list[dict]:
+    """The names and addresses by which others know these machines. Closed networks often use the same addresses, so one that stands at
+    several machines says nothing."""
+    here, known = {"system": system, "kind": "hypervisor"}, _known(see)
+    often = Counter(word for name, addresses in known.values() for word in {name, *addresses})
+    mine = [known[one] for one in known if wanted is None or one in wanted]
+    silent = [name for name, addresses in mine if not any(often[address] == 1 for address in addresses)]
+    out = [{**here, "hosts": sorted({word for name, addresses in mine for word in {name, *addresses} if often[word] == 1})}]
+    return out + ([{**here, "gap": f"{len(silent)} machines have no address of their own here, so they are known by name at most: {some(silent)}"}] if silent else [])
 
 
 def fact_runs(version, see) -> list[dict]:
@@ -265,10 +274,11 @@ def cs_guessing(setting, see) -> Judged:
 
 
 def cs_saml_unsigned(setting, see) -> Judged:
-    if not _yes(setting["value"]):
-        return Judged(True, "nobody signs in by SAML")
-    signed = _yes(see.one("saml_signed")["value"])
-    return Judged(signed, "signatures are checked" if signed else "signatures are not checked")
+    if _yes(setting["value"]):
+        return Judged(True, "signatures are checked")
+    if not _yes(see.one("saml")["value"]):
+        return Judged(True, "signatures would not be checked, but nobody signs in by SAML")
+    return Judged(False, "signatures are not checked")
 
 
 def cs_console_plain(setting, see) -> Judged:
@@ -334,7 +344,12 @@ def cs_tier_open(rule, see) -> Judged:
 def cs_group_open(group, see) -> Judged:
     if not group["virtualmachinecount"]:
         return _good(see, "no machine uses it")
-    found = {port for rule in group.maybe("ingressrule") or () if rule.maybe("cidr") and _wide(rule["cidr"]) and (port := _reaches(rule["protocol"], rule.maybe("startport"), rule.maybe("endport")))}
+    found = set()
+    for rule in group["ingressrule"]:
+        if rule.maybe("cidr") is None and rule["securitygroupname"]:      # lets in the machines of another group
+            continue
+        if _wide(rule["cidr"]) and (open_ := _reaches(rule["protocol"], rule.maybe("startport"), rule.maybe("endport"))):
+            found.add(open_)
     return Judged(False, f"everybody reaches {some(sorted(found))}") if found else _good(see, "nothing delicate is open to all")
 
 
@@ -350,7 +365,7 @@ def cs_template_public(template, see) -> Judged | None:
 
 
 def cs_egress_any(network, see) -> Judged | None:
-    if network.maybe("egressdefaultpolicy") is None:
+    if network["type"] != "Isolated" or network.maybe("vpcid"):      # the others have no such setting, a VPC has lists of rules
         return None
     free = _yes(network["egressdefaultpolicy"])
     return Judged(False, "everything may go out unless a rule denies it") if free else _good(see, "only what a rule allows")
