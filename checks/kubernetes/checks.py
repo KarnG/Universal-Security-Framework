@@ -228,7 +228,18 @@ def _may(rules: list[dict], verbs: set[str], group: str, resource: str, name: st
 
 
 def _names(rules: list[dict], verbs: set[str], group: str, resource: str) -> set[str]:
-    return {name for rule in rules if verbs & set(rule["verbs"]) and {"*", group} & set(rule["groups"]) and {"*", resource} & set(rule["resources"]) for name in rule["only"]}
+    """The single objects for which a rule gives this right."""
+    return {name for rule in rules for name in rule["only"] if _may([rule], verbs, group, resource, name)}
+
+
+def _one_or_all(rules: list[dict], verbs: set[str], group: str, resource: str) -> bool:
+    """One object is enough: whoever may change a single deployment starts any program with it."""
+    return _may(rules, verbs, group, resource) or bool(_names(rules, verbs, group, resource))
+
+
+def _gives_out(rules: list[dict]) -> bool:
+    """May give out a role with which pods can be started, also when only the names of such roles are allowed."""
+    return any(_may(rules, {"bind"}, RBAC, "clusterroles", name) for name in ("cluster-admin", "admin", "edit"))
 
 
 def _starts(rules: list[dict], space: str) -> str:
@@ -236,18 +247,18 @@ def _starts(rules: list[dict], space: str) -> str:
     if _may(rules, {"create"}, "", "pods"):
         return "may start pods"
     for group, kind in WORKLOADS:
-        if _may(rules, {"create", *CHANGE}, group, kind):
+        if _may(rules, {"create", *CHANGE}, group, kind) or kind != "jobs" and _names(rules, CHANGE, group, kind):      # the program of a job that is there cannot be changed
             return f"may start pods through {kind}"
-    if _may(rules, CHANGE, RBAC, "roles") and _may(rules, {"escalate"}, RBAC, "roles") or _may(rules, {"create", *CHANGE}, RBAC, "rolebindings") and (_may(rules, {"bind"}, RBAC, "clusterroles") or _may(rules, {"bind"}, RBAC, "roles")):
+    if _may(rules, CHANGE, RBAC, "roles") and _may(rules, {"escalate"}, RBAC, "roles") or _may(rules, {"create", *CHANGE}, RBAC, "rolebindings") and (_gives_out(rules) or _may(rules, {"bind"}, RBAC, "roles")):
         return "may give itself all rights there"
     return ""
 
 
 def _enters(rules: list[dict], minor: int) -> str:
     """Before 1.35 the right to read `pods/exec` was enough to start a program."""
-    if _may(rules, {"create"} | ({"get"} if minor < 35 else set()), "", "pods/exec"):
+    if _one_or_all(rules, {"create"} | ({"get"} if minor < 35 else set()), "", "pods/exec"):
         return "may start programs in running pods"
-    return "may put a program into running pods" if _may(rules, CHANGE, "", "pods/ephemeralcontainers") else ""
+    return "may put a program into running pods" if _one_or_all(rules, CHANGE, "", "pods/ephemeralcontainers") else ""
 
 
 def _becomes(rules: list[dict]) -> str:
@@ -265,7 +276,7 @@ def _rules_all(rules: list[dict], minor: int) -> str:
         return "may do everything"
     if _may(rules, {"escalate"}, RBAC, "clusterroles") and _may(rules, CHANGE, RBAC, "clusterroles"):
         return "may give its own role all rights"
-    if _may(rules, {"bind"}, RBAC, "clusterroles") and _may(rules, {"create", *CHANGE}, RBAC, "clusterrolebindings"):
+    if _gives_out(rules) and _may(rules, {"create", *CHANGE}, RBAC, "clusterrolebindings"):
         return "may give everybody every role"
     if _may(rules, {"impersonate"}, "", "users"):
         return "may act as every user"
@@ -277,7 +288,8 @@ def _rules_all(rules: list[dict], minor: int) -> str:
         return "may sign certificates for every user"
     if _may(rules, {"create", *CHANGE}, "admissionregistration.k8s.io", "mutatingwebhookconfigurations"):
         return "may change every new object through a webhook"
-    for why in (_starts(rules, ""), _enters(rules, minor), _becomes(rules)):
+    wide = [rule for rule in rules if not rule["only"] or "bind" in rule["verbs"]]      # a rule for single objects counts where these are, see `_direct`
+    for why in (_starts(wide, ""), _enters(wide, minor), _becomes(rules)):
         if why:
             return f"{why}, also in kube-system"
     return ""
@@ -309,6 +321,9 @@ class _Rights:
             if pod["token"]:
                 self.used.setdefault(pod["namespace"], set()).add(pod["account"])
         self.known: dict[tuple, dict] = {}
+        self.running: dict[str, set[str]] = {}
+        for pod in self.pods:
+            self.running.setdefault(pod["namespace"], set()).update((pod["name"], pod["workload"]))
 
     def rules(self, who: tuple) -> dict[str, list[dict]]:
         """A service account is also in three groups."""
@@ -322,11 +337,11 @@ class _Rights:
     def _direct(self, who: tuple) -> dict:
         given = self.rules(who)
         everywhere = given.get("", [])
-        out = {"cluster": _rules_all(everywhere, self.minor), "starts": {}, "enters": {}, "becomes": {}}
-        for space, rules in given.items():
-            if not space:
-                continue
-            rules = rules + everywhere
+        out = {"cluster": _rules_all(everywhere, self.minor), "starts": {}, "enters": {}, "becomes": {}, "others": []}
+        named = {name for rule in everywhere for name in rule["only"]}
+        for space in dict.fromkeys([*filter(None, given), *(space for space, names in self.running.items() if names & named), *(space for space, names in self.accounts.items() if names & named)]):
+            here = self.running.get(space, set()) | self.accounts.get(space, set())
+            rules = given.get(space, []) + [rule for rule in everywhere if not rule["only"] or here & set(rule["only"]) or {"bind", "*"} & set(rule["verbs"]) or "namespaces" in rule["resources"]]
             if why := _starts(rules, space):
                 out["starts"][space] = why
                 if _may(rules, CHANGE, "", "namespaces", space) and not out["cluster"]:
@@ -339,6 +354,8 @@ class _Rights:
                 out["becomes"][space] = (why, self.accounts.get(space, set()))
             elif names := _names(rules, {"impersonate"}, "", "serviceaccounts") | _names(rules, {"create"}, "", "serviceaccounts/token"):
                 out["becomes"][space] = ("may act as service accounts", names)
+        if users := _names(everywhere, {"impersonate"}, "", "users"):
+            out["others"] = [("User", name, "") for name in users] + [("Group", name, "") for name in _names(everywhere, {"impersonate"}, "", "groups")]
         return out
 
     def powers(self, who: tuple) -> dict:
@@ -356,6 +373,9 @@ class _Rights:
             for kind in ("starts", "enters"):
                 for space, why in mine[kind].items():
                     out[kind].setdefault(space, f"{through}{why}")
+            for other in sorted(set(mine["others"]) - seen):
+                seen.add(other)
+                todo.append((other, f"{through}may act as {other[1]}, who "))
             for space, why, names in ways:
                 for name in sorted(names):
                     if (other := ("ServiceAccount", name, space)) not in seen:
