@@ -7,9 +7,11 @@ from typing import Any
 
 from ..leaks import homes
 from ..util import plain
+from .change import headline, people_lines
 from .words import counted, data_line, groups, not_assessed
 
 MOST_BOXES = 1000        # imports can bring tens of thousands, and no browser shows that many. The worst come first
+MOST_ROWS = 200
 STYLE = """
 :root { --ink:#1b2430; --soft:#586375; --line:#d9dee6; --paper:#fff; --back:#f4f6f9; --critical:#a4123f; --high:#b4460f; --medium:#8a6100; --low:#4d5b70; --good:#1c6b45; --mark:#eef2f8 }
 @media (prefers-color-scheme: dark) { :root { --ink:#e6eaf1; --soft:#a3aec0; --line:#333d4d; --paper:#1a212c; --back:#12171f; --critical:#ff7fa0; --high:#ffa06b; --medium:#e9c46a; --low:#a3b1c6; --good:#75d1a3; --mark:#232c3a } }
@@ -29,8 +31,9 @@ def t(text: Any, most: int = 600) -> str:
     return escape(plain(text, most))
 
 
-def page(result: dict) -> str:
-    parts = [_top(result), _missing(result), _reach(result), _repairs(result), _homes(result), _imports(result), _targets(result), _limits(result)]
+def page(result: dict, changed: dict | None = None) -> str:
+    """The page about one run. With `changed` it also says what is different from an older one."""
+    parts = [_top(result), _missing(result), _changed(changed) if changed else "", _reach(result), _repairs(result), _homes(result), _imports(result), _targets(result), _limits(result)]
     return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><meta name=\"referrer\" content=\"no-referrer\">"
             f"<title>Security check of {t(result['began'][:10])}</title><style>{STYLE}</style></head><body><main>{''.join(parts)}</main></body></html>\n")
@@ -48,6 +51,36 @@ def _missing(result: dict) -> str:
         return ""
     return ("<div class='box alarm'><h3>Not assessed</h3><p>Nothing is known about these systems, so this report is not the whole truth.</p><ul>"
             + "".join(f"<li><b>{t(name)}</b>: {t(why)}</li>" for name, why in rows) + "</ul></div>")
+
+
+def _changed(changed: dict) -> str:
+    """First the people, then the faults. What nobody can say any more stands apart from what is repaired."""
+    old = changed["old"]
+    out = [f"<h2>What changed since {t(old['began'][:16].replace('T', ' '))} UTC</h2><div class=box><p>{t(headline(changed))}</p>"]
+    if changed["left_out"]:
+        out.append(f"<p>Not part of the newer run: {_some(changed['left_out'])}. Nothing about them counts as repaired.</p>")
+    if changed["not_assessed"]:
+        out.append(f"<p>Not assessed now: {_some(changed['not_assessed'])}. Nothing about them counts as repaired.</p>")
+    out.append("</div>")
+    for data in changed["reach"]:
+        lines = people_lines(data)
+        out.append(f"<div class='box{' alarm' if any(row['now'] == 'should not' for row in data['came']) else ''}'><h3>Who can reach {t(data['title'])}</h3><ul>" + "".join(f"<li>{t(line)}</li>" for line in lines[:MOST_ROWS]) + "</ul>" + _rest(lines) + "</div>")
+    for title, name, kind in (("New", "opened", "alarm"), ("Nobody can say it any more", "unknown", "maybe"), ("Repaired", "repaired", "calm"), ("Still there", "open", "")):
+        if rows := changed[name]:
+            out.append(f"<details class='box {kind}'{' open' if name != 'open' else ''}><summary><b>{title} ({len(rows)})</b></summary><ul>"
+                       + "".join(f"<li><span class='tag {t(row['weight'])}'>{t(row['weight'])}</span>{t(row['target'])}: {t(row['says'])} <code>{t(row['object'])}</code>{_accepted(row)}" + (f"<br><span class=soft>{t(row['why'])}</span>" if row.get("why") else "") + "</li>" for row in rows[:MOST_ROWS])
+                       + "</ul>" + _rest(rows) + "</details>")
+    if changed["no_longer_proven"]:
+        out.append("<details class='box maybe' open><summary><b>Passed before and not decided now</b></summary><ul>" + "".join(f"<li>{t(row['target'])}, {t(row['adapter'])}: {t(row['why'])}<br><span class=soft>{t(', '.join(row['checks']), 2000)}</span></li>" for row in changed["no_longer_proven"][:MOST_ROWS]) + "</ul></details>")
+    return "".join(out)
+
+
+def _rest(rows: list) -> str:
+    return f"<p>And {len(rows) - MOST_ROWS} more, see <code>usvaf report --since RUN --json</code>.</p>" if len(rows) > MOST_ROWS else ""
+
+
+def _accepted(row: dict) -> str:
+    return " <span class=soft>accepted by the owner</span>" if row["accepted"] and not row["accepted"]["over"] else ""
 
 
 def _reach(result: dict) -> str:

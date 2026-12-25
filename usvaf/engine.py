@@ -47,6 +47,7 @@ class Part:
     ways: dict[str, str] = field(default_factory=dict)
     broken: dict[str, str] = field(default_factory=dict)
     quiet: list[str] = field(default_factory=list)      # checks of a foreign tool that saw nothing, which proves nothing
+    old: bool = False        # judged from a file that is too old to show that something is fine
 
 
 @dataclass
@@ -54,6 +55,7 @@ class Seen:
     target: Target
     parts: list[Part] = field(default_factory=list)
     ports: list[dict] = field(default_factory=list)             # for the page
+    closed: list[list[int]] = field(default_factory=list)       # ports that said no, to tell a closed one from a silent one later
     open_ports: list[dict] = field(default_factory=list)        # for the tools
     answers: dict = field(default_factory=dict)                 # of the look from outside, for the look into open places
     places: list[dict] = field(default_factory=list)            # what was visited there, without anything private
@@ -172,7 +174,7 @@ class Run:
             found = outside.look(target, address, self.depth, stop=self._over(approval))
         finally:
             policy.permit(self.config, target, "services", self.depth)      # a stop in the middle is named as what it is, and half an answer is not judged
-        seen.answers = found
+        seen.answers, seen.closed = found, outside.closed(found)
         seen.ports, seen.open_ports, part.asked = outside.summary(found), outside.ports_for_tools(found), sum(bool(row.get("sent")) for row in found["answers"])
         if target.connect_only:
             part.why = "this machine only got a connect to its ports, so nothing was judged"
@@ -261,6 +263,7 @@ class Run:
             answers = self._ask_all(seen.target, adapter, file, judge, part)
             self._verdicts(seen.target, adapter, part, judge, answers, file.left_out())
         part.why = f"from a file that was made on {file.made:%Y-%m-%d}"
+        part.old = file.old
         if file.old:
             why = f"the file is {file.days} days old; collect it again"
             part.checks = {name: Verdict(NOT_PROVED, open=[why]) if verdict.verdict == PASS else verdict for name, verdict in part.checks.items()}
@@ -362,8 +365,9 @@ class Run:
             passed = [{"check": name, "want": self.known[part.adapter].checks[name]["want"], "seen": v.good} for name, v in part.checks.items() if v.verdict == PASS]
             incomplete = [name for name, v in part.checks.items() if v.verdict == FAIL and v.open]
             parts.append({"adapter": part.adapter, "title": part.title, "state": part.state, "why": part.why, "asked": part.asked, "not_proved": open_, "passed": passed, "incomplete": incomplete, "quiet": len(part.quiet),
+                          "does_not_apply": [name for name, v in part.checks.items() if v.verdict == NOT_APPLICABLE], "over": self.known[part.adapter].over if part.adapter in self.known else "", "old": part.old,
                           "counts": dict(Counter(v.verdict for v in part.checks.values()))})
-        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "places": one.places, "parts": parts}
+        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "closed": one.closed, "places": one.places, "parts": parts}
 
     def _reach(self, seen: list[Seen]) -> dict | None:
         if not self.config.data.get("data"):

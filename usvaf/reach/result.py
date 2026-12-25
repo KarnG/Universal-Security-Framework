@@ -184,6 +184,7 @@ class _Answer:
                 "kinds": kinds, "asked": sum(state != "not asked" for state in kinds.values()), "questions": self._questions(name, open_),
                 "administrators": self.names.list(sure & self.admins & ~allowed),
                 "newcomers": [] if seen is None else [p for p in self.names.list(allowed) if p not in seen],
+                "allowed": self.names.list(sure & allowed),
                 "listed_without_access": self.names.list(allowed & ~maybe), "good_until": (self.moment + GOOD_FOR).isoformat()}
 
     def _way(self, name: str, who: int, steps: tuple[int, ...], repairs: list) -> dict:
