@@ -12,6 +12,7 @@ import threading
 import time
 from contextlib import contextmanager
 
+import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -53,6 +54,8 @@ def certificate(folder, name="localhost"):
 @contextmanager
 def sshd(folder, *settings):
     """Yields the port, the host key line and the private key that signs in."""
+    if not SSHD:
+        pytest.skip("no OpenSSH server here")
     for name in ("host", "user"):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(folder / name)], check=True)
     (folder / "authorized").write_text((folder / "user.pub").read_text())
@@ -112,6 +115,8 @@ def https(folder, reply):
 
 @contextmanager
 def slapd(folder, people=1200):
+    if not SLAPD:
+        pytest.skip("no OpenLDAP server here")
     print_ = certificate(folder)
     (folder / "db").mkdir()
     schema = "/etc/ldap/schema" if __import__("os").path.isdir("/etc/ldap/schema") else "/etc/openldap/schema"

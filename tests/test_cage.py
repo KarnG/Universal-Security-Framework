@@ -156,7 +156,10 @@ def writable_folders() -> list[str]:
         for folder, below, _ in os.walk(top):
             if folder.count("/") > 4 or folder.startswith(("/proc", "/sys")):
                 below.clear()
-            elif os.access(folder, os.W_OK):
+                continue
+            if re.fullmatch("/mnt/[^/]+", folder):  # a whole Windows drive hangs here in WSL: its top is enough, and a walk takes minutes
+                below.clear()
+            if os.access(folder, os.W_OK):
                 found.add(folder)
     return sorted(found | ({os.getcwd()} if os.access(".", os.W_OK) else set()))
 
