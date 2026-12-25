@@ -1,0 +1,80 @@
+# A healthy storage system in the form of the maker's API description (REST 2.31), with invented names. No real one has answered yet.
+target: {name: blade1}
+healthy:
+  versions: |
+    {"versions": ["1.12", "2.0", "2.3", "2.16", "2.31", "2.latest"]}
+  array:
+    "2.31": |
+      {"items": [{"name": "fb-corp-1", "os": "Purity//FB", "version": "4.7.2", "smb_mode": "native", "eradication_config": {"eradication_delay": 864000000, "manual_eradication": "all-disabled"}}], "continuation_token": null, "total_item_count": 1}
+  file_systems:
+    "2.31": |
+      {"items": [{"name": "projects", "destroyed": false, "snapshot_directory_enabled": false, "nfs": {"v3_enabled": true, "v4_1_enabled": true, "export_policy": {"name": "projects"}, "rules": ""}, "smb": {"enabled": true}},
+       {"name": "scratch", "destroyed": false, "snapshot_directory_enabled": false, "nfs": {"v3_enabled": true, "v4_1_enabled": false, "export_policy": null, "rules": "10.30.4.0/24(rw,root_squash)"}, "smb": {"enabled": false}},
+       {"name": "gone", "destroyed": true, "snapshot_directory_enabled": true, "nfs": {"v3_enabled": true, "v4_1_enabled": false, "export_policy": null, "rules": "*(rw,no_root_squash)"}, "smb": {"enabled": false}}], "continuation_token": null}
+  exports:
+    "2.31": |
+      {"items": [{"name": "_array_server::nfs::projects", "enabled": true, "export_name": "projects", "member": {"name": "projects"}, "policy": {"name": "projects"}, "policy_type": "nfs", "server": {"name": "_array_server"}, "share_policy": null},
+       {"name": "_array_server::smb::alpha", "enabled": true, "export_name": "alpha", "member": {"name": "projects"}, "policy": {"name": "clients"}, "policy_type": "smb", "server": {"name": "_array_server"}, "share_policy": {"name": "alpha"}},
+       {"name": "lab::nfs::projects", "enabled": true, "export_name": "/projects", "member": {"name": "projects"}, "policy": {"name": "lab"}, "policy_type": "nfs", "server": {"name": "lab"}, "share_policy": null}], "continuation_token": null}
+  servers:
+    "2.31": |
+      {"items": [{"name": "_array_server", "directory_services": []}, {"name": "lab", "directory_services": [{"name": "lab_nfs"}]}], "continuation_token": null}
+  nfs_lists:
+    "2.31": |
+      {"items": [{"name": "projects", "enabled": true, "rules": [{"index": 1, "access": "root-squash", "client": "10.30.0.0/16", "permission": "rw", "security": ["sys"], "required_transport_security": "none", "anonuid": "65534"}]},
+       {"name": "lab", "enabled": true, "rules": [{"index": 1, "access": "root-squash", "client": "10.31.0.0/16", "permission": "ro", "security": ["krb5p"], "required_transport_security": "none", "anonuid": null}]}], "continuation_token": null}
+  smb_lists:
+    "2.31": |
+      {"items": [{"name": "alpha", "enabled": true, "rules": [{"principal": "CORP\\alpha", "change": "allow", "full_control": null, "read": "allow"}]}], "continuation_token": null}
+  interfaces:
+    "2.31": |
+      {"items": [{"name": "data1", "address": "10.30.0.31", "enabled": true, "services": ["data"], "attached_servers": [{"name": "_array_server"}]}, {"name": "data2", "address": "10.31.0.31", "enabled": true, "services": ["data"], "attached_servers": [{"name": "lab"}]},
+       {"name": "vir0", "address": "10.30.0.30", "enabled": true, "services": ["management"], "attached_servers": []}], "continuation_token": null}
+  domains:
+    "2.31": |
+      {"items": [{"name": "FILES1", "computer_name": "FILES1", "domain": "corp.example", "server": {"name": "_array_server"}}], "continuation_token": null}
+  directories:
+    "2.31": |
+      {"items": [{"name": "management", "enabled": true, "uris": ["ldaps://dir1.corp.example"], "base_dn": "dc=corp,dc=example", "services": ["management"]},
+       {"name": "nfs", "enabled": true, "uris": ["ldaps://dir3.corp.example"], "base_dn": "DC=corp, DC=example", "services": ["nfs"]},
+       {"name": "lab_nfs", "enabled": true, "uris": ["ldaps://dir4.corp.example"], "base_dn": "dc=lab,dc=example", "services": ["nfs"]}], "continuation_token": null}
+  roles:
+    "2.31": |
+      {"items": [{"name": "array_admin", "group": "storage-admins", "group_base": "ou=groups", "role": {"name": "array_admin"}, "management_access_policies": [{"name": "array_admin"}]}, {"name": "readonly", "group": "storage-look", "group_base": "ou=groups", "role": {"name": "readonly"}, "management_access_policies": [{"name": "readonly"}]}], "continuation_token": null}
+  admins:
+    "2.31": |
+      {"items": [{"name": "pureuser", "admin_type": "local-user", "is_local": true, "role": {"name": "array_admin"}, "management_access_policies": [{"name": "array_admin"}]},
+       {"name": "mara", "admin_type": "remote-user", "is_local": false, "role": {"name": "array_admin"}, "management_access_policies": []},
+       {"name": "dana", "admin_type": "remote-user", "is_local": false, "role": null, "management_access_policies": [{"name": "storage team"}]},
+       {"name": "watch", "admin_type": "remote-user", "is_local": false, "role": {"name": "readonly"}, "management_access_policies": [{"name": "readonly"}]}], "continuation_token": null}
+  access:
+    "2.31": |
+      {"items": [{"name": "array_admin", "enabled": true, "rules": [{"index": 1, "role": {"name": "admin"}, "scope": {"name": "fb-corp-1"}}]}, {"name": "readonly", "enabled": true, "rules": [{"index": 1, "role": {"name": "viewer"}, "scope": {"name": "fb-corp-1"}}]},
+       {"name": "storage team", "enabled": true, "rules": [{"index": 1, "role": {"name": "storage"}, "scope": {"name": "fb-corp-1"}}]}], "continuation_token": null}
+  locking:
+    "2.31": |
+      {"items": [{"max_login_attempts": 6, "lockout_duration": 900000, "min_password_length": 14}], "continuation_token": null}
+  own_users:
+    "2.31": |
+      {"items": [{"name": "Administrator", "enabled": false, "built_in": true, "uid": 0, "sid": "S-1-5-21-9-9-9-500", "server": {"name": "_array_server"}}], "continuation_token": null}
+  own_groups:
+    "2.31": |
+      {"items": [{"name": "Administrators", "built_in": true, "gid": 544, "sid": "S-1-5-32-544", "server": {"name": "_array_server"}}], "continuation_token": null}
+  own_members:
+    "2.31": |
+      {"items": [{"group": {"name": "Administrators"}, "member": {"name": "Administrator"}, "server": {"name": "_array_server"}}], "continuation_token": null}
+  mirrors:
+    "2.31": |
+      {"items": [{"direction": "outbound", "local_file_system": {"name": "projects"}, "remote": {"name": "fb-corp-2"}, "remote_file_system": {"name": "projects-dr"}, "status": "idle"}], "continuation_token": null}
+  links:
+    "2.31": |
+      {"items": [{"remote": {"name": "fb-corp-2"}, "encrypted": true, "status": "connected", "type": "async-replication"}], "continuation_token": null}
+  log_goes_to:
+    "2.31": |
+      {"items": [{"name": "logs", "uri": "tls://10.30.0.9:6514", "services": ["management"]}], "continuation_token": null}
+  buckets:
+    "2.31": |
+      {"items": [{"name": "results", "destroyed": false, "public_status": "bucket-and-objects-not-public"}], "continuation_token": null}
+  support:
+    "2.31": |
+      {"items": [{"name": "fb-corp-1", "remote_assist_active": false, "phonehome_enabled": true}], "continuation_token": null}

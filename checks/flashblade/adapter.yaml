@@ -1,0 +1,274 @@
+# Pure Storage FlashBlade, through the REST API 2 (from Purity//FB 3.0). Every request is a GET, except those that open and close the session.
+# The system says which versions of the API it speaks. The newest one that this program knows is used for all other questions.
+adapter: flashblade
+title: Pure Storage FlashBlade
+for: [flashblade, pure-flashblade]
+over: rest
+sign_in: [session]
+session: {begin: /api/login, send: api-token, get: x-auth-token, end: /api/logout}
+pages: {rows: items, next: continuation_token, mark: continuation_token}
+calm: {per_second: 2, seconds: 60}
+account: An API token of a user whose only right is to read (role `readonly`, or the access policy that only views).
+
+values:
+  version: {of: version, first: "2", chars: 0-9., most: 5}
+
+ask:
+  versions:     {ask: /api/api_version, as: versions, pages: none}
+  array:        {ask: "/api/<version>/arrays", each: versions}
+  file_systems: {ask: "/api/<version>/file-systems?limit=500", each: versions}
+  exports:      {ask: "/api/<version>/file-system-exports?limit=500", each: versions, where: has_servers}
+  servers:      {ask: "/api/<version>/servers?limit=500", each: versions, where: has_servers}
+  nfs_lists:    {ask: "/api/<version>/nfs-export-policies?limit=500", each: versions, where: has_nfs_lists}
+  smb_lists:    {ask: "/api/<version>/smb-share-policies?limit=500", each: versions, where: has_smb_lists}
+  interfaces:   {ask: "/api/<version>/network-interfaces?limit=500", each: versions}
+  domains:      {ask: "/api/<version>/active-directory?limit=500", each: versions}
+  directories:  {ask: "/api/<version>/directory-services?limit=500", each: versions}
+  roles:        {ask: "/api/<version>/directory-services/roles?limit=500", each: versions}
+  admins:       {ask: "/api/<version>/admins?limit=500", each: versions}
+  access:       {ask: "/api/<version>/management-access-policies?limit=500", each: versions, where: has_access_rules}
+  locking:      {ask: "/api/<version>/admins/settings", each: versions, where: has_locking}
+  own_users:    {ask: "/api/<version>/directory-services/local/users?limit=500", each: versions, where: has_own_users}
+  own_groups:   {ask: "/api/<version>/directory-services/local/groups?limit=500", each: versions, where: has_own_users}
+  own_members:  {ask: "/api/<version>/directory-services/local/groups/members?limit=500", each: versions, where: has_own_users}
+  mirrors:      {ask: "/api/<version>/file-system-replica-links?limit=500", each: versions}
+  links:        {ask: "/api/<version>/array-connections?limit=500", each: versions}
+  log_goes_to:  {ask: "/api/<version>/syslog-servers?limit=500", each: versions}
+  buckets:      {ask: "/api/<version>/buckets?limit=500", each: versions, where: has_public_buckets}
+  support:      {ask: "/api/<version>/support", each: versions}
+
+tables:
+  rules:       {each: versions, from: [nfs_lists, file_systems]}
+  share_rules: {each: smb_lists}
+
+facts:
+  host:           {each: versions, from: [array, servers, interfaces, domains, directories]}
+  volume:         {each: exports, from: [array, file_systems]}
+  volume.old:     {each: file_systems, from: [array, exports, versions]}
+  export:         {each: rules, from: [exports, file_systems]}
+  share:          {each: exports, from: [smb_lists]}
+  share.old:      {each: file_systems, from: [smb_lists, versions]}
+  copy:           {each: mirrors, from: [array, exports, file_systems]}
+  account:        {each: own_users}
+  account.admin:  {each: admins}
+  group:          {each: own_groups}
+  member:         {each: own_members}
+  admin:          {each: admins, from: [access]}
+  admin.group:    {each: roles, from: [access, directories]}
+  admin.nobody:   {each: versions, from: [admins, access]}
+  runs:           {each: versions, from: [servers]}
+
+ways:
+  nfs: [file_systems, exports, nfs_lists]
+  smb: [file_systems, exports, smb_lists]
+  snapshot: [file_systems]
+  copy: [mirrors]
+  storage_admin: [admins, access, roles, directories]
+  sudo_keys: []       # nobody gets a shell there but its administrators
+  client_root: []
+  job: []
+
+checks:
+  FB-EXPORT-EVERYBODY:
+    each: rules
+    from: [exports, file_systems]
+    excused_by: [exports, file_systems]
+    empty: na
+    may_miss: [nfs_lists.rules.anonuid, nfs_lists.rules.required_transport_security]      # older releases do not know the second
+    object: "{list}/{index}"
+    class: files.export_everybody
+    weight: high
+    says: every computer that reaches this storage system may mount the files
+    want: named computers or networks
+    fix: Name the computers or networks in the rule. A file system that never got a list of its own lets everybody in, and root as root.
+    breaks: Every computer outside the new list loses the files at once.
+    confirm: purepolicy nfs rule list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {nfs_lists: ['"client": "10.30.0.0/16"', '"client": "*"']}
+    also:
+      - {what: half of the internet, change: {nfs_lists: ['"client": "10.30.0.0/16"', '"client": "128.0.0.0/1"']}, want: fail}
+      - {what: everybody but only with Kerberos, change: {nfs_lists: ['"client": "10.30.0.0/16", "permission": "rw", "security": ["sys"]', '"client": "*", "permission": "rw", "security": ["krb5p"]']}, want: pass}
+      - {what: everybody but only with a certificate, change: {nfs_lists: ['"client": "10.30.0.0/16", "permission": "rw", "security": ["sys"], "required_transport_security": "none"', '"client": "*", "permission": "rw", "security": ["sys"], "required_transport_security": "mutual-tls"']}, want: pass}
+      - {what: a list that no file system uses, change: {nfs_lists: ['"client": "10.30.0.0/16"', '"client": "*"'], exports: ['"policy": {"name": "projects"}', '"policy": {"name": "other"}']}, want: pass}
+      - {what: a list that is switched off, change: {nfs_lists: ['"name": "projects", "enabled": true, "rules": [{"index": 1, "access": "root-squash", "client": "10.30.0.0/16"', '"name": "projects", "enabled": false, "rules": [{"index": 1, "access": "root-squash", "client": "*"']}, want: pass}
+      - {what: the old way to write it, change: {file_systems: ['10.30.4.0/24(rw,root_squash)', '*(rw,root_squash)']}, want: fail}
+      - {what: the old way with nothing written, change: {file_systems: ['10.30.4.0/24(rw,root_squash)', '*(rw,no_root_squash)']}, want: fail}
+  FB-EXPORT-ROOT:
+    each: rules
+    from: [exports, file_systems]
+    excused_by: [exports, file_systems]
+    empty: na
+    object: "{list}/{index}"
+    class: files.export_root
+    weight: high
+    says: root on these computers is root on the shared files too
+    want: root-squash, and an anonymous user that is not 0
+    fix: Set the access of the rule to root-squash, except in a rule that names only backup or administration servers.
+    breaks: Backup and installation servers that read or write as root.
+    confirm: purepolicy nfs rule list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {nfs_lists: ['"access": "root-squash", "client": "10.30.0.0/16"', '"access": "no-squash", "client": "10.30.0.0/16"']}
+    may_miss: [nfs_lists.rules.anonuid, nfs_lists.rules.required_transport_security]
+    also:
+      - {what: root becomes user 0 again, change: {nfs_lists: ['"anonuid": "65534"', '"anonuid": "0"']}, want: fail}
+      - {what: the old way to write it, change: {file_systems: ['10.30.4.0/24(rw,root_squash)', '10.30.4.0/24(rw,no_root_squash)']}, want: fail}
+      - {what: the old way without a word about root, change: {file_systems: ['10.30.4.0/24(rw,root_squash)', '10.30.4.0/24(rw)']}, want: not proved}
+  FB-SHARE-EVERYBODY:
+    each: share_rules
+    from: [exports, file_systems]
+    excused_by: [exports, file_systems]
+    empty: na
+    may_miss: [smb_lists.rules.full_control, smb_lists.rules.change, smb_lists.rules.read]      # one of them has to be there
+    object: "{list}/{who}"
+    class: files.share_everybody
+    weight: medium
+    says: the share lets everybody in, so only the rights of each folder protect the files
+    want: the groups that need the share
+    fix: Name these groups in the share policy, then take Everyone out of it.
+    breaks: People who use the share and are in none of the named groups.
+    confirm: purepolicy smb share rule list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {smb_lists: ['"principal": "CORP\\alpha"', '"principal": "Everyone"']}
+    also:
+      - {what: all users of the domain, change: {smb_lists: ['"principal": "CORP\\alpha"', '"principal": "CORP\\Domain Users"']}, want: fail}
+      - {what: everybody is kept out, change: {smb_lists: ['"principal": "CORP\\alpha", "change": "allow", "full_control": null, "read": "allow"', '"principal": "Everyone", "change": "deny", "full_control": "deny", "read": "deny"']}, want: pass}
+      - {what: a list that no share uses, change: {smb_lists: ['"principal": "CORP\\alpha"', '"principal": "Everyone"'], exports: ['"share_policy": {"name": "alpha"}', '"share_policy": {"name": "other"}']}, want: pass}
+  FB-GUEST:
+    each: array
+    from: [file_systems]
+    excused_by: [file_systems]
+    object: system
+    class: files.guest
+    weight: critical
+    says: SMB shares take everybody in as a guest, without a name or a password
+    want: a mode in which people sign in
+    fix: Let the maker's support change the SMB mode to native or to one with Active Directory.
+    breaks: Computers that open the shares without signing in.
+    confirm: purearray list --smb-mode
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {array: ['"smb_mode": "native"', '"smb_mode": "guest"']}
+    also:
+      - {what: no SMB at all, change: {array: ['"smb_mode": "native"', '"smb_mode": "guest"'], file_systems: ['"smb": {"enabled": true}', '"smb": {"enabled": false}']}, want: pass}
+  FB-OWN-ADMIN:
+    each: admins
+    from: [access]
+    excused_by: [access]
+    may_miss: [admins.admin_type]
+    empty: na
+    object: "{name}"
+    class: admin.password_only
+    weight: medium
+    says: an administrator has an account that only this storage system knows, so a password alone opens it and nobody closes it when the person leaves
+    want: administrators from the directory or a single sign-on, and only the built-in account for emergencies
+    fix: Let administrators sign in through SAML with a second factor, or through directory groups, then delete the account.
+    breaks: Scripts that use the API token of this account.
+    confirm: pureadmin list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {admins: ['"name": "mara", "admin_type": "remote-user", "is_local": false', '"name": "mara", "admin_type": "local-user", "is_local": true']}
+    also:
+      - {what: a user that may only look, change: {admins: ['"name": "watch", "admin_type": "remote-user", "is_local": false', '"name": "watch", "admin_type": "local-user", "is_local": true']}, want: pass}
+      - {what: rights that come from a policy, change: {admins: ['"name": "dana", "admin_type": "remote-user", "is_local": false', '"name": "dana", "admin_type": "local-user", "is_local": true']}, want: fail}
+  FB-GUESSING:
+    each: locking
+    may_miss: [locking.max_login_attempts, locking.min_password_length]
+    empty: na
+    object: system
+    class: admin.guessing
+    weight: medium
+    says: nobody is stopped from trying passwords of the administrators, or a very short password is allowed
+    want: a lock after at most 10 wrong tries, and at least 12 characters
+    fix: pureadmin global setattr --max-login-attempts 6 --lockout-duration 15m --min-password-length 14.
+    breaks: A script with an old password locks its account.
+    confirm: pureadmin global list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {locking: ['"max_login_attempts": 6', '"max_login_attempts": null']}
+    also:
+      - {what: a hundred tries, change: {locking: ['"max_login_attempts": 6', '"max_login_attempts": 100']}, want: fail}
+      - {what: one letter is enough, change: {locking: ['"min_password_length": 14', '"min_password_length": 1']}, want: fail}
+  FB-ONE-PERSON-DELETES:
+    each: array
+    object: system
+    class: storage.one_person_deletes
+    weight: medium
+    says: one administrator, or whoever has the password of one, can destroy the files and their snapshots for good
+    want: SafeMode, in which only the maker's support together with two of your people can do it
+    fix: Ask the maker's support to turn on SafeMode for file systems and buckets.
+    breaks: Space of deleted files comes back only after the waiting time.
+    confirm: purearray eradication-config list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {array: ['"manual_eradication": "all-disabled"', '"manual_eradication": "all-enabled"']}
+    also:
+      - {what: only for buckets, change: {array: ['"manual_eradication": "all-disabled"', '"manual_eradication": "object-disabled"']}, want: fail}
+  FB-LOG-STAYS:
+    each: array
+    from: [log_goes_to]
+    object: system
+    class: log.stays
+    weight: medium
+    says: the log of what administrators did is kept only on the storage system itself, where an intruder can wait until it is gone
+    want: a log server that gets it over TLS
+    fix: Add a log server with an address that begins with tls://.
+    breaks: Nothing.
+    confirm: puresyslog list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {log_goes_to: ['{"name": "logs", "uri": "tls://10.30.0.9:6514", "services": ["management"]}', '']}
+    may_miss: [log_goes_to.services]
+    also:
+      - {what: readable on the way, change: {log_goes_to: ['tls://10.30.0.9:6514', 'udp://10.30.0.9:514']}, want: fail}
+      - {what: only the log of the files, change: {log_goes_to: ['"services": ["management"]', '"services": ["data-audit"]']}, want: fail}
+  FB-DIRECTORY-PLAIN:
+    each: directories
+    empty: na
+    may_miss: [directories.enabled]
+    object: "{name}"
+    class: directory.plain
+    weight: high
+    says: passwords and group names travel readable between this storage system and the directory
+    want: addresses that begin with ldaps://
+    fix: Give the directory service ldaps:// addresses and the certificate of the authority that signed them.
+    breaks: Sign-in, if the directory server has no valid certificate. Try it with puredsservice test first.
+    confirm: pureds list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {directories: ['"uris": ["ldaps://dir1.corp.example"]', '"uris": ["ldap://dir1.corp.example"]']}
+    also:
+      - {what: one of two, change: {directories: ['"uris": ["ldaps://dir1.corp.example"]', '"uris": ["ldaps://dir1.corp.example", "ldap://dir2.corp.example"]']}, want: fail}
+      - {what: switched off, change: {directories: ['"name": "management", "enabled": true, "uris": ["ldaps://dir1.corp.example"]', '"name": "management", "enabled": false, "uris": ["ldap://dir1.corp.example"]']}, want: pass}
+  FB-REPLICATION-PLAIN:
+    each: links
+    depth: standard
+    empty: na
+    object: "{remote.name}"
+    class: storage.replication_plain
+    weight: medium
+    says: copies of the files travel readable to the other storage system
+    want: an encrypted connection
+    fix: Create the connection again with encryption.
+    breaks: Copying stops until the new connection stands. Encryption takes some performance.
+    confirm: purearray list --connect
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {links: ['"encrypted": true', '"encrypted": false']}
+  FB-SUPPORT-OPEN:
+    each: support
+    object: system
+    class: support.open
+    weight: low
+    says: the maker's support can sign in from outside at this moment
+    want: closed, unless a support case is open right now
+    fix: puresupport remoteassist disconnect, when no case needs it.
+    breaks: A support case that is being worked on.
+    confirm: puresupport list
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {support: ['"remote_assist_active": false', '"remote_assist_active": true']}
+  FB-BUCKET-EVERYBODY:
+    each: buckets
+    empty: na
+    object: "{name}"
+    class: files.bucket_everybody
+    weight: critical
+    says: the S3 bucket answers everybody without a key
+    want: only users of the account that owns the bucket
+    fix: Turn on block_public_access for the bucket, then delete its public policy.
+    breaks: Programs that read the bucket without a key.
+    confirm: purebucket list --public-access-config
+    tried: {on: the maker's API description 2.31, grade: example, date: 2026-12-25}
+    broken_by: {buckets: ['"public_status": "bucket-and-objects-not-public"', '"public_status": "public"']}

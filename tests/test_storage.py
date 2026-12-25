@@ -59,7 +59,7 @@ def office(name: str, server: str, **more) -> dict:
     facts["asked"] += asked
     for table, rows in more.items():
         facts[table] += rows
-    return answer(facts, {"data": [{"id": "alpha", "places": [f"{server}:/projects/alpha"], "may": ["group:alpha"]}], "administrators": ["account:admin at store1", "account:deploy at store1"]}, MOMENT)["data"][0]
+    return answer(facts, {"data": [{"id": "alpha", "places": [f"{server}:/projects/alpha"], "may": ["group:alpha"]}], "administrators": ["account:admin at store1", "account:deploy at store1", *PURE_ADMINS]}, MOMENT)["data"][0]
 
 
 NO_MIRROR = {"mirrors_out": [('{"source": {"path": "svm1:projects"}, "destination": {"path": "svm9:projects_dr"}}', "")]}
@@ -104,3 +104,28 @@ def test_ontap_a_mirror_that_is_mounted_nowhere_is_no_way():
     hidden = {"copy": [{"of": "svm1:projects", "to": "svm9:projects_dr", "kind": "mirror", "mounted": False, "gap": "it is mounted nowhere", "at": "store9"}]}
     said = office("ontap", "nas1", also=[hidden])
     assert not any("copy of" in q["question"] for q in said["questions"]), said
+
+
+ROOT_BY_SUDO = {"at": "desk1", "host": "desk1", "who": "jonas", "kind": "account", "as": "root", "password": True, "full": True, "rule": "jonas: (ALL) ALL"}
+PURE_CLIENT = {"nfs_lists": [("10.30.0.0/16", "10.20.0.0/16")], "mirrors": [('"local_file_system": {"name": "projects"}', '"local_file_system": {"name": "scratch"}')]}
+FOLDERS = [{"place": "blade1:/projects", "uid": 0, "gid": 0, "mode": 0o755, "at": "desk1"}, {"place": "blade1:/projects/alpha", "uid": 0, "gid": 3001, "mode": 0o2770, "at": "desk1"}]
+PURE_ADMINS = ["account:pureuser at blade1", "account:mara", "account:dana", "group:storage-admins"]
+
+
+def test_flashblade_nobody_else_gets_in():
+    said = office("flashblade", "blade1", change=PURE_CLIENT, rights=FOLDERS)
+    assert said["people"] == [], said
+
+
+def test_flashblade_root_on_a_client_says_to_be_somebody():
+    said = office("flashblade", "blade1", change=PURE_CLIENT, rights=FOLDERS, becomes=[ROOT_BY_SUDO])
+    assert [who.partition(" ")[0] for who in said["people"]] == ["jonas"], said
+
+
+def test_flashblade_the_same_folder_by_another_server():
+    """The door that is watched is closed. The second server on the same system has a list of its own."""
+    change = {**PURE_CLIENT, "nfs_lists": [("10.30.0.0/16", "10.99.0.0/16"), ('"client": "10.31.0.0/16", "permission": "ro", "security": ["krb5p"]', '"client": "10.20.0.0/16", "permission": "ro", "security": ["sys"]')]}
+    said = office("flashblade", "blade1", change=change, rights=FOLDERS, becomes=[ROOT_BY_SUDO])
+    assert [who.partition(" ")[0] for who in said["people"]] == ["jonas"], said
+    shut = {**change, "nfs_lists": [("10.30.0.0/16", "10.99.0.0/16")]}
+    assert office("flashblade", "blade1", change=shut, rights=FOLDERS, becomes=[ROOT_BY_SUDO])["people"] == []

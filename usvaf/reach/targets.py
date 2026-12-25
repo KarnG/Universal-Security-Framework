@@ -59,12 +59,27 @@ class Targets:
         for row in self._both_ends((*sources.rows["copy"], *sources.gaps["copy"])):
             if row.get("place"):
                 self.copies[c.place(row["place"])].append(row)
+        self._same_folder()
         self.mounting = {h for tops in self.mounts.values() for many in tops.values() for h, _ in many}
         self.hosts = sorted({*c.order, *sources._hosts()})
         self.unread_mounts = {c.find(r["host"]): r["gap"] for r in sources.gaps["mount"] if r.get("host")}
         gids = {r["gid"] for r in sources.rows["rights"]} | {p[0] for r in sources.rows["rights"] for p in r.get("groups") or () if isinstance(p, (list, tuple))}
         self.gids, self._alike, self._folders, self._trusted, self._looks = gids, {}, {}, set(), {}
         self.used: set[str] = set()
+
+    def _same_folder(self) -> None:
+        """One volume that two servers give out, or one server twice, is one folder: the same rights, with doors of its own at each name."""
+        alike: dict[tuple[str, str], list[str]] = defaultdict(list)
+        for place, row in self.volumes.items():
+            if row.get("known_as"):
+                alike[row.get("at") or "", row["known_as"]].append(place)
+        for (_, name), places in alike.items():
+            for one in places if len(places) > 1 else ():
+                for other in places:
+                    if other != one:
+                        self.copies[one].append(Row({"place": one, "copy": other, "kind": "again", "of": name, "at": self.volumes[one].get("at")}))
+                        for place in [p for p in self.nodes if self._volume(p) == one]:
+                            self.nodes.setdefault(other.rstrip("/") + place[len(one.rstrip("/")):], self.nodes[place])
 
     def _both_ends(self, rows: tuple[Row, ...]) -> list[Row]:
         """A mirror is told by each storage system in names of volumes. The other system may know where such a volume is mounted."""
@@ -135,7 +150,7 @@ class Targets:
 
     @staticmethod
     def _way(row: Row) -> str:
-        return {"snapshot": "snapshot", "backup": "backup"}.get(row.get("kind") or "", "copy")
+        return {"snapshot": "snapshot", "backup": "backup", "again": ""}.get(row.get("kind") or "", "copy")
 
     def _volume(self, place: str) -> str | None:
         fits = [v for v in self.volumes_of[place.partition(":")[0]] if under(place, v)]
