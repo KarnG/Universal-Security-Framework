@@ -36,23 +36,35 @@ def part(line, path: str, most: int) -> tuple[bytes, bool]:
 
 
 class Folder(Place):
-    """A list of files that a web server made. Only links downwards are followed, none with a question mark."""
+    """A list of files that a web server made. Only links downwards are followed, none with a question mark.
+
+    `more` is set whenever a list was not given, was cut or holds something that is not followed: then finding nothing proves nothing.
+    """
 
     def names(self) -> Iterator[Name]:
         todo, seen, visited = ["/"], {"/"}, 0
         while todo and visited < FOLDERS:
             here, visited = todo.pop(0), visited + 1
-            page = fetch(self.line, here, most=1_000_000)
-            if here == "/" and not lists_files(page):
+            page = fetch(self.line, quote(here), most=5_000_000)
+            if here == "/" and lists_files(page) is False:
                 raise Refused("no list of files")
             if page.status in CLOSED:
                 self.shut()
                 continue
-            if not lists_files(page):
+            if lists_files(page) is False:
+                if page.status == 200:
+                    yield Name(here)  # a page of its own in place of the list: read like a file
+                self.more = True
                 continue
-            for link in re.findall(rb"(?i)<a[^<>]{0,200}href\s?=\s?[\"']([^\"'<>]{1,1000})[\"']", page.body):
-                path = self._below(here, html.unescape(link.decode("utf-8", "replace")))
-                if not path or path in seen:
+            links = re.findall(rb"(?i)<a\b[^<>]{0,200}?href\s?=\s?[\"']([^\"'<>]{1,1000})[\"']", page.body)
+            self.more |= page.cut or len(links) < len(re.findall(rb"(?i)<a\b[^<>]{0,200}?href\b", page.body))
+            for link in links:
+                text = html.unescape(link.decode("utf-8", "replace"))
+                path = self._below(here, text)
+                if not path:
+                    self.more |= not self._harmless(here, text)
+                    continue
+                if path in seen:
                     continue
                 if path.endswith("/"):
                     seen.add(path)
@@ -69,6 +81,14 @@ class Folder(Place):
             return ""
         path = unquote(link if link.startswith("/") else here + link.removeprefix("./"))
         return path if path.startswith(here) and path != here and "/../" not in path and path.isprintable() else ""
+
+    @staticmethod
+    def _harmless(here: str, link: str) -> bool:
+        """A link that is not followed and hides nothing: the order of the list, the folder above, this folder, another server, a mark on the page."""
+        if re.fullmatch(r"\?(?:[CO]=[A-Z](?:[;&]|$)){1,2}|\?(?:sort|order)=[\w&=]*|#.*|mailto:.*|javascript:.*", link) or re.match(r"https?://|//", link):
+            return True
+        path = unquote(link)
+        return path in ("", ".", "./", "..", "../") or path.startswith("/") and "?" not in path and here.startswith(path)
 
     def read(self, name: Name, most: int) -> tuple[bytes, bool]:
         try:
@@ -103,12 +123,18 @@ class Bucket(Place):
             text = page.body.decode("utf-8", "replace")
             if page.status != 200 or "<ListBucketResult" not in text:
                 raise Cut("this is no bucket")
-            for entry in re.findall(r"<Contents>(.*?)</Contents>", text, re.S):
+            for entry in text.split("<Contents>")[1:]:
+                entry = entry.split("</Contents>", 1)[0]
                 key, size = _texts("Key", entry), _texts("Size", entry)
                 if key and not key[0].endswith("/"):
                     yield Name(key[0], int(size[0]) if size and size[0].isdigit() else None)
+                self.more |= not key
+            self.more |= page.cut
             marks = _texts("NextContinuationToken", text)
-            if "<IsTruncated>true" not in text or not marks or marks[0] == mark:
+            if "<IsTruncated>true" not in text:
+                return
+            if not marks or marks[0] == mark:
+                self.more = True
                 return
             mark = marks[0]
 
@@ -128,14 +154,13 @@ class Search(Place):
         if page.status in CLOSED:
             raise Refused("the list of indices is closed")
         for row in page.json():
-            index = dig(row, "index")
-            if not index.startswith("."):  # the product's own
-                yield Name(index)
+            yield Name(dig(row, "index"))
 
     def read(self, name: Name, most: int) -> tuple[bytes, bool]:
         page = fetch(self.line, f"/{quote(name.path, safe='')}/_search?size=20&timeout=2s&_source_excludes=*vector*,*embedding*", most=1_000_000)
         if page.status in CLOSED:
-            self.shut()
+            if not name.path.startswith("."):  # the product's own are often closed one by one
+                self.shut()
             raise Cut("closed")
         rows = [hit.get("_source") for hit in dig(page.json(), "hits", "hits", kind=list) if isinstance(hit, dict)]
         return json.dumps(rows, ensure_ascii=False, indent=1).encode(), False
@@ -151,6 +176,9 @@ class Images(Place):
         for name in dig(page.json(), "repositories", kind=list):
             if isinstance(name, str) and re.fullmatch(r"[a-z0-9][a-z0-9._/-]{0,200}", name):
                 yield Name(name)
+            else:
+                self.more = True
+        self.more |= "link" in page.headers  # the next part of the list
 
     def read(self, name: Name, most: int) -> tuple[bytes, bool]:
         tags = dig(fetch(self.line, f"/v2/{name.path}/tags/list", most=1_000_000).json(), "tags", kind=list)

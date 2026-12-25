@@ -47,9 +47,11 @@ class Collections(Place):
         self._ask({"isMaster": 1, "$db": "admin"})
         for database in self._ask({"listDatabases": 1, "nameOnly": True, "$db": "admin"}).get("databases") or []:
             name = str(database.get("name"))
-            if name in ("admin", "local", "config"):
+            if name in ("local", "config"):  # the product's own
                 continue
-            for row in self._ask({"listCollections": 1, "nameOnly": True, "$db": name}).get("cursor", {}).get("firstBatch") or []:
+            cursor = self._ask({"listCollections": 1, "nameOnly": True, "cursor": {"batchSize": 5000}, "$db": name}).get("cursor", {})
+            self.more |= bool(cursor.get("id"))
+            for row in cursor.get("firstBatch") or []:
                 if isinstance(row, dict) and not str(row.get("name")).startswith("system."):
                     yield Name(f"{name}/{row['name']}")
 

@@ -61,10 +61,19 @@ class Ftp(Place):
             try:
                 while len(text) < 5_000_000:
                     text += data.some()
-            except Trouble:
+                self.more = True
+            except Closed:
                 pass  # its end is the end of the list
-        _ftp_reply(self.line)
-        return [entry for line in text.decode("utf-8", "replace").splitlines() if (entry := self._entry(line))]
+            except Trouble:
+                self.more = True
+        self.more |= _ftp_reply(self.line)[0] >= 400
+        entries = []
+        for line in text.decode("utf-8", "replace").splitlines():
+            if entry := self._entry(line):
+                entries.append(entry)
+            elif line.strip() and not re.match(r"l\S{9,10}\s|total \d+$|\S+(?:\s+\S+){7}\s\.\.?$", line):
+                self.more = True  # a line that we do not understand can be a file
+        return entries
 
     @staticmethod
     def _entry(line: str) -> tuple[str, bool, int | None] | None:
@@ -86,11 +95,11 @@ class Ftp(Place):
                 self.shut()
                 continue
             for name, folder, size in entries:
-                if "/" in name or not name.isprintable():
-                    continue
-                if folder and here.count("/") < DEPTH:
+                if "/" in name or not name.isprintable() or folder and here.count("/") >= DEPTH:
+                    self.more = True
+                elif folder:
                     todo.append(f"{here}{name}/")
-                elif not folder:
+                else:
                     yield Name(here + name, size)
         self.more |= bool(todo)
 
@@ -167,9 +176,11 @@ class Nfs(Place):
             (here, handle), folders = todo.pop(0), folders + 1
             try:
                 for name, kind, size, inner in self._entries(handle):
-                    if name in (".", "..", ".snapshot") or "/" in name or not inner:
+                    if name in (".", "..", ".snapshot"):
                         continue
-                    if kind == _FOLDER and here.count("/") < DEPTH:
+                    if "/" in name or not inner or kind == _FOLDER and here.count("/") >= DEPTH:
+                        self.more = True
+                    elif kind == _FOLDER:
                         todo.append((f"{here}/{name}", inner))
                     elif kind == _FILE:
                         self._handles[f"{here}/{name}"] = inner
@@ -186,6 +197,7 @@ class Nfs(Place):
             if status in _REFUSALS:
                 raise Refused("closed")
             if status:
+                self.more = True
                 return
             _attributes(reply)
             check, reply.at = reply.data[reply.at:reply.at + 8], reply.at + 8
@@ -286,9 +298,11 @@ class Smb(Place):
                 self.shut()
                 continue
             for name, folder, size in self._entries(handle):
-                if folder and here.count("/") < DEPTH:
+                if folder and here.count("/") >= DEPTH:
+                    self.more = True
+                elif folder:
                     todo.append(f"{here}/{name}")
-                elif not folder:
+                else:
                     yield Name(f"{here}/{name}", size)
             self._close(handle)
         self.more |= bool(todo)
@@ -305,7 +319,9 @@ class Smb(Place):
                 further, = struct.unpack_from("<I", data, spot)
                 length, _, marks, count = struct.unpack_from("<QQII", data, spot + 40)
                 name = data[spot + 64:spot + 64 + count].decode("utf-16-le", "replace")
-                if name not in (".", "..") and "\\" not in name and "/" not in name and not marks & 0x400:
+                if "\\" in name or "/" in name:
+                    self.more = True
+                elif name not in (".", "..") and not marks & 0x400:
                     yield name, bool(marks & 0x10), length
                 if not further:
                     break
@@ -354,6 +370,7 @@ class Rsync(Place):
             raise Refused("this module is closed for strangers")
         if done.returncode not in (0, 23, 24) and not done.stdout:
             raise Closed("rsync could not list this module")
+        self.more |= done.returncode != 0 and not self._into  # a folder in it was closed, or went away meanwhile
         return done.stdout
 
     _into: tuple = ()
@@ -364,6 +381,8 @@ class Rsync(Place):
             entry = re.match(r"-\S+\s+([\d,.]+)\s+\d{4}/\d\d/\d\d\s\d\d:\d\d:\d\d\s(.+)$", line)
             if entry and entry[2].isprintable():
                 yield Name(entry[2], int(re.sub(r"\D", "", entry[1])))
+            elif line.startswith("-"):
+                self.more = True
 
     def read(self, name: Name, most: int) -> tuple[bytes, bool]:
         """Whole files only, so that a large one is left out."""

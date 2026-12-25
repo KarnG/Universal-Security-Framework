@@ -28,7 +28,7 @@ Run it on the server that has the homes, not over a network file system. `sh hom
 | | can | cannot |
 |---|---|---|
 | Owner, with the passphrase | allow an area, start, open results | see a password or an amount: the reader never sends one |
-| Somebody with this computer, without the passphrase | see how many files there are, and delete results | allow an area, change an approval, start, see a place |
+| Somebody who can write into the program's folder, without the passphrase | see how many files there are, and delete results. A result that they write themselves is shown as not signed | allow an area, change an approval, start, see a place |
 | Somebody with the key alone | start the reader on an allowed area and read the places | open closed files, run another command, look at another area |
 | Administrator of the server | choose the areas, leave folders out, take it away | see results, unless they watch what the reader does on their own server |
 
@@ -50,13 +50,15 @@ Results older than 90 days are deleted the next time the command runs.
 
 ## How much it finds
 
-A second model made 2,908 invented files that the reader had not seen: 944 with something planted, 1,964 harmless.
+Twice another model made invented files that the reader had not seen. Only the first try on such files is a fair test, because afterwards
+the reader learned from what it had missed.
 
-| | first try on unseen files | after learning from the misses |
+| first try on unseen files | first set, 2,908 files | second set, 1,800 files, harder |
 |---|---|---|
-| planted files found | 65 % | 88 %, no longer a fair test |
-| harmless files wrongly named | 5.7 % | 1.3 %, no longer a fair test |
+| files with a password or key found | 65 % together | 64 % |
+| files with pay or other personnel data found | | 37 % |
+| harmless files wrongly named | 5.7 % | 6.8 % |
 
-Expect the truth on your files somewhere between. A new unseen set is due before these numbers are quoted anywhere.
+So count on it to find about two of three files with a password, and not all of them.
 Weak spots: free text without any telling word, scanned pages, pictures, encrypted files, languages other than English, German, French, Spanish and Japanese.
 **A file that is not listed is not proven clean.**

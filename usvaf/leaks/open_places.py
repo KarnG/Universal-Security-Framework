@@ -69,12 +69,24 @@ def look(target: Target, address: str, seen: dict, stop: Callable[[], bool] = la
     relay = cage.Relay(address, ports, per_second=PER_SECOND * 2, max_bytes=MOST_BYTES, door=door, never=CALM)
     with tempfile.TemporaryDirectory(prefix="usvaf-") as folder:
         done = cage.run(argv, folder=Path(folder), read=read, relay=relay, timeout=SECONDS + 120, stdin=json.dumps(order).encode(), max_output=50_000_000, memory=1_500_000_000, stop=stop)
-    try:
-        if done.code != 0:
-            raise ValueError
-        return [_row(row) for row in json.loads(done.out)["places"]]
-    except (ValueError, KeyError, TypeError, RecursionError):
-        raise UsvafError("places_failed", f"the look into the open places came to no end ({done.stopped or plain(done.err.decode('utf-8', 'replace')[-200:])})") from None
+    rows, finished = [], set()
+    for line in done.out.decode("utf-8", "replace").split("\n"):
+        try:
+            row = json.loads(line)
+            if row.get("done"):
+                finished.add((row["port"], row["service"]))
+            else:
+                rows.append(_row(row))
+        except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            continue
+    why = {"time": "the time was up", "stopped": "it was stopped", "memory": "it needed too much memory", "size": "it was sent too much"}.get(done.stopped, done.stopped) or ("" if done.code == 0 else "the program in the lock ended early")
+    if not rows and why:
+        raise UsvafError("places_failed", f"the look into the open places came to no end ({plain(why)})")
+    for spot in found:
+        if (spot["port"], spot["service"]) not in finished:
+            rows.append(_row({"port": spot["port"], "service": spot["service"], "kind": spot["service"], "label": f"the rest of {spot['service']} at port {spot['port']}", "state": "not looked",
+                              "note": plain(why) or "it did not come to its turn", "names": 0, "opened": 0, "rows": []}))
+    return rows
 
 
 def _row(row: dict) -> dict:
@@ -88,7 +100,8 @@ def _row(row: dict) -> dict:
 
 def raw_answers(rows: list[dict]) -> dict:
     """For the judge, and so for the ordinary report: private data of people is counted here, and not placed."""
-    told = [{**row, "private": dict(Counter(kind for _, kind in {(r["place"], r["kind"]) for r in row["private"] if r["sure"] != "look"}))} for row in rows]
+    told = [{**row, "private": dict(Counter(kind for _, kind in {(r["place"], r["kind"]) for r in row["private"] if r["sure"] != "look"})),
+             "private_hints": len({r["place"] for r in row["private"] if r["sure"] == "look"})} for row in rows]
     return {"visited": {"state": "ok", "code": 0, "bodies": [json.dumps(told)], "why": ""}}
 
 

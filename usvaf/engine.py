@@ -11,7 +11,6 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any
 
 from . import __version__, cage, known_holes, outside, policy, reach
 from .audit import AuditLog
@@ -78,7 +77,7 @@ class Run:
         self.whole_lists: dict[str, str] = {}        # all known holes of a target, as a file beside the report
         self.began = now()
         self.gateway = Gateway(config, log, self.name, vault)
-        self.has_vault = vault is not None
+        self.has_vault, self._vault = vault is not None, vault
 
     # ---- what would be done ----
 
@@ -172,7 +171,7 @@ class Run:
         self.log.write("looked into open places", run=self.name, target=target.name, approval=approval.id,
                        detail=[{key: row[key] for key in ("label", "state", "names", "opened", "bytes")} | {"secrets": len(row["secrets"]), "private": len(row["private"])} for row in rows])
         if (private := open_places.private_result(target, approval, rows)) and (self.config.folder / "keys" / "seal.pub").exists():
-            homes.store(self.config.folder, private)
+            homes.store(self.config.folder, private, self._vault)
         seen.places = [{**row, "private": len(row["private"])} for row in rows]
         self._judge(target, adapter, part, open_places.raw_answers(rows), set())
 

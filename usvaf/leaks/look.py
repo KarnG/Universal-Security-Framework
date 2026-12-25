@@ -15,7 +15,7 @@ The areas that it may look at stand in /etc/usvaf-homes.json, which only root ca
 `own_files` also looks at files of the account that looks, which is only good for a trial. `leave_out` names folders directly below an area, for example those of a works council. The scanner uses the same detection for places
 that let everybody in: `judge_bytes` takes the bytes of one file and returns what is in it.
 """
-import argparse, base64, binascii, bz2, collections, csv, datetime, email, email.header, errno, grp, hashlib, hmac, html, io, json, lzma  # noqa: E401
+import argparse, base64, binascii, bz2, collections, csv, datetime, email, email.header, errno, fcntl, grp, hashlib, hmac, html, io, json, lzma  # noqa: E401
 import math, multiprocessing, multiprocessing.connection, os, pwd, random, re, resource, signal, sqlite3, stat, statistics, struct, subprocess, sys, syslog, tarfile, time, zipfile, zlib  # noqa: E401
 from xml.parsers import expat
 
@@ -35,6 +35,12 @@ LIMITS = {
     "depth": 40,
     "names_home": 300000,         # files of one home that are remembered for a look inside
     "names_all": 3000000,
+    "names_home_bytes": 40 << 20,  # the same in letters: a few thousand files with very long paths need as much memory as many files
+    "names_all_bytes": 600 << 20,
+    "home_share": 0.05,           # part of the whole time that the names of one home may take: nobody uses up the time of the others
+    "home_least": 60,             # but at least so many seconds
+    "home_rows": 300,             # findings of one home that are listed
+    "place_chars": 600,           # of a path in the result
     "files_second": 100,          # the brake, for all workers together
     "bytes_second": 20 << 20,
 }
@@ -819,7 +825,7 @@ def sql_tables(text):
         heads = [c.strip(" `\"[]\n") for c in match.group(2).split(",")] if match.group(2) else columns.get(match.group(1).lower(), [])
         rows = []
         for item in re.finditer(r"\(((?:[^()']|'(?:[^']|'')*')*)\)", text[match.end():match.end() + 60000].split(";\n", 1)[0]):
-            rows += list(csv.reader([item.group(1).replace("\n", " ")], quotechar="'", skipinitialspace=True))
+            rows += list(csv.reader([re.sub(r"[\r\n\0]+", " ", item.group(1))], quotechar="'", skipinitialspace=True))
             if len(rows) > LIMITS["rows"]:
                 break
         if heads and rows:
@@ -1883,11 +1889,12 @@ class Area:
         self.folders.move_to_end(rel)
         return self.folders[rel]
 
-    def walk(self, home, why):
+    def walk(self, home, why, until=float("inf")):
         """Every ordinary file below one home, by name only. A home can be on a file system of its own, folders in it cannot."""
-        stack, device = [(home, ())], None
+        stack, waiting, device = [(home, ())], 0, None
         while stack:
             rel, way = stack.pop()
+            waiting -= len(rel)
             try:
                 fd = self.open_dir(rel)
             except OSError as err:
@@ -1902,6 +1909,9 @@ class Area:
                     continue
                 with os.scandir("/proc/self/fd/%d" % fd) as entries:
                     for entry in entries:
+                        if time.monotonic() > until:
+                            why[NAMES_CUT] += 1
+                            return
                         path = rel + "/" + entry.name
                         try:
                             st = entry.stat(follow_symlinks=False)
@@ -1911,8 +1921,11 @@ class Area:
                         if stat.S_ISDIR(st.st_mode):
                             if entry.name in SKIP_DIRS:
                                 why["snapshot folder"] += 1
+                            elif waiting > LIMITS["names_home_bytes"]:
+                                why["folder not entered, too many wait"] += 1
                             else:
                                 stack.append((path, way))
+                                waiting += len(path)
                         elif stat.S_ISREG(st.st_mode):
                             yield Item(path, st, way)
                         else:
@@ -1922,10 +1935,10 @@ class Area:
             finally:
                 os.close(fd)
 
-    def names_of(self, home):
+    def names_of(self, home, seconds=float("inf")):
         """Step 1 for one home: names, sizes and rights of all files. Returns the best ones, how many there are, and what was left out."""
-        why, items, count, size = collections.Counter(), [], 0, 0
-        for item in self.walk(home, why):
+        why, items, count, size, letters = collections.Counter(), [], 0, 0, 0
+        for item in self.walk(home, why, time.monotonic() + seconds):
             count, size = count + 1, size + item.size
             ctx = context(self.scan, item.rel)
             if item.uid == os.geteuid() and not self.own:
@@ -1937,8 +1950,10 @@ class Area:
             else:
                 item.score = first(ctx, item)
                 items.append(item)
-                if len(items) > 2 * LIMITS["names_home"]:
+                letters += len(item.rel)
+                if len(items) > 2 * LIMITS["names_home"] or letters > 2 * LIMITS["names_home_bytes"]:
                     why["more files than are remembered"] += self.shorten(items)
+                    letters = sum(len(item.rel) for item in items)
         why["more files than are remembered"] += self.shorten(items)
         for turn, item in enumerate(items):
             item.turn = turn
@@ -1947,9 +1962,7 @@ class Area:
     @staticmethod
     def shorten(items):
         items.sort(key=lambda item: (-item.score, item.rel))
-        over = max(0, len(items) - LIMITS["names_home"])
-        del items[LIMITS["names_home"]:]
-        return over
+        return cut_off(items, LIMITS["names_home"], LIMITS["names_home_bytes"])
 
     def look(self, item):
         """Step 2 for one file. Returns (rows, reason why it was not read)."""
@@ -1976,6 +1989,8 @@ class Area:
             reason = "needs too much memory"
         except OSError as err:
             reason = "no permission" if err.errno in (errno.EACCES, errno.EPERM) else "could not be read"
+        except Exception:  # noqa: BLE001 - the message could hold a piece of the file, so nobody gets it
+            reason = "this program stumbled over it"
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
         if reason == "no permission":
@@ -1995,6 +2010,19 @@ class Area:
             raise GiveUp("picture, program or other binary data")
         limit = LIMITS["document_bytes"] if is_packed(head) else LIMITS["text_bytes"] * (4 if is_stream(head) else 1)
         return found_in(self.scan, read_part(fd, item.size, limit, 0 if is_packed(head) else LIMITS["tail_bytes"]), ctx)
+
+
+def cut_off(items, most, letters):
+    """Keeps the first ones, up to a number and an amount of letters. Returns how many went."""
+    keep = 0
+    for item in items[:most]:
+        letters -= len(item.rel)
+        if letters < 0:
+            break
+        keep += 1
+    over = len(items) - keep
+    del items[keep:]
+    return over
 
 
 def first(ctx, item):
@@ -2039,6 +2067,7 @@ def work(area, link, others):
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_AS, (LIMITS["memory_bytes"], LIMITS["memory_bytes"]))
+    os.dup2(os.open(os.devnull, os.O_WRONLY), 2)  # an error message could hold a piece of a file
     os.nice(19)
     while True:
         try:
@@ -2046,7 +2075,7 @@ def work(area, link, others):
         except EOFError:
             os._exit(0)
         if kind == "names":
-            link.send(area.names_of(job))
+            link.send(area.names_of(*job))
         else:
             began, before = time.monotonic(), COUNT["bytes"]
             out = [area.look(item) for item in job]
@@ -2054,7 +2083,8 @@ def work(area, link, others):
 
 
 class Workers:
-    """Hands out work, not faster than the brake allows. When a worker dies over a job, its files are tried once more, one by one."""
+    """Hands out work, not faster than the brake allows. When a worker dies over a job, its files are tried once more, one by one.
+    A worker that hangs, for example on a file system that no longer answers, is ended."""
 
     def __init__(self, area, count, say):
         self.area, self.say, self.links = area, say, {}
@@ -2070,8 +2100,8 @@ class Workers:
         self.links[ours] = process
 
     def run(self, jobs, wait=lambda job: 0.0, until=float("inf")):
-        """Yields (job, answer). The answer is None when a worker died twice over the same thing."""
-        jobs, busy, tried = collections.deque(jobs), {}, set()
+        """Yields (job, answer). The answer is None when a worker died over it."""
+        jobs, busy, ends = collections.deque(jobs), {}, {}
         while (jobs or busy) and time.monotonic() < until:
             pause = 1.0
             for link in [link for link in self.links if link not in busy]:
@@ -2080,30 +2110,35 @@ class Workers:
                 pause = wait(jobs[0])
                 if pause > 0:
                     break
-                busy[link] = jobs.popleft()
+                busy[link] = kind, what = jobs.popleft()
+                ends[link] = time.monotonic() + 30 + (what[1] if kind == "names" else 2 * LIMITS["file_seconds"] * len(what))
                 link.send(busy[link])
+            for link in [link for link in busy if time.monotonic() > ends[link]]:
+                os.kill(self.links[link].pid, signal.SIGKILL)  # its pipe closes, and that is seen below
             for link in multiprocessing.connection.wait(list(busy), min(max(pause, 0.01), 1.0)) if busy else [time.sleep(min(pause, 1.0))][:0]:
                 job = busy.pop(link)
                 try:
                     yield job, link.recv()
                 except (EOFError, OSError):
-                    self.links.pop(link).join()
+                    self.links.pop(link).join(5)
                     link.close()
                     self.start()
                     kind, what = job
                     if kind == "look" and len(what) > 1:
                         jobs.extendleft(("look", [item]) for item in what)
-                    elif id(what) in tried or kind == "look":
-                        yield job, None
                     else:
-                        tried.add(id(what))
-                        jobs.appendleft(job)
+                        yield job, None
             self.say()
+        for link in busy:  # the time is over: whoever still works would answer into the next step
+            os.kill(self.links[link].pid, signal.SIGKILL)
+            self.links.pop(link).join(5)
+            link.close()
+            self.start()
 
     def stop(self):
         for link, process in self.links.items():
-            process.terminate()
-            process.join()
+            os.kill(process.pid, signal.SIGKILL)
+            process.join(5)
             link.close()
 
 
@@ -2131,7 +2166,8 @@ class Brake:
 
 
 # ---- the program ------------------------------------------------------------------------------------------------------
-NOT_READ = {"no permission", "could not be read", "larger than the limit", "stored offline, or mostly empty", "protected with a password", "took longer than the limit", "needs too much memory",
+NAMES_CUT = "home with more names than its time allowed"
+NOT_READ = {"this program stumbled over it", "folder not entered, too many wait", "no permission", "could not be read", "larger than the limit", "stored offline, or mostly empty", "protected with a password", "took longer than the limit", "needs too much memory",
             "unpacks to more than the limit", "damaged or unknown packed file", "PDF is damaged or protected with a password", "PDF, and pdftotext is missing or too slow", "PDF without text, probably scanned",
             "changed while it was looked at", "document with its own entities", "damaged document", "too many parts", "parts of a packed file were not read", "a worker ended over it", "more files than are remembered"}
 STRONG = {1: "CAP_DAC_OVERRIDE", 2: "CAP_DAC_READ_SEARCH", 0: "CAP_CHOWN", 3: "CAP_FOWNER", 7: "CAP_SETUID", 6: "CAP_SETGID", 19: "CAP_SYS_PTRACE", 21: "CAP_SYS_ADMIN"}
@@ -2178,6 +2214,8 @@ def scan_area(area, given, out):
     leave_out, why = set(given.get("leave_out", [])) | SKIP_DIRS, collections.Counter()
 
     def write(what, **more):
+        if "place" in more and len(more["place"]) > LIMITS["place_chars"]:
+            more["place"] = more["place"][:LIMITS["place_chars"] * 2 // 3] + " [...] " + more["place"][-LIMITS["place_chars"] // 3:]
         out.write(json.dumps(dict(more, type=what), ensure_ascii=True, sort_keys=True) + "\n")
         out.flush()
 
@@ -2198,19 +2236,24 @@ def scan_area(area, given, out):
                 write("home", place=printable(entry.name), others_can=state)
     random.SystemRandom().shuffle(homes)  # no name comes first, when the time runs out
     write("start", version=VERSION, area=area.top, account=user_name(os.geteuid()), groups=sorted(group_name(g) for g in set(os.getgroups()) | {os.getegid()}), homes=len(homes))
-    workers, items, named, size_named, read = Workers(area, min(max(given.get("workers", 2), 1), 8), say), [], 0, 0, 0
+    workers, items, named, size_named, read, homes_named, letters = Workers(area, min(max(given.get("workers", 2), 1), 8), say), [], 0, 0, 0, 0, 0
     try:
-        for _, answer in workers.run([("names", home) for home in homes], until=until):
+        whole = until - began
+        for job, answer in workers.run([("names", (home, max(LIMITS["home_least"], whole * LIMITS["home_share"]))) for home in homes], until=began + whole * 0.7):
             if answer is None:
-                why["home: a worker ended over it"] += 1
+                write("home", place=printable(job[1][0]), not_read="its names could not be listed")
                 continue
+            homes_named += 1
+            if answer[3][NAMES_CUT]:
+                write("home", place=printable(job[1][0]), not_read="it has more names than its share of the time allowed, so a part was left out")
             items += answer[0]
             named, size_named = named + answer[1], size_named + answer[2]
             why.update(answer[3])
-            if len(items) > 2 * LIMITS["names_all"]:
-                why["more files than are remembered"] += len(items) - LIMITS["names_all"]
-                items = the_best(items, LIMITS["names_all"])
-        homes_named = len(homes)
+            letters += sum(len(item.rel) for item in answer[0])
+            if len(items) > 2 * LIMITS["names_all"] or letters > 2 * LIMITS["names_all_bytes"]:
+                items.sort(key=lambda item: (item.turn, -item.score))  # the best ones of each home, and not all of one
+                why["more files than are remembered"] += cut_off(items, LIMITS["names_all"], LIMITS["names_all_bytes"])
+                letters = sum(len(item.rel) for item in items)
         items.sort(key=lambda item: (-item.score, item.turn))  # in turns over all homes
         seen, once = set(), []
         for item in items:
@@ -2235,19 +2278,22 @@ def scan_area(area, given, out):
                 rows += found
     finally:
         workers.stop()
+    turns, listed = collections.Counter(), []
+    for row in sorted(rows, key=lambda row: list(SURE.values()).index(row["sure"])):
+        turns[row["place"].split("/", 1)[0]] += 1
+        listed.append((turns[row["place"].split("/", 1)[0]], len(listed), row))
+    for home, number in turns.items():
+        if number > LIMITS["home_rows"]:
+            write("home", place=home, not_read="only the first %d of %d findings are listed" % (LIMITS["home_rows"], number))
+    rows = [row for turn, _, row in sorted(listed, key=lambda one: one[:2]) if turn <= LIMITS["home_rows"]]  # in turns over all homes
     for row in rows:
         same = max([places[mark] for mark in row.pop("_same")] or [1])
         if same > 1:
             row["same_secret_in"] = same
         write("found", **row)
     write("end", files_named=named, bytes_named=size_named, files_looked_at=spoke[1], files_waiting=len(once) - spoke[1], bytes_read=read, files_not_readable=sum(n for r, n in why.items() if r in NOT_READ),
-          left_out=dict(why.most_common()), homes=homes_named, home_folders=dict(states), seconds=round(time.monotonic() - began), rows=len(rows), time_was_over=time.monotonic() >= until)
+          left_out=dict(why.most_common()), homes=homes_named, homes_not_read=len(homes) - homes_named, home_folders=dict(states), seconds=round(time.monotonic() - began), rows=len(rows), time_was_over=time.monotonic() >= until)
     return len(rows)
-
-
-def the_best(items, count):
-    items.sort(key=lambda item: (-item.score, item.turn))
-    return items[:count]
 
 
 def group_name(gid):
@@ -2276,6 +2322,12 @@ def main():
     except (Refused, OSError) as err:
         print(err, file=sys.stderr)
         return 78
+    alone = open(args.settings)  # closed with the program. Only root and this account can read it, so nobody else can hold it
+    try:
+        fcntl.flock(alone, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("another look with this account is still running", file=sys.stderr)
+        return 75
     if args.check:
         print(json.dumps({"type": "ready", "version": VERSION, "area": args.area, "pdf": any(os.access(os.path.join(p, "pdftotext"), os.X_OK) for p in os.environ.get("PATH", "/usr/bin:/bin").split(":"))}, sort_keys=True))
         return 0

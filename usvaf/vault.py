@@ -90,9 +90,11 @@ class Vault:
         except (OSError, ValueError, KeyError, TypeError):
             raise UsvafError("vault_damaged", f"{path} cannot be read. Take it from your backup") from None
         try:
-            return cls(path, key, head, json.loads(AESGCM(key).decrypt(nonce, box, canonical(head))))
+            vault = cls(path, key, head, json.loads(AESGCM(key).decrypt(nonce, box, canonical(head))))
         except InvalidTag:
             raise UsvafError("wrong_passphrase", "the passphrase is wrong, or the file was changed") from None
+        vault.check_seal()
+        return vault
 
     def save(self) -> None:
         nonce = os.urandom(12)
@@ -146,6 +148,18 @@ class Vault:
             self.save()
         return Signer(Ed25519PrivateKey.from_private_bytes(base64.b64decode(self._content["owner"])))
 
+    def seal_key(self) -> bytes:
+        """The key that closes private results for the owner, from inside the vault and not from the open file beside it."""
+        return base64.b64encode(X25519PrivateKey.from_private_bytes(base64.b64decode(self._content["seal"])).public_key().public_bytes_raw())
+
+    def check_seal(self) -> None:
+        """Runs without the passphrase take the open copy. Whoever swaps it can read what they close, so a swap must not stay unseen."""
+        file = self.path.parent / "keys" / "seal.pub"
+        if not file.exists():
+            write_private(file, self.seal_key())
+        elif file.read_bytes().strip() != self.seal_key():
+            raise UsvafError("seal_changed", f"{file} is not the one that belongs to your credentials. Somebody who can write there may have read private results of open places since then. Find out who, then delete that file and go on")
+
     # ---- private results: anybody who runs a scan can close them, only the passphrase opens them ----
 
     def unseal(self, box: bytes) -> bytes:
@@ -161,10 +175,10 @@ def _shared(secret: bytes, sender: bytes, owner: bytes) -> bytes:
     return HKDF(algorithm=SHA256(), length=32, salt=None, info=b"usvaf private result" + sender + owner).derive(secret)
 
 
-def seal(data: bytes, public_key: Path) -> bytes:
+def seal(data: bytes, public_key: Path | bytes) -> bytes:
     """A new sender key for each file, so the fixed nonce is used once for each key."""
     try:
-        owner = base64.b64decode(public_key.read_bytes(), validate=True)
+        owner = base64.b64decode(public_key if isinstance(public_key, bytes) else public_key.read_bytes(), validate=True)
         theirs = X25519PublicKey.from_public_bytes(owner)
     except (OSError, ValueError):
         raise UsvafError("no_seal", "private results need the owner's key. It is made with the first credential: usvaf credential add") from None

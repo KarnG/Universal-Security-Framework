@@ -32,7 +32,7 @@ LOOK = Path(__file__).with_name("look.py")
 THERE = "/usr/local/sbin/usvaf-look"
 AREA = re.compile(r"(/[A-Za-z0-9_][A-Za-z0-9_.-]{0,60}){1,6}")
 KEEP = 90  # days: afterwards a result is deleted, because a list of open passwords is itself something to steal
-PURPOSE = "homes approval"
+PURPOSE, RESULT = "homes approval", "homes result"
 MANIFEST: dict[str, Any] = {
     "adapter": "homes", "title": "Home directories", "for": ["linux"], "over": "ssh", "sign_in": ["key"], "pages": "none", "calm": {"per_second": 5, "seconds": 90_000},
     "values": {"area": {"of": "path", "first": "/", "chars": "A-Za-z0-9_./-", "most": 400}},
@@ -173,7 +173,7 @@ def look(gateway: Gateway, target: Target, approval: Approval, say: Callable[[st
 
 
 def read(text: str) -> dict:
-    out: dict[str, Any] = {"start": {}, "end": {}, "found": [], "open_homes": []}
+    out: dict[str, Any] = {"start": {}, "end": {}, "found": [], "open_homes": [], "gaps": []}
     for line in text.split("\n"):
         try:
             row = json.loads(line) if line.strip() else {}
@@ -186,6 +186,8 @@ def read(text: str) -> dict:
             out["found"].append({key: row[key] for key in ("place", "kind", "how", "sure", "owner", "readable_by", "changed", "count", "same_secret_in") if isinstance(row.get(key), (str, int))})
         elif kind == "home" and isinstance(row.get("place"), str) and row.get("others_can") in ("list", "change"):
             out["open_homes"].append({key: row[key] for key in ("place", "others_can")})
+        elif kind == "home" and isinstance(row.get("place"), str) and isinstance(row.get("not_read"), str):
+            out["gaps"].append({key: row[key] for key in ("place", "not_read")})
     return out
 
 
@@ -199,13 +201,21 @@ def counts(result: dict) -> dict:
     return {"what": result.get("what", "homes"), "target": result["target"], "area": result["area"], "at": result["at"], "approval": result["approval"], "stopped": result["stopped"],
             "kinds": dict(collections.Counter(kind for _, kind in {(row["place"], row["kind"]) for row in sure}).most_common()), "files": len({row["place"] for row in sure}), "homes_with": len({row["place"].split("/")[0] if result["area"] else row["owner"] for row in sure}),
             "to_look_at": len({row["place"] for row in result["found"]} - {row["place"] for row in sure}), "homes": end.get("homes", result["start"].get("homes", 0)),
-            "open_homes": len(result["open_homes"]), "files_named": end.get("files_named", 0), "files_not_readable": end.get("files_not_readable", 0), "files_waiting": end.get("files_waiting", 0)}
+            "open_homes": len(result["open_homes"]), "files_named": end.get("files_named", 0), "files_not_readable": end.get("files_not_readable", 0), "files_waiting": end.get("files_waiting", 0),
+            "homes_not_read": max(end.get("homes_not_read", 0), 0), "homes_in_part": len({row["place"] for row in result.get("gaps", ())})}
 
 
-def store(home: Path, result: dict) -> str:
+def _proof(name: str, box: bytes, told: dict) -> dict:
+    return {"name": name, "sealed": hashlib.sha256(box).hexdigest(), "counts": told}
+
+
+def store(home: Path, result: dict, vault: Vault | None = None) -> str:
+    """With the vault open, the result is closed with the key in it, and signed. A look from outside runs without the passphrase:
+    it has to trust the key that lies beside the vault, and its result says that nobody signed it."""
     name = f"{now():%Y%m%d-%H%M%S}-{result['target']}" + ("" if result["area"] else "-open-places")
-    write_private(home / "homes" / f"{name}.sealed", seal(json.dumps(result, ensure_ascii=False).encode(), home / "keys" / "seal.pub"))
-    write_private(home / "homes" / f"{name}.json", json.dumps(counts(result), indent=1))
+    box, told = seal(json.dumps(result, ensure_ascii=False).encode(), vault.seal_key() if vault else home / "keys" / "seal.pub"), counts(result)
+    write_private(home / "homes" / f"{name}.sealed", box)
+    write_private(home / "homes" / f"{name}.json", json.dumps({**told, **({"signature": vault.owner().sign(RESULT, _proof(name, box, told))} if vault else {})}, indent=1))
     return name
 
 
@@ -226,14 +236,20 @@ def newest(home: Path) -> list[dict]:
 
 
 def open_result(home: Path, vault: Vault, name: str) -> dict:
-    names = [stem for stem, _ in results(home)]
+    known = dict(results(home))
+    names = list(known)
     chosen = name or (names[-1] if names else "")
     if chosen not in names:
         raise UsvafError("no_result", f"there is no result {name}. There is: {', '.join(names)}" if names else "there is no result yet. Start with: usvaf homes run")
     try:
-        return {**json.loads(vault.unseal((home / "homes" / f"{chosen}.sealed").read_bytes())), "name": chosen}
+        box = (home / "homes" / f"{chosen}.sealed").read_bytes()
     except OSError:
         raise UsvafError("no_result", f"the sealed part of {chosen} is gone") from None
+    told = dict(known[chosen])
+    signature = str(told.pop("signature", ""))
+    if signature and not vault.owner().verifier().ok(RESULT, _proof(chosen, box, told), signature):
+        raise UsvafError("not_signed", f"somebody changed the result {chosen} after it was stored. Do not trust it, and look again")
+    return {**json.loads(vault.unseal(box)), "name": chosen, "signed": bool(signature)}
 
 
 def forget(home: Path, log: AuditLog, name: str = "") -> list[str]:
@@ -263,7 +279,8 @@ def summary(row: dict) -> list[str]:
         out.append(f"  Please look yourself at {_files(row['to_look_at'])} more.")
     if row["open_homes"]:
         out.append(f"  Homes that let everybody list what is in them: {row['open_homes']}.")
-    gaps = [text for text in (f"{row['files_not_readable']} files could not be read (closed, damaged, encrypted or too large)" if row["files_not_readable"] else "",
+    gaps = [text for text in (f"{row.get('homes_not_read')} homes, because their names could not be listed in time" if row.get("homes_not_read") else "",
+                              f"a part of {row.get('homes_in_part')} homes that have too many files or findings" if row.get("homes_in_part") else "", f"{row['files_not_readable']} files were not read (closed, damaged, encrypted, too large, or too many)" if row["files_not_readable"] else "",
                               f"{row['files_waiting']} files were not reached in time" if row["files_waiting"] else "", f"it did not finish: {row['stopped']}" if row["stopped"] else "") if text]
     out.append(("  Not looked at: " + "; ".join(gaps) + ". " if gaps else "  ") + "A file that is not listed is not proven clean.")
     return out

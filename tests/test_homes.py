@@ -15,6 +15,7 @@ from test_look import FOUND
 from usvaf import access, cli
 from usvaf.leaks import homes, look, script
 from usvaf.util import UsvafError
+from usvaf.vault import COST, Vault
 
 VALUE = "Kite!Harbor42"
 KEY = "ssh-ed25519 " + "A" * 68
@@ -157,6 +158,34 @@ def test_what_a_server_says_is_only_data():
     got = homes.read("\n".join(json.dumps(line) for line in lines) + "\nno json\n")
     assert [row["place"] for row in got["found"]] == ["a/b", "a"] and "SECRET" not in str(got) and "owner" not in got["found"][1]
     assert got["open_homes"] == [] and got["end"] == {"homes": 3}
+
+
+RESULT = {"target": "files", "area": "/home", "approval": "a", "by": "Owner", "reference": "r", "at": "2026-12-25T10:00:00+00:00", "minutes": 1, "stopped": "", "start": {}, "end": {"homes": 2}, "open_homes": [],
+          "found": [{"place": "anna/notes.txt", "kind": "password", "how": "x", "sure": "certain", "owner": "anna", "readable_by": "everyone", "changed": "2026-12-01", "count": 1}]}
+
+
+def test_a_result_is_the_owners_or_it_says_so(tmp_path, monkeypatch):
+    monkeypatch.setitem(COST, "n", 2 ** 15)
+    vault = Vault.create(tmp_path / "vault", "four words that differ")
+    (tmp_path / "keys" / "seal.pub").write_bytes(b"A" * 43 + b"=")  # somebody swapped it: with the open vault that changes nothing
+    name = homes.store(tmp_path, RESULT, vault)
+    got = homes.open_result(tmp_path, vault, name)
+    assert got["signed"] and got["found"] == RESULT["found"]
+    (tmp_path / "keys" / "seal.pub").write_bytes(vault.seal_key())
+    forged = {**RESULT, "at": "2026-12-25T11:00:00+00:00", "area": "/home2"}
+    monkeypatch.setattr(homes, "now", lambda: homes.parse_time("2030-01-01T00:00:00+00:00"))
+    assert not homes.open_result(tmp_path, vault, homes.store(tmp_path, forged))["signed"]
+    box = max((tmp_path / "homes").glob("*.sealed")).read_bytes()
+    (tmp_path / "homes" / f"{name}.sealed").write_bytes(box)
+    with pytest.raises(UsvafError, match="somebody changed"):
+        homes.open_result(tmp_path, vault, name)
+
+
+def test_gaps_are_told():
+    text = "\n".join(json.dumps(row) for row in ({"type": "start", "homes": 3}, {"type": "home", "place": "mallory", "not_read": "its names could not be listed"}, {"type": "end", "homes": 2, "homes_not_read": 1}))
+    result = {**RESULT, **homes.read(text)}
+    said = " ".join(homes.summary(homes.counts(result)))
+    assert "1 homes, because their names" in said and "a part of 1 homes" in said and "mallory" not in said
 
 
 def test_the_script_for_the_administrator():

@@ -177,7 +177,7 @@ def _mongo_reply(line: Line) -> dict:
 
 
 def _bson(fields: dict) -> bytes:
-    """Only what our own questions need: whole numbers, yes or no, text."""
+    """Only what our own questions need: whole numbers, yes or no, text, and one document in another."""
     out = b""
     for name, value in fields.items():
         key = name.encode() + b"\0"
@@ -185,8 +185,10 @@ def _bson(fields: dict) -> bytes:
             out += b"\x08" + key + bytes([value])
         elif isinstance(value, int):
             out += b"\x10" + key + struct.pack("<i", value)
+        elif isinstance(value, dict):
+            out += b"\x03" + key + _bson(value)
         else:
-            out += b"\x02" + key + struct.pack("<i", len(value) + 1) + value.encode() + b"\0"
+            out += b"\x02" + key + struct.pack("<i", len(value.encode()) + 1) + value.encode() + b"\0"
     return struct.pack("<i", len(out) + 5) + out + b"\0"
 
 

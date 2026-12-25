@@ -24,10 +24,14 @@ PACKED = {"docx", "docm", "xlsx", "xlsm", "pptx", "odt", "ods", "odp", "pdf", "d
 PLACE_BYTES = 100_000_000
 PLACE_SECONDS = 900
 PAUSE = 0.2             # seconds from one file to the next: slower than a person who clicks
+REQUESTS = 25           # in a second, on all connections of this program together
 CLOSED_DOORS = 10       # so many refusals in a place, and we leave
 MOST_ROWS = 500
 
 SECRET = {"password", "password list", "token", "private key", "private key with passphrase", "password hash", "key container", "password database", "Kerberos key file"}
+
+
+ODD = "an answer that does not follow the rules"
 
 
 class Refused(Trouble):
@@ -36,8 +40,15 @@ class Refused(Trouble):
     state = "closed"
 
 
+TURNS = Pace(REQUESTS, 100_000)
+
+
 class LongLine(Line):
-    """The same careful connection with limits for a whole place and not for one question."""
+    """The same careful connection with limits for a whole place and not for one question, and a brake for each request."""
+
+    def send(self, data: bytes, says: str = "") -> None:
+        TURNS.wait()
+        super().send(data, says)
 
     def begin(self) -> None:
         super().begin()
@@ -76,7 +87,7 @@ class Place:
     line: Line
     names_only: str = ""     # why nothing is opened here
     doors: int = 0           # closed doors so far
-    more: bool = False       # there are more names than we listed
+    more: bool = False       # there are more names than we listed: a list was cut, not understood, or not given
     notes: list[str] = field(default_factory=list)
 
     def names(self) -> Iterator[Name]:
@@ -107,11 +118,11 @@ def visit(place: Place, scan: look.Scan, seconds: float = PLACE_SECONDS) -> dict
             if len(names) >= NAMES or time.monotonic() - began > seconds / 2:
                 place.more = True
                 break
-    except Trouble as trouble:
-        out["note"] = str(trouble)
+    except Exception as error:  # noqa: BLE001 - a stranger's answer must not end the look at the other places
+        out["note"] = str(error) if isinstance(error, Trouble) else ODD
         if not names:
             place.leave()
-            return out | {"state": "closed" if isinstance(trouble, Refused) else "not looked", "names": 0, "opened": 0, "rows": []}
+            return out | {"state": "closed" if isinstance(error, Refused) else "not looked", "names": 0, "opened": 0, "rows": []}
         place.more = True
     last, (chosen, by_chance) = 0.0, ([], 0) if place.names_only else choose(names)
     try:
@@ -123,8 +134,14 @@ def visit(place: Place, scan: look.Scan, seconds: float = PLACE_SECONDS) -> dict
             last = time.monotonic()
             try:
                 raw, whole = place.read(name, _most(name))
-            except (Cut, ValueError, LookupError):
+            except Cut:
                 unread["could not be read"] += 1
+                continue
+            except Trouble:
+                raise
+            except Exception:  # noqa: BLE001 - as above
+                unread["could not be read"] += 1
+                place.line.close()  # whatever is left of that answer belongs to no other question
                 continue
             opened, bytes_, parts = opened + 1, bytes_ + len(raw), parts + (not whole)
             found, reason = judge(scan, f"{place.label}/{name.path.lstrip('/')}", raw, whole)
@@ -132,8 +149,6 @@ def visit(place: Place, scan: look.Scan, seconds: float = PLACE_SECONDS) -> dict
             rows += found
     except Trouble as trouble:
         out["note"] = str(trouble)
-    except (OSError, ValueError, LookupError):
-        out["note"] = "an answer that does not follow the rules"
     place.leave()
     if place.names_only:
         rows, out["note"] = judge_names(place, names), place.names_only
@@ -173,6 +188,8 @@ def judge(scan: look.Scan, rel: str, raw: bytes, whole: bool) -> tuple[list[dict
         rows, reason = look.judge_bytes(scan, rel, raw, whole)
     except look.TooSlow:
         rows, reason = [], "took longer than the limit"
+    except Exception:  # noqa: BLE001 - a file that our own code stumbles over is a file that was not read
+        rows, reason = [], "this program stumbled over it"
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
     for row in rows:

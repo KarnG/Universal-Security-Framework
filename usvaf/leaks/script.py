@@ -63,7 +63,6 @@ chown 0:0 {THERE}.new; chmod 0755 {THERE}.new; mv {THERE}.new {THERE}
 cat > {SETTINGS}.new <<'END_OF_SETTINGS'
 {settings}
 END_OF_SETTINGS
-chown 0:0 {SETTINGS}.new; chmod 0644 {SETTINGS}.new; mv {SETTINGS}.new {SETTINGS}
 
 cat > {GATE}.new <<'END_OF_GATE'
 {access.helper([adapter()])}END_OF_GATE
@@ -71,6 +70,7 @@ chown 0:0 {GATE}.new; chmod 0755 {GATE}.new; mv {GATE}.new {GATE}
 
 id {account} >/dev/null 2>&1 || useradd --system --home-dir /var/lib/{account} --shell /bin/sh --comment "looks for loose passwords" {account}
 usermod --password '*' {account}      # no password works, a key does
+chown "0:$(id -g {account})" {SETTINGS}.new; chmod 0640 {SETTINGS}.new; mv {SETTINGS}.new {SETTINGS}
 {"".join(f"usermod --append --groups {group} {account}" + chr(10) for group in groups)}mkdir -p /var/lib/{account}/.ssh
 cat > /var/lib/{account}/.ssh/authorized_keys <<'END_OF_KEY'
 {limits}command="{GATE}" {key} usvaf

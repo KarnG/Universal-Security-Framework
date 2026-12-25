@@ -33,7 +33,7 @@ are not: the report gives their number, and the list is sealed for the owner.
 - A door that asks for a login stays closed. It tries no password, not even an empty one, beyond what the protocol calls anonymous.
   After ten closed doors in one place it leaves that place.
 - For each place: 20,000 names, 300 files (200 with telling names, 100 by chance), the first 256 KB of a file (5 MB for Office
-  files and PDF), 100 MB, 15 minutes, and five requests a second at the most.
+  files and PDF), 100 MB, 15 minutes, five files and 25 requests a second at the most.
 - It only reads. It follows no link that leads out of the place.
 - The program that reads runs inside the lock (docs/design.md) and reaches this one address only. A file that attacks the reader
   meets a program that can open no file of yours and call nobody. Without the lock this part does not run.
@@ -48,5 +48,6 @@ list of mounts. Tell the people who watch the logs, and give them the time from 
 
 - Three hundred files are a sample. A place with more says "not proved", never "clean".
 - It knows passwords and pay data by their shape and the words around them. It misses some, and flags some harmless ones.
+- Finding nothing only counts when every list was complete and every file was read whole. Otherwise the report says "not proved".
 - It does not look into pictures, encrypted files or the layers of images, and not into NFS version 4 alone.
 - A share that lets only *some computers* in may say no to this one and yes to its neighbour.

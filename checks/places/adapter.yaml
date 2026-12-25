@@ -44,3 +44,5 @@ checks:
     broken_by: {visited: ['"private": {}', '"private": {"pay list": 2}']}
     also:
       - {what: a place that was only looked at in part, change: {visited: ['"unread": 0', '"unread": 2']}, want: not proved}
+      - {what: only a hint, change: {visited: ['"private_hints": 0', '"private_hints": 1']}, want: not proved}
+      - {what: a list that was not understood, change: {visited: ['"names": 7', '"names": 0']}, want: not proved}

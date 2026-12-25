@@ -9,6 +9,7 @@ import signal
 import socket
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -188,6 +189,104 @@ def test_a_server_without_an_end(monkeypatch):
     assert out["names"] == 500 and out["more_names"] and out["opened"] == 30, out
     assert out["by_chance"] == 10 and out["bytes"] <= 30 * walk.FIRST_BYTES
     assert "/admin/delete" not in Endless.asked
+
+
+class Answers(http.server.BaseHTTPRequestHandler):
+    """Gives what the test wants for each path."""
+
+    wanted: dict = {}
+
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        status, body = self.wanted.get(self.path, (404, b""))
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        with contextlib.suppress(OSError):
+            self.wfile.write(body)
+
+
+@pytest.fixture
+def web_answers():
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answers)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def give(**answers):
+        Answers.wanted = answers.pop("paths")
+        return line(server.server_port)
+    yield give
+    server.shutdown()
+
+
+INDEX = b"<title>Index of /</title>"
+
+
+@pytest.mark.parametrize("paths, names, more", [
+    ({"/": (200, INDEX + b'<a href="a.txt">a</a><a href="?C=N;O=D">N</a><a href="../">up</a>'), "/a.txt": (200, b"milk")}, 1, False),
+    ({"/": (200, INDEX + b'<a href="a.txt">a</a><a href="b/">b</a>'), "/a.txt": (200, b"milk"), "/b/": (503, b"")}, 1, True),
+    ({"/": (200, INDEX + b'<a href="a.txt">a</a><a href="b/">b</a>'), "/a.txt": (200, b"milk"), "/b/": (200, b"<p>welcome")}, 2, True),
+    ({"/": (200, INDEX + b'<a href="My%20Files/">b</a>'), "/My%20Files/": (200, INDEX + b'<a href="b%C3%BC.txt">b</a>'), "/My%20Files/b%C3%BC.txt": (200, b"milk")}, 1, False),
+    ({"/": (200, INDEX + b'<a href="a.txt">a</a><a href="get?file=b">b</a>'), "/a.txt": (200, b"milk")}, 1, True),
+    ({"/": (200, INDEX + b'<a href="a.txt">a</a>' + b" " * 5_000_000), "/a.txt": (200, b"milk")}, 1, True),
+])
+def test_a_list_that_was_not_whole_says_so(web_answers, monkeypatch, paths, names, more):
+    out, _ = visited(web.Folder("web folder", "http://files", web_answers(paths=paths)), monkeypatch)
+    assert (out["names"], out["more_names"], out["unread"]) == (names, more, {})
+
+
+@pytest.mark.parametrize("body", [b"no JSON", b"5", b"[5]", b'[{"index": 5}]', b"[" * 100_000, b""])
+def test_odd_answers_end_one_place_and_not_the_program(web_answers, monkeypatch, body):
+    out, _ = visited(web.Search("search index", "elasticsearch://files", web_answers(paths={"/_cat/indices?h=index&format=json": (200, body)})), monkeypatch)
+    assert out["state"] == "not looked" and out["note"]
+
+
+def test_a_file_that_our_own_code_stumbles_over_was_not_read(web_answers, monkeypatch):
+    def stumble(*_):
+        raise RuntimeError(VALUE)
+    monkeypatch.setattr(walk.look, "judge_bytes", stumble)
+    out, _ = visited(web.Folder("web folder", "http://files", web_answers(paths={"/": (200, INDEX + b'<a href="a.txt">a</a>'), "/a.txt": (200, b"password")})), monkeypatch)
+    assert out["unread"] == {"this program stumbled over it": 1}
+
+
+def test_a_long_page_of_a_bucket_is_read_quickly(web_answers, monkeypatch):
+    page = b"<ListBucketResult>" + b"<Contents>" * 300_000
+    began = time.monotonic()
+    place = web.Bucket("bucket", "http://files/b", web_answers(paths={"/b?list-type=2&max-keys=1000": (200, page)}))
+    place.bucket = "b"
+    out, _ = visited(place, monkeypatch)
+    assert time.monotonic() - began < 10 and out["more_names"] is False and out["state"] == "looked" or out["names"] == 0
+
+
+def test_every_place_is_named_even_when_it_is_not_visited(web_server, tmp_path):
+    """Sixty shares at a port that no longer answers do not hide what lies at the next one."""
+    order = {"address": "127.0.0.1", "name": "", "door": 0, "buckets": [], "per_second": 1000, "seconds": 60,
+             "spots": [{"service": "smb", "port": real.free_port(), "tls": False, "names": [f"s{n}" for n in range(60)] + ["IPC$", "old$"]}, {"service": "web", "port": web_server, "tls": False, "names": []}]}
+    done = subprocess.run([sys.executable, "-m", "usvaf.leaks.places"], input=json.dumps(order).encode(), capture_output=True, cwd=Path(walk.__file__).parents[3], timeout=60)
+    rows = [json.loads(row) for row in done.stdout.splitlines()]
+    assert done.returncode == 0 and [row["service"] for row in rows if row.get("done")] == ["smb", "web"]
+    smb = [row for row in rows if row["service"] == "smb" and "label" in row]
+    assert len(smb) == 51 and smb[-1]["label"].startswith("11 more") and "old$" in smb[-1]["label"] and {row["state"] for row in smb} == {"not looked"}
+    assert any(row["place"].endswith("docs/notes.txt") for row in rows if row["service"] == "web" and "label" in row for row in row["rows"])
+
+
+def test_what_was_found_stays_when_the_program_ends_early(monkeypatch):
+    row = {"port": 21, "service": "ftp", "kind": "FTP", "label": "ftp://files", "state": "looked", "note": "", "names": 1, "opened": 1, "rows": [{"place": "ftp://files/a", "kind": "password", "how": "x", "sure": "certain", "count": 1}]}
+    out = "\n".join(json.dumps(r) for r in (row, {"port": 21, "service": "ftp", "done": True})) + '\n{"port": 9200, "serv'
+    monkeypatch.setattr(open_places.cage, "probe", lambda: cage.Probe(True, {}, "", ""))
+    monkeypatch.setattr(open_places.cage, "run", lambda *a, **k: cage.Ended(None, out.encode(), b"", 1.0, "time"))
+    got = open_places.look(Target("files", ("server",), "127.0.0.1"), "127.0.0.1", {"answers": ROWS})
+    assert got[0]["secrets"] and [(r["service"], r["state"], r["note"]) for r in got[1:]] == [("elasticsearch", "not looked", "the time was up"), ("nfs", "not looked", "the time was up")]
+
+
+def test_requests_have_a_brake(monkeypatch):
+    monkeypatch.setattr(walk, "TURNS", Pace(20))
+    with socket.create_server(("127.0.0.1", 0)) as server, line(server.getsockname()[1]) as there:
+        began = time.monotonic()
+        for _ in range(11):
+            there.send(b"x")
+    assert time.monotonic() - began > 0.45
 
 
 def test_a_place_with_many_closed_doors_is_left(monkeypatch):

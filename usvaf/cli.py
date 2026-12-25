@@ -392,7 +392,7 @@ def _homes(given: argparse.Namespace, home: Path) -> int:
         print(f"Ready. The reader on {target.name} is the right one" + ("." if ready.get("pdf") else ", but PDF files stay unread: the package poppler-utils is missing there."))
         return 0
     result = homes.look(gateway, target, approval, lambda text: print(text, file=sys.stderr, flush=True))
-    name = homes.store(home, result)
+    name = homes.store(home, result, vault)
     log.write("homes looked through", approval=approval.id, detail={"result": name, **homes.counts(result)})
     print("\n".join(homes.summary(homes.counts(result))) + f"\n\nWhere they lie is closed for you alone. Open it with: usvaf homes open {name}")
     return 1 if result["found"] else 0
@@ -402,7 +402,7 @@ SURE = {"certain": "certain", "likely": "likely", "look": "please look"}
 
 
 def _show_homes(result: dict, everything: bool) -> None:
-    print("\n".join(homes.summary(homes.counts(result))) + f"\nAllowed by {plain(result['by'])}: {plain(result['reference'])}\n")
+    print("\n".join(homes.summary(homes.counts(result))) + f"\nAllowed by {plain(result['by'])}: {plain(result['reference'])}" + ("" if result["signed"] else "\nNobody signed this result, because it was made without the passphrase. Somebody who can write into the program's folder could have written it.") + "\n")
     for owner, rows in homes.by_owner(result):
         rows = [row for row in rows if everything or row["sure"] != "look"]
         if rows:
@@ -411,6 +411,8 @@ def _show_homes(result: dict, everything: bool) -> None:
             same = f", the same secret lies in {row['same_secret_in']} files" if row.get("same_secret_in") else ""
             print("  " + plain(f"{row['kind']} ({SURE[row['sure']]}): {result['area'] + '/' if result['area'] else ''}{row['place']}", 600))
             print("      " + plain(f"{row.get('how', '')}, {row.get('readable_by', '?')} can read it, changed {row.get('changed', '?')}{same}", 300))
+    for gap in result.get("gaps", ())[:200]:
+        print("  Not looked through: " + plain(f"{gap['place']}: {gap['not_read']}", 300))
     print("\nWhat to do:" if result["area"] else "\nClose the places for strangers first. Then:")
     for kind in dict.fromkeys(row["kind"] for row in result["found"] if everything or row["sure"] != "look"):
         print(f"  {homes.KINDS[kind][0]}: {homes.KINDS[kind][1]}")

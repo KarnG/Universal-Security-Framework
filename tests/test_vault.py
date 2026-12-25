@@ -104,6 +104,19 @@ def log(tmp_path):
     return made
 
 
+def test_a_swapped_key_for_private_results_is_noticed(box, tmp_path):
+    """Runs without the passphrase close their results with the open copy of the key, so a swap must be loud."""
+    public = tmp_path / "keys" / "seal.pub"
+    kept = public.read_bytes()
+    vault.Vault.create(tmp_path / "other" / "vault", WORDS)
+    public.write_bytes((tmp_path / "other" / "keys" / "seal.pub").read_bytes())
+    with pytest.raises(UsvafError, match="does|not the one") as caught:
+        vault.Vault.open(tmp_path / "vault", WORDS)
+    assert caught.value.code == "seal_changed"
+    public.unlink()
+    assert vault.Vault.open(tmp_path / "vault", WORDS).seal_key() == kept.strip() == public.read_bytes().strip()
+
+
 def test_an_honest_log_is_whole(log):
     report = audit.verify(log.path, log._signer.verifier(), [log.head()])
     assert report["ok"] and report["entries"] == 5

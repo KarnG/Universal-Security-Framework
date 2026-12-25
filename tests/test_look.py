@@ -212,7 +212,9 @@ def test_a_home_full_of_traps(area):
 
 def test_it_goes_on_when_a_worker_dies(area):
     for number in range(400):
-        (area / "anna" / f"{number}.txt").write_text(f"user: anna\npassword: {VALUE}\n" + "x " * 30000)
+        home = area / f"home{number % 4}"
+        home.mkdir(exist_ok=True)
+        (home / f"{number}.txt").write_text(f"user: anna\npassword: {VALUE}\n" + "x " * 30000)
     process = start(area)
     children, killed = Path(f"/proc/{process.pid}/task/{process.pid}/children"), 0
     while process.poll() is None and killed < 3:
@@ -224,6 +226,67 @@ def test_it_goes_on_when_a_worker_dies(area):
     out, err = process.communicate(timeout=100)
     end = json.loads(out.splitlines()[-1])
     assert process.returncode == 0 and end["type"] == "end" and end["rows"] + end["left_out"].get("a worker ended over it", 0) >= 400
+
+
+def test_one_home_cannot_hide_another_or_itself(area):
+    """Mallory has one file with thousands of long names, and a thousand files with something in them."""
+    (area / "anna" / "notes.txt").write_text(f"password: {VALUE}\n")
+    deep = area / "mallory" / "/".join(["d" * 250] * 12)
+    deep.mkdir(parents=True)
+    for number in range(1000):
+        (deep / f"{number}.txt").write_text(f"password: {VALUE}\n")
+    for number in range(3000):
+        os.link(deep / "0.txt", deep / f"{number}x.txt")
+    code, found, said = run(area)
+    rows, end = [row for row in found if row["type"] == "found"], found[-1]
+    assert code == 0 and len(said) < 1_000_000 and end["homes"] == 2 and end["homes_not_read"] == 0
+    assert any(row["place"] == "anna/notes.txt" for row in rows[:2]) and len([row for row in rows if row["place"][:4] != "anna"]) == look.LIMITS["home_rows"]
+    assert [row["place"] for row in found if row["type"] == "home" and "not_read" in row] == ["mallory"]
+
+
+def test_a_home_with_too_many_names_is_left_in_time(area, monkeypatch):
+    for number in range(2000):
+        (area / "anna" / f"{number}.txt").write_text("x")
+    monkeypatch.setitem(look.LIMITS, "names_home_bytes", 5000)
+    reader = look.Area(str(area), own=True)
+    items, count, _, why = reader.names_of("anna")
+    assert count == 2000 and sum(len(item.rel) for item in items) <= 5000 and why["more files than are remembered"] == 2000 - len(items)
+    _, count, _, why = reader.names_of("anna", seconds=0)
+    assert count == 0 and why[look.NAMES_CUT] == 1
+
+
+def test_a_worker_that_hangs_is_ended(area, monkeypatch):
+    class Hangs(look.Area):
+        def names_of(self, home, seconds):
+            if home == "mallory":
+                time.sleep(60)
+            return [], 1, 1, {}
+    monkeypatch.setattr(look, "work", lambda area, link, others: [link.send(area.names_of(*link.recv()[1])) for _ in range(9)])
+    workers, began = look.Workers(Hangs(str(area), own=True), 1, lambda: None), time.monotonic()
+    got = {job[1][0]: answer for job, answer in workers.run([("names", ("mallory", -29)), ("names", ("anna", 5))])}
+    workers.stop()
+    assert got == {"mallory": None, "anna": ([], 1, 1, {})} and time.monotonic() - began < 10
+
+
+def test_only_one_reader_at_a_time(area):
+    for number in range(200):
+        (area / "anna" / f"{number}.txt").write_text(f"password: {VALUE}\n")
+    (area.parent / "set.json").write_text(json.dumps({"areas": [str(area)], "files_second": 20, "own_files": True}))
+    first = start(area)
+    first.stdout.readline()
+    code, _, said = run(area)
+    first.kill()
+    first.communicate()
+    assert code == 75 and b"still running" in said
+
+
+def test_errors_say_nothing_about_the_file(area):
+    """A library puts the odd name of a character set into its error, and that can be a password."""
+    (area / "anna" / "letter.eml").write_bytes(b"Subject: =?" + VALUE.encode() + b"\xff?q?hello?=\nFrom: x@example.com\nTo: y@example.com\n\npassword please\n")
+    (area / "anna" / "dump.sql").write_bytes(b"INSERT INTO users (name, password)\r\nVALUES ('anna',\r\n'" + VALUE.encode() + b"');\r\n")
+    code, found, said = run(area)
+    assert code == 0 and VALUE.lower().encode() not in said.lower()
+    assert [row["place"] for row in found if row["type"] == "found"][:1] == ["anna/dump.sql"]
 
 
 def test_it_stops_when_nobody_listens(area):
