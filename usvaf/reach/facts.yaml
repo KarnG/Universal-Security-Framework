@@ -12,7 +12,7 @@
 
 host:        # a computer or a storage server
   must: {host: text, names: list, addresses: list}
-  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list}      # the last two: it asks no directory for names, or these realms
+  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list, release: text}      # it asks no directory for names, or these realms; release: what it says it runs
 account:
   must: {realm: text, name: text}
   may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}

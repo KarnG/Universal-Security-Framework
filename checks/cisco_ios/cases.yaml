@@ -1,0 +1,114 @@
+healthy:
+  config: |
+    Building configuration...
+
+    Current configuration : 5120 bytes
+    !
+    ! Last configuration change at 09:12:44 CET Thu Dec 24 2026 by netops
+    !
+    version 17.9
+    service timestamps log datetime msec localtime show-timezone
+    service password-encryption
+    !
+    hostname sw-floor2
+    !
+    enable secret 9 $9$kZ3vJb1qLw8aQk$P5tq0J3xNfYw2vRmS7uHcD1eGzXaB4iKoL9nMpQrTsU
+    !
+    aaa new-model
+    !
+    aaa authentication login default group tacacs+ local
+    aaa authorization exec default group tacacs+ local
+    !
+    ip domain name net.corp.example
+    !
+    ip dhcp snooping vlan 10,20-29
+    ip dhcp snooping
+    ip arp inspection vlan 10,20-29
+    no ip source-route
+    no vstack
+    !
+    username rescue privilege 15 secret 9 $9$Yw1cV7bN4mQe2r$T8yU6iO0pLkJhGfDsAzXcVbNmQwErTyUiOpAsDfGhJk
+    !
+    crypto pki certificate chain TP-self-signed-100
+     certificate self-signed 01
+      30820330 30820218 A0030201 02020101 300D0609 2A864886 F70D0101 05050030
+      	quit
+    !
+    dot1x system-auth-control
+    spanning-tree mode rapid-pvst
+    spanning-tree portfast bpduguard default
+    !
+    interface Loopback0
+     ip address 10.255.0.12 255.255.255.255
+    !
+    interface GigabitEthernet1/0/1
+     description desk
+     switchport access vlan 10
+     switchport mode access
+     authentication port-control auto
+     mab
+     dot1x pae authenticator
+     spanning-tree portfast
+    !
+    interface GigabitEthernet1/0/2
+     switchport access vlan 21
+     switchport mode access
+     authentication port-control auto
+     dot1x pae authenticator
+     spanning-tree portfast
+     spanning-tree bpduguard enable
+    !
+    interface TenGigabitEthernet1/1/1
+     description to the core
+     switchport mode trunk
+     ip dhcp snooping trust
+     ip arp inspection trust
+    !
+    interface Vlan1
+     no ip address
+     shutdown
+    !
+    interface Vlan99
+     ip address 10.99.0.12 255.255.255.0
+    !
+    ip default-gateway 10.99.0.1
+    no ip http server
+    ip http access-class ipv4 MANAGE
+    ip http secure-server
+    ip ssh version 2
+    ip ssh server algorithm encryption aes256-gcm aes256-ctr
+    ip ssh server algorithm mac hmac-sha2-256 hmac-sha2-512
+    !
+    ip access-list standard MANAGE
+     10 permit 10.99.0.0 0.0.0.255
+    ip access-list standard WATCH
+     10 permit 10.99.1.5
+    !
+    logging host 10.99.1.9
+    snmp-server community Wd7kPlanted RO WATCH
+    snmp-server location second floor
+    !
+    tacacs server T1
+     address ipv4 10.99.1.20
+     key 7 06070D22585D1C1E5746
+    !
+    banner motd ^C
+    line vty 0 4
+     transport input telnet
+    This text is only for people.
+    ^C
+    !
+    line con 0
+     exec-timeout 10 0
+     stopbits 1
+    line vty 0 4
+     access-class MANAGE in vrf-also
+     exec-timeout 10 0
+     transport input ssh
+    line vty 5 15
+     access-class MANAGE in vrf-also
+     transport input ssh
+    !
+    ntp server 10.99.1.10
+    !
+    end
