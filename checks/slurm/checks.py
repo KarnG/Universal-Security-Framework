@@ -318,7 +318,7 @@ def slurm_user_root(row, see) -> Judged:
 
 
 def slurm_version(row, see) -> Judged:
-    fits = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-.~]?\w*)*", row["SLURM_VERSION"])
+    fits = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)[-.~\w]*", row["SLURM_VERSION"])
     if not fits:
         raise NotProved("a release number that we do not know")
     release, number = (int(fits[1]), int(fits[2])), int(fits[3])

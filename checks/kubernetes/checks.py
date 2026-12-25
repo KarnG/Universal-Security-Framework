@@ -32,7 +32,7 @@ TOKEN_LIES_IN = "/var/run/secrets/kubernetes.io/serviceaccount"
 ONLY_LOGS = re.compile(r"/var/log(/.*)?")
 # Volumes that are no folder of a file server: disks for one node at a time, and what the cluster itself puts into a pod.
 DISKS = {"ebs.csi.aws.com", "pd.csi.storage.gke.io", "disk.csi.azure.com", "rbd.csi.ceph.com", "driver.longhorn.io", "csi.vsphere.vmware.com", "iscsi", "fc", "rbd", "awsElasticBlockStore", "gcePersistentDisk", "azureDisk", "cinder", "vsphereVolume"}
-FROM_THE_CLUSTER = {"configMap", "secret", "emptyDir", "projected", "downwardAPI", "ephemeral", "image", "gitRepo"}
+FROM_THE_CLUSTER = {"configMap", "secret", "emptyDir", "projected", "downwardAPI", "image", "gitRepo"}
 ABOUT_A_VOLUME = {"accessModes", "capacity", "claimRef", "mountOptions", "nodeAffinity", "persistentVolumeReclaimPolicy", "storageClassName", "volumeAttributesClassName", "volumeMode"}
 DASHBOARD = re.compile(r"dashboard|headlamp|kubeview|octant|weave-?scope", re.I)
 OTHER_NETWORK_RULES = {"cilium.io", "crd.projectcalico.org", "projectcalico.org", "policy.networking.k8s.io"}
@@ -99,7 +99,7 @@ def read_pods(raw: str) -> list[dict]:
         programs = [_container(c, user) for part in ("containers", "initContainers", "ephemeralContainers") for c in _get(spec, part, [])]
         out.append({**_base(one), "workload": workload, "node": _get(spec, "nodeName", ""), "account": _get(spec, "serviceAccountName", "") or "default", "token": _token(spec),
                     "over": _get(one, "status.phase", "") in ("Succeeded", "Failed"), "labels": _pairs(labels), "host_network": _get(spec, "hostNetwork", False), "host_pid": _get(spec, "hostPID", False), "host_ipc": _get(spec, "hostIPC", False),
-                    "own_users": spec.get("hostUsers") is False, "containers": programs, "volumes": [_volume(v) for v in _get(spec, "volumes", [])]})
+                    "own_users": spec.get("hostUsers") is False, "containers": programs, "volumes": [_volume(v, meta["name"]) for v in _get(spec, "volumes", [])]})
     return out
 
 
@@ -123,8 +123,11 @@ def _container(one: dict, user: str) -> dict:
             "mounts": [{"volume": m["name"], "inside": _get(m, "subPath", "") or _get(m, "subPathExpr", ""), "read_only": _get(m, "readOnly", False)} for m in _get(one, "volumeMounts", [])]}
 
 
-def _volume(one: dict) -> dict:
+def _volume(one: dict, pod: str = "") -> dict:
+    """A pod may have a claim made for itself (`ephemeral`). The cluster names it after the pod and the volume."""
     kind = next((name for name in one if name != "name"), "emptyDir")
+    if kind == "ephemeral":
+        one = {"name": one["name"], (kind := "persistentVolumeClaim"): {"claimName": f"{pod}-{one['name']}"}}
     what = one.get(kind) or {}
     server, path = _of_driver(what) if kind == "csi" else (str(what.get("server", "")), str(what.get("path", "")))
     return {"name": one["name"], "kind": kind, "driver": str(what.get("driver", "")), "server": server, "path": path, "claim": str(what.get("claimName", "")), "options": [], "nodes": []}
@@ -228,7 +231,24 @@ def _may(rules: list[dict], verbs: set[str], group: str, resource: str, name: st
 
 
 def _names(rules: list[dict], verbs: set[str], group: str, resource: str) -> set[str]:
-    return {name for rule in rules if verbs & set(rule["verbs"]) and {"*", group} & set(rule["groups"]) and {"*", resource} & set(rule["resources"]) for name in rule["only"]}
+    """The single objects for which a rule gives this right."""
+    return {name for rule in rules for name in rule["only"] if _may([rule], verbs, group, resource, name)}
+
+
+def _one_or_all(rules: list[dict], verbs: set[str], group: str, resource: str) -> bool:
+    """One object is enough: whoever may change a single deployment starts any program with it."""
+    return _may(rules, verbs, group, resource) or bool(_names(rules, verbs, group, resource))
+
+
+def _gives_out(rules: list[dict]) -> bool:
+    """May give out a role with which pods can be started, also when only the names of such roles are allowed."""
+    return any(_may(rules, {"bind"}, RBAC, "clusterroles", name) for name in ("cluster-admin", "admin", "edit"))
+
+
+def _fills(rules: list[dict], resource: str) -> bool:
+    """May write rights into a role that it does not have itself: into every role, or into a named one."""
+    both = _names(rules, {"escalate"}, RBAC, resource) | _names(rules, CHANGE, RBAC, resource)
+    return any(_may(rules, {"escalate"}, RBAC, resource, name) and _may(rules, CHANGE, RBAC, resource, name) for name in (None, *both))
 
 
 def _starts(rules: list[dict], space: str) -> str:
@@ -236,18 +256,18 @@ def _starts(rules: list[dict], space: str) -> str:
     if _may(rules, {"create"}, "", "pods"):
         return "may start pods"
     for group, kind in WORKLOADS:
-        if _may(rules, {"create", *CHANGE}, group, kind):
+        if _may(rules, {"create", *CHANGE}, group, kind) or kind != "jobs" and _names(rules, CHANGE, group, kind):      # the program of a job that is there cannot be changed
             return f"may start pods through {kind}"
-    if _may(rules, CHANGE, RBAC, "roles") and _may(rules, {"escalate"}, RBAC, "roles") or _may(rules, {"create", *CHANGE}, RBAC, "rolebindings") and (_may(rules, {"bind"}, RBAC, "clusterroles") or _may(rules, {"bind"}, RBAC, "roles")):
+    if _fills(rules, "roles") or _may(rules, {"create", *CHANGE}, RBAC, "rolebindings") and (_gives_out(rules) or _may(rules, {"bind"}, RBAC, "roles")):
         return "may give itself all rights there"
     return ""
 
 
 def _enters(rules: list[dict], minor: int) -> str:
     """Before 1.35 the right to read `pods/exec` was enough to start a program."""
-    if _may(rules, {"create"} | ({"get"} if minor < 35 else set()), "", "pods/exec"):
+    if _one_or_all(rules, {"create"} | ({"get"} if minor < 35 else set()), "", "pods/exec"):
         return "may start programs in running pods"
-    return "may put a program into running pods" if _may(rules, CHANGE, "", "pods/ephemeralcontainers") else ""
+    return "may put a program into running pods" if _one_or_all(rules, CHANGE, "", "pods/ephemeralcontainers") else ""
 
 
 def _becomes(rules: list[dict]) -> str:
@@ -263,9 +283,9 @@ def _rules_all(rules: list[dict], minor: int) -> str:
     """What makes somebody the administrator of the whole cluster, when it holds in the whole cluster. After the maker's list of rights that lead further."""
     if _may(rules, {"*"}, "*", "*"):
         return "may do everything"
-    if _may(rules, {"escalate"}, RBAC, "clusterroles") and _may(rules, CHANGE, RBAC, "clusterroles"):
-        return "may give its own role all rights"
-    if _may(rules, {"bind"}, RBAC, "clusterroles") and _may(rules, {"create", *CHANGE}, RBAC, "clusterrolebindings"):
+    if _fills(rules, "clusterroles"):
+        return "may write all rights into a role"
+    if _gives_out(rules) and _may(rules, {"create", *CHANGE}, RBAC, "clusterrolebindings"):
         return "may give everybody every role"
     if _may(rules, {"impersonate"}, "", "users"):
         return "may act as every user"
@@ -277,7 +297,8 @@ def _rules_all(rules: list[dict], minor: int) -> str:
         return "may sign certificates for every user"
     if _may(rules, {"create", *CHANGE}, "admissionregistration.k8s.io", "mutatingwebhookconfigurations"):
         return "may change every new object through a webhook"
-    for why in (_starts(rules, ""), _enters(rules, minor), _becomes(rules)):
+    wide = [rule for rule in rules if not rule["only"] or "bind" in rule["verbs"]]      # a rule for single objects counts where these are, see `_direct`
+    for why in (_starts(wide, ""), _enters(wide, minor), _becomes(rules)):
         if why:
             return f"{why}, also in kube-system"
     return ""
@@ -309,6 +330,9 @@ class _Rights:
             if pod["token"]:
                 self.used.setdefault(pod["namespace"], set()).add(pod["account"])
         self.known: dict[tuple, dict] = {}
+        self.running: dict[str, set[str]] = {}
+        for pod in self.pods:
+            self.running.setdefault(pod["namespace"], set()).update((pod["name"], pod["workload"]))
 
     def rules(self, who: tuple) -> dict[str, list[dict]]:
         """A service account is also in three groups."""
@@ -322,11 +346,11 @@ class _Rights:
     def _direct(self, who: tuple) -> dict:
         given = self.rules(who)
         everywhere = given.get("", [])
-        out = {"cluster": _rules_all(everywhere, self.minor), "starts": {}, "enters": {}, "becomes": {}}
-        for space, rules in given.items():
-            if not space:
-                continue
-            rules = rules + everywhere
+        out = {"cluster": _rules_all(everywhere, self.minor), "starts": {}, "enters": {}, "becomes": {}, "others": []}
+        named = {name for rule in everywhere for name in rule["only"]}
+        for space in dict.fromkeys([*filter(None, given), *(space for space, names in self.running.items() if names & named), *(space for space, names in self.accounts.items() if names & named)]):
+            here = self.running.get(space, set()) | self.accounts.get(space, set())
+            rules = given.get(space, []) + [rule for rule in everywhere if not rule["only"] or here & set(rule["only"]) or {"bind", "*"} & set(rule["verbs"]) or "namespaces" in rule["resources"]]
             if why := _starts(rules, space):
                 out["starts"][space] = why
                 if _may(rules, CHANGE, "", "namespaces", space) and not out["cluster"]:
@@ -339,6 +363,8 @@ class _Rights:
                 out["becomes"][space] = (why, self.accounts.get(space, set()))
             elif names := _names(rules, {"impersonate"}, "", "serviceaccounts") | _names(rules, {"create"}, "", "serviceaccounts/token"):
                 out["becomes"][space] = ("may act as service accounts", names)
+        if users := _names(everywhere, {"impersonate"}, "", "users"):
+            out["others"] = [("User", name, "") for name in users] + [("Group", name, "") for name in _names(everywhere, {"impersonate"}, "", "groups")]
         return out
 
     def powers(self, who: tuple) -> dict:
@@ -356,6 +382,9 @@ class _Rights:
             for kind in ("starts", "enters"):
                 for space, why in mine[kind].items():
                     out[kind].setdefault(space, f"{through}{why}")
+            for other in sorted(set(mine["others"]) - seen):
+                seen.add(other)
+                todo.append((other, f"{through}may act as {other[1]}, who "))
             for space, why, names in ways:
                 for name in sorted(names):
                     if (other := ("ServiceAccount", name, space)) not in seen:
@@ -564,7 +593,7 @@ def _open_in(pod, see) -> tuple[bool, list[str], bool, str]:
                 hits = hits or bool(RULES_THE_NODE.fullmatch(volume["path"])) and not ONLY_LOGS.fullmatch(volume["path"]) and not mount["read_only"]
             elif volume["kind"] == "persistentVolumeClaim":
                 claim = claims.get(f"{pod['namespace']}/{volume['claim']}")
-                found, why = _behind(claim, pod["node"]) if claim else ([], "")
+                found, why = _behind(claim, pod["node"]) if claim else ([], f"{pod['name']} has the claim {volume['claim']} open, and no volume says that it belongs to it" if pod["node"] else "")
             else:
                 found, why = _behind(volume, pod["node"])
             inside = mount["inside"] if "$" not in mount["inside"] else ""

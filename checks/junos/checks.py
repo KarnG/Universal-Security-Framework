@@ -15,7 +15,7 @@ from usvaf.shared import is_wide, some
 from usvaf.truth import Judged, NotProved
 
 DEEPEST, MOST_WORDS = 60, 4_000_000
-WORD = re.compile(r'"(?:[^"\\]|\\.)*"|#[^\n]*|/\*.*?\*/|[{};\[\]]|[^\s{};\[\]"]+|"', re.S)
+WORD = re.compile(r'"(?:[^"\\]|\\.)*"|#[^\n]*|/\*.*?\*/|/\*|[{};\[\]]|[^\s{};\[\]"]+|"', re.S)
 FIRST_PARTS = {"version", "groups", "apply-groups", "system", "chassis", "security", "interfaces", "snmp", "inactive"}
 CLEAR = {"telnet": "Telnet", "ftp": "FTP", "xnm-clear-text": "the XML interface without encryption", "rlogin": "rlogin", "rsh": "rsh", "finger": "finger"}
 WEAK, GOOD = {"$1$"}, {"$5$", "$6$", "$sha1$"}
@@ -33,6 +33,8 @@ def _tokens(text: str) -> list[str]:
         token = found[0]
         if token == '"':
             raise Odd("a quotation mark is not closed: the file was cut off")
+        if token == "/*":
+            raise Odd("a remark is not closed: the file was cut off")
         if token[0] == "#" or token.startswith("/*"):
             continue
         out.append(token)
@@ -203,12 +205,10 @@ def _access(tree: Words, system: Words) -> list[dict]:
     """Who may knock at SSH and the web interface: the filter on lo0 stands before both. A firewall also opens them zone by zone."""
     services = system.get("services", {})
     on = {"ssh", "netconf", "telnet", "web-management"} & set(services)
-    everybody, name = True, ""
-    for unit in (_at(tree, "interfaces", "lo0", "unit") or {}).values():
-        used = _at(unit, "family", "inet", "filter", "input") or _at(unit, "family", "inet", "filter", "input-list")
-        if used:
-            name = next(iter(used))
-            everybody = _lets_everybody(_at(tree, "firewall", "family", "inet", "filter", name) or _at(tree, "firewall", "filter", name))
+    everybody, name = _filter(tree, "inet")
+    v6 = any(_at(unit, "family", "inet6", "address") for port in tree["interfaces"].values() for unit in (port.get("unit") or {}).values())
+    if v6 and everybody is False and (over6 := _filter(tree, "inet6"))[0] is not False:       # the filter for IPv4 does not look at IPv6
+        everybody, name = over6[0], f"{over6[1]} for IPv6" if over6[1] else ""
     zones = _at(tree, "security", "zones", "security-zone")
     if zones is None:
         return [{"kind": "access", "name": "lo0", "on": bool(on), "filter": name, "everybody": everybody}]
@@ -217,6 +217,17 @@ def _access(tree: Words, system: Words) -> list[dict]:
         parts = [_at(inside, "host-inbound-traffic", "system-services") or {}, *(_at(port, "host-inbound-traffic", "system-services") or {} for port in (inside.get("interfaces") or {}).values())]
         opened = any({"all", "any-service", "ssh", "telnet", "http", "https", "netconf"} & {word for word, more in part.items() if "except" not in more} for part in parts)
         out.append({"kind": "access", "name": f"zone {zone}", "on": bool(on) and opened, "filter": name, "everybody": everybody})
+    return out
+
+
+def _filter(tree: Words, family: str) -> tuple[bool | None, str]:
+    """Does the filter on lo0 let everybody in, and its name. Without one everybody comes in."""
+    out: tuple[bool | None, str] = (True, "")
+    for unit in (_at(tree, "interfaces", "lo0", "unit") or {}).values():
+        used = _at(unit, "family", family, "filter", "input") or _at(unit, "family", family, "filter", "input-list")
+        if used:
+            name = next(iter(used))
+            out = _lets_everybody(_at(tree, "firewall", "family", family, "filter", name) or (_at(tree, "firewall", "filter", name) if family == "inet" else None)), name
     return out
 
 
@@ -232,7 +243,8 @@ def _lets_everybody(rules: Words | None) -> bool | None:
         lists = {**(given.pop("source-prefix-list", None) or {}), **(given.pop("prefix-list", None) or {})}
         if "tcp-established" in given or "is-fragment" in given or "fragment-offset" in given:
             continue
-        protocols, ports = given.pop("protocol", None), given.pop("destination-port", None) or given.pop("port", None)
+        protocols = next((given.pop(word) for word in ("protocol", "next-header", "payload-protocol") if word in given), None)
+        ports = given.pop("destination-port", None) or given.pop("port", None)
         if protocols and not set(protocols) & {"tcp", "6"} or ports and not any(_has_ssh(port) for port in ports):
             continue
         if sources and not any(is_wide(source) for source in sources) or lists and not sources:
@@ -332,7 +344,7 @@ def jun_from_everywhere(row, see) -> Judged | None:
         return None
     if not row["on"]:
         return Judged(True, f"{row['name']}: no way to sign in")
-    return Judged(not row["everybody"], f"{row['name']}: " + (f"the filter {row['filter']} {'lets everybody in' if row['everybody'] else 'names addresses'}" if row["filter"] else "no filter on lo0"))
+    return Judged(not row["everybody"], f"{row['name']}: " + (f"the filter {row['filter']} {'lets everybody in' if row['everybody'] else 'names addresses'}" if row["filter"] else "no filter on lo0 for every address family in use"))
 
 
 def jun_root_login(row, see) -> Judged | None:

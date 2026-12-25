@@ -17,6 +17,7 @@ SHELLS = {"TSM": "ESXi Shell", "TSM-SSH": "SSH"}
 # One of these is enough to read what is on the disks, or to give oneself the right to do it.
 ALONE = {"Authorization.ModifyPermissions": "may give rights", "Authorization.ModifyRoles": "may change what a role allows", "VirtualMachine.Provisioning.GetVmFiles": "may download the disks",
          "VirtualMachine.Provisioning.DiskRandomRead": "may read the disks", "VirtualMachine.Provisioning.DiskRandomAccess": "may read the disks", "VirtualMachine.Provisioning.Clone": "may copy the machine",
+         "VApp.Export": "may export the machine with its disks", "Datastore.FileManagement": "may download files of the storage, and the disks lie there",
          "VirtualMachine.Config.AddExistingDisk": "may attach disks to another machine"}
 TOGETHER = {"VirtualMachine.Interact.ConsoleInteract", "VirtualMachine.Interact.SetCDMedia"}        # with a restart: another system starts and reads the disk
 RESTART = {"VirtualMachine.Interact.Reset", "VirtualMachine.Interact.PowerOff", "VirtualMachine.Interact.PowerOn"}

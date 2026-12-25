@@ -88,7 +88,7 @@ def read_settings(raw: str) -> list[dict]:
     """`FILE:name = "value"`, as `grep -H` prints it."""
     out = []
     for row in _some_lines(raw):
-        fits = re.fullmatch(r'\S*/([a-z]+\.conf):\s*(\w+)\s*=\s*(.*?)\s*', row["line"])
+        fits = re.fullmatch(r'\S*/([a-z]+\.conf):\s*(\w+)\s*=\s*(.*)', row["line"].rstrip())
         if not fits:
             raise Odd("a line that is no setting")
         out.append({"file": fits[1], "name": fits[2], "value": fits[3].strip('"')})

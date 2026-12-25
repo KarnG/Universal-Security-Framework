@@ -41,6 +41,7 @@ def _device(top, name: str, release: str, interfaces) -> dict:
 def _access(top, lists) -> list[dict]:
     """The ways to sign in. Each can be on in one VRF and off in another, so one that is on somewhere is on."""
     out = []
+    v6 = any(first(at.below, r"ipv6 (address .*|enable)") for _, at in hits(top, r"interface .+"))
     for name, command, by_itself in (("SSH", "ssh", True), ("Telnet", "telnet", False), ("eAPI", "api http-commands", False)):
         said = [line for _, at in hits(top, f"management {command}") for line in at.below]
         inner = [(found[1], at.below) for found, at in hits(said, r"vrf (\S+)")]
@@ -48,12 +49,18 @@ def _access(top, lists) -> list[dict]:
         on = {"default": by_itself if switched is None else not switched}
         # the switch in front holds for every VRF that is named, unless the VRF says something else
         on |= {vrf: not own if (own := switch(lines, "shutdown")) is not None else on["default"] for vrf, lines in inner}
-        limits = {found[2] or "default": found[1] for found, _ in hits(said, r"ip access-group (\S+)(?: vrf (\S+))? in")} | {found[2]: found[1] for found, _ in hits(said, r"ip access-group (\S+) in vrf (\S+)")}
-        limits |= {vrf: found[1] for vrf, lines in inner for found, _ in hits(lines, r"ip access-group (\S+)(?: in)?")}
+        limits, limits6 = _limits(said, inner, "ip"), _limits(said, inner, "ipv6")
         clear = name == "Telnet" or name == "eAPI" and switch(said, r"protocol http(?: port \d+)?(?: localhost)?") is True
-        out += [{"kind": "access", "name": name if vrf == "default" else f"{name} in {vrf}", "way": name, "on": state, "clear": clear, "list": limits.get(vrf, ""), "everybody": lists.get(limits[vrf]) if vrf in limits else True}
+        out += [{"kind": "access", "name": name if vrf == "default" else f"{name} in {vrf}", "way": name, "on": state, "clear": clear, "list": limits.get(vrf, ""), "everybody": lists.get(limits[vrf]) if vrf in limits else True,
+                 "v6": v6, "list6": limits6.get(vrf, ""), "everybody6": lists.get(limits6[vrf]) if vrf in limits6 else True}
                 for vrf, state in on.items()]
     return out
+
+
+def _limits(said, inner, family: str) -> dict[str, str]:
+    """VRF -> its list of addresses. IPv4 and IPv6 have one each."""
+    out = {found[2] or "default": found[1] for found, _ in hits(said, rf"{family} access-group (\S+)(?: vrf (\S+))? in")} | {found[2]: found[1] for found, _ in hits(said, rf"{family} access-group (\S+) in vrf (\S+)")}
+    return out | {vrf: found[1] for vrf, lines in inner for found, _ in hits(lines, rf"{family} access-group (\S+)(?: in)?")}
 
 
 def _accounts(top) -> list[dict]:
@@ -126,7 +133,11 @@ def eos_http(row, see) -> Judged | None:
 def eos_from_everywhere(row, see) -> Judged | None:
     if row["kind"] != "access":
         return None
-    return Judged(not row["everybody"], f"{row['name']}: {_limit(row['list'], row['everybody'])}") if row["on"] else Judged(True, f"{row['name']} is off")
+    if not row["on"]:
+        return Judged(True, f"{row['name']} is off")
+    if not row["everybody"] and row["v6"] and row["everybody6"]:
+        return Judged(False, f"{row['name']}: IPv6 is in use, and over IPv6 {_limit(row['list6'], True)}")
+    return Judged(not row["everybody"], f"{row['name']}: {_limit(row['list'], row['everybody'])}")
 
 
 def eos_own_accounts(row, see) -> Judged | None:

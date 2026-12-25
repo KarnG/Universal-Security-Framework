@@ -34,7 +34,7 @@ def _configuration(raw: str) -> dict:
         raise Odd("no configuration of mbatchd")
     out: dict = {}
     for line in filter(str.strip, rest):
-        fits = re.fullmatch(r"\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*", line)
+        fits = re.fullmatch(r"\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*)", line.rstrip())
         if not fits:
             raise Odd("a line that is no setting")
         out[fits[1]] = fits[2].strip("\"'")
@@ -111,7 +111,7 @@ def read_marks(raw: str) -> list[dict]:
     """Lines `NAME = value` that grep found."""
     out = []
     for row in lines(raw):
-        fits = re.fullmatch(r"\s*([A-Za-z_]+)\s*=\s*(.*?)\s*", row["line"].split("#")[0])
+        fits = re.fullmatch(r"\s*([A-Za-z_]+)\s*=\s*(.*)", row["line"].split("#")[0].rstrip())
         if not fits:
             raise Odd("a line that is no setting")
         out.append({"name": fits[1].upper(), "value": fits[2].strip("\"'()")})

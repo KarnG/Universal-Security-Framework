@@ -175,9 +175,9 @@ def _who(name: str, sid: str | None, kind: str, see) -> dict:
     domain, _, plain = name.rpartition("\\")
     system = see.one("system")
     foreign = not domain or not system["joined"] or domain.lower() != system["domain"].partition(".")[0].lower()
-    if foreign or plain in {known for known, _ in _own(see).values()}:
+    if foreign or plain.lower() in {known.lower() for known, _ in _own(see).values()}:
         return {"who": sid or name, "kind": "either"}
-    return {"who": plain, "kind": kind}
+    return {"who": plain.lower(), "kind": kind}        # as the directory adapter writes them, because Windows does not care about capitals
 
 
 def _place(path: str, see) -> str:
