@@ -11,11 +11,12 @@ import json
 
 from ..util import digest, parse_time, plain
 from .change import OPEN, REPAIRED, Looked, before_it
+from .standards import references
 from .words import WEIGHTS, not_assessed
 
 SCHEMA = "usvaf.event/1"
 EVENTS = ("finding_opened", "finding_open", "finding_repaired", "finding_unknown", "system_not_assessed", "run_ended")
-FIELDS = ("schema", "id", "time", "event", "run", "depth", "target", "address", "key", "class", "check", "product", "object", "weight", "sure", "says", "fix", "accepted_until", "first_seen", "why", "counts")
+FIELDS = ("schema", "id", "time", "event", "run", "depth", "target", "address", "key", "class", "check", "product", "object", "weight", "sure", "says", "fix", "accepted_until", "first_seen", "belongs_to", "why", "counts")
 
 
 def events(results: list[dict]) -> list[str]:
@@ -32,7 +33,7 @@ def events(results: list[dict]) -> list[str]:
 
     def finding(event: str, one: dict, why: str = "") -> None:
         accepted = one["accepted"]
-        add(event, one["key"], **{key: one[key] for key in ("target", "key", "class", "check", "object", "weight", "sure", "says", "fix")}, product=one["adapter"],
+        add(event, one["key"], **{key: one[key] for key in ("target", "key", "class", "check", "object", "weight", "sure", "says", "fix")}, product=one["adapter"], belongs_to=references(one["class"]) or None,
             accepted_until=accepted["until"] if accepted and not accepted["over"] else None, first_seen=before.get(one["key"], {}).get("first", result["ended"]), why=why or None)
 
     for one in result["findings"]:

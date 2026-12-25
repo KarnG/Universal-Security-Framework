@@ -1,0 +1,224 @@
+# Every number that a reference may have, so that a wrong one is found, and so that the report can say what this program cannot see.
+# The words beside the numbers are short descriptions and not the text of the standards. That text is in the standards themselves.
+pci:
+  title: PCI DSS
+  edition: "v4.0.1"
+  source: "PCI SSC, PCI DSS v4.0.1 of June 2024; numbers compared with the library of the open project CISO Assistant"
+  about: "It counts only for systems that hold, process or can reach card data. Which these are, this program does not know."
+  groups:
+    "1.1": {says: "rules and roles for firewalls are written down", numbers: ["1.1.1", "1.1.2"]}
+    "1.2": {says: "firewalls and their rules are set up and kept in order", numbers: ["1.2.1", "1.2.2", "1.2.3", "1.2.4", "1.2.5", "1.2.6", "1.2.7", "1.2.8"]}
+    "1.3": {says: "traffic to and from the card data environment is limited", numbers: ["1.3.1", "1.3.2", "1.3.3"]}
+    "1.4": {says: "connections between trusted and untrusted networks are controlled", numbers: ["1.4.1", "1.4.2", "1.4.3", "1.4.4", "1.4.5"]}
+    "1.5": {says: "computers that are in both kinds of networks are protected", numbers: ["1.5.1"]}
+    "2.1": {says: "rules and roles for secure settings are written down", numbers: ["2.1.1", "2.1.2"]}
+    "2.2": {says: "systems have secure settings", numbers: ["2.2.1", "2.2.2", "2.2.3", "2.2.4", "2.2.5", "2.2.6", "2.2.7"]}
+    "2.3": {says: "wireless networks have secure settings", numbers: ["2.3.1", "2.3.2"]}
+    "3.1": {says: "rules and roles for stored card data are written down", numbers: ["3.1.1", "3.1.2"]}
+    "3.2": {says: "as little card data as possible is stored", numbers: ["3.2.1"]}
+    "3.3": {says: "sensitive data for authorisation is not kept", numbers: ["3.3.1", "3.3.1.1", "3.3.1.2", "3.3.1.3", "3.3.2", "3.3.3"]}
+    "3.4": {says: "the card number is hidden on screens and hard to copy", numbers: ["3.4.1", "3.4.2"]}
+    "3.5": {says: "stored card numbers cannot be read", numbers: ["3.5.1", "3.5.1.1", "3.5.1.2", "3.5.1.3"]}
+    "3.6": {says: "the keys for stored card data are protected", numbers: ["3.6.1", "3.6.1.1", "3.6.1.2", "3.6.1.3", "3.6.1.4"]}
+    "3.7": {says: "the whole life of these keys is managed", numbers: ["3.7.1", "3.7.2", "3.7.3", "3.7.4", "3.7.5", "3.7.6", "3.7.7", "3.7.8", "3.7.9"]}
+    "4.1": {says: "rules and roles for card data on the way are written down", numbers: ["4.1.1", "4.1.2"]}
+    "4.2": {says: "card numbers are encrypted on the way", numbers: ["4.2.1", "4.2.1.1", "4.2.1.2", "4.2.2"]}
+    "5.1": {says: "rules and roles against harmful software are written down", numbers: ["5.1.1", "5.1.2"]}
+    "5.2": {says: "harmful software is prevented or found", numbers: ["5.2.1", "5.2.2", "5.2.3", "5.2.3.1"]}
+    "5.3": {says: "the protection against it is on, current and watched", numbers: ["5.3.1", "5.3.2", "5.3.2.1", "5.3.3", "5.3.4", "5.3.5"]}
+    "5.4": {says: "people are protected against phishing", numbers: ["5.4.1"]}
+    "6.1": {says: "rules and roles for secure software are written down", numbers: ["6.1.1", "6.1.2"]}
+    "6.2": {says: "own software is developed securely", numbers: ["6.2.1", "6.2.2", "6.2.3", "6.2.3.1", "6.2.4"]}
+    "6.3": {says: "known holes are found and closed", numbers: ["6.3.1", "6.3.2", "6.3.3"]}
+    "6.4": {says: "public web applications are protected", numbers: ["6.4.1", "6.4.2", "6.4.3"]}
+    "6.5": {says: "changes to systems and software are managed", numbers: ["6.5.1", "6.5.2", "6.5.3", "6.5.4", "6.5.5", "6.5.6"]}
+    "7.1": {says: "rules and roles for access are written down", numbers: ["7.1.1", "7.1.2"]}
+    "7.2": {says: "access is given by need and reviewed", numbers: ["7.2.1", "7.2.2", "7.2.3", "7.2.4", "7.2.5", "7.2.5.1", "7.2.6"]}
+    "7.3": {says: "a system enforces who has access", numbers: ["7.3.1", "7.3.2", "7.3.3"]}
+    "8.1": {says: "rules and roles for accounts are written down", numbers: ["8.1.1", "8.1.2"]}
+    "8.2": {says: "accounts belong to one person and are managed over their life", numbers: ["8.2.1", "8.2.2", "8.2.3", "8.2.4", "8.2.5", "8.2.6", "8.2.7", "8.2.8"]}
+    "8.3": {says: "sign-ins are strong", numbers: ["8.3.1", "8.3.2", "8.3.3", "8.3.4", "8.3.5", "8.3.6", "8.3.7", "8.3.8", "8.3.9", "8.3.10", "8.3.10.1", "8.3.11"]}
+    "8.4": {says: "a second factor guards the card data environment", numbers: ["8.4.1", "8.4.2", "8.4.3"]}
+    "8.5": {says: "the second factor cannot be passed by", numbers: ["8.5.1"]}
+    "8.6": {says: "accounts of programs are managed", numbers: ["8.6.1", "8.6.2", "8.6.3"]}
+    "9.1": {says: "rules and roles for physical access are written down", numbers: ["9.1.1", "9.1.2"]}
+    "9.2": {says: "doors guard the rooms with card data", numbers: ["9.2.1", "9.2.1.1", "9.2.2", "9.2.3", "9.2.4"]}
+    "9.3": {says: "entry of staff and visitors is managed", numbers: ["9.3.1", "9.3.1.1", "9.3.2", "9.3.3", "9.3.4"]}
+    "9.4": {says: "media with card data are kept, moved and destroyed safely", numbers: ["9.4.1", "9.4.1.1", "9.4.1.2", "9.4.2", "9.4.3", "9.4.4", "9.4.5", "9.4.5.1", "9.4.6", "9.4.7"]}
+    "9.5": {says: "payment terminals are protected against tampering", numbers: ["9.5.1", "9.5.1.1", "9.5.1.2", "9.5.1.2.1", "9.5.1.3"]}
+    "10.1": {says: "rules and roles for logs are written down", numbers: ["10.1.1", "10.1.2"]}
+    "10.2": {says: "logs hold what is needed to find an attack", numbers: ["10.2.1", "10.2.1.1", "10.2.1.2", "10.2.1.3", "10.2.1.4", "10.2.1.5", "10.2.1.6", "10.2.1.7", "10.2.2"]}
+    "10.3": {says: "logs are protected against change", numbers: ["10.3.1", "10.3.2", "10.3.3", "10.3.4"]}
+    "10.4": {says: "logs are reviewed", numbers: ["10.4.1", "10.4.1.1", "10.4.2", "10.4.2.1", "10.4.3"]}
+    "10.5": {says: "logs are kept long enough", numbers: ["10.5.1"]}
+    "10.6": {says: "all clocks show the same time", numbers: ["10.6.1", "10.6.2", "10.6.3"]}
+    "10.7": {says: "a failure of a security system is noticed", numbers: ["10.7.1", "10.7.2", "10.7.3"]}
+    "11.1": {says: "rules and roles for security tests are written down", numbers: ["11.1.1", "11.1.2"]}
+    "11.2": {says: "wireless access points are known and watched", numbers: ["11.2.1", "11.2.2"]}
+    "11.3": {says: "scans for known holes are done regularly", numbers: ["11.3.1", "11.3.1.1", "11.3.1.2", "11.3.1.3", "11.3.2", "11.3.2.1"]}
+    "11.4": {says: "penetration tests are done regularly", numbers: ["11.4.1", "11.4.2", "11.4.3", "11.4.4", "11.4.5", "11.4.6", "11.4.7"]}
+    "11.5": {says: "intrusions and changed files are noticed", numbers: ["11.5.1", "11.5.1.1", "11.5.2"]}
+    "11.6": {says: "changes to payment pages are noticed", numbers: ["11.6.1"]}
+    "12.1": {says: "there is a policy for security", numbers: ["12.1.1", "12.1.2", "12.1.3", "12.1.4"]}
+    "12.2": {says: "there are rules for the use of technology", numbers: ["12.2.1"]}
+    "12.3": {says: "risks are assessed", numbers: ["12.3.1", "12.3.2", "12.3.3", "12.3.4"]}
+    "12.4": {says: "compliance is managed", numbers: ["12.4.1", "12.4.2", "12.4.2.1"]}
+    "12.5": {says: "the scope is written down and checked", numbers: ["12.5.1", "12.5.2", "12.5.2.1", "12.5.3"]}
+    "12.6": {says: "people are trained", numbers: ["12.6.1", "12.6.2", "12.6.3", "12.6.3.1", "12.6.3.2"]}
+    "12.7": {says: "staff are screened", numbers: ["12.7.1"]}
+    "12.8": {says: "service providers are managed", numbers: ["12.8.1", "12.8.2", "12.8.3", "12.8.4", "12.8.5"]}
+    "12.9": {says: "service providers support their customers", numbers: ["12.9.1", "12.9.2"]}
+    "12.10": {says: "incidents are answered at once", numbers: ["12.10.1", "12.10.2", "12.10.3", "12.10.4", "12.10.4.1", "12.10.5", "12.10.6", "12.10.7"]}
+    "A1.1": {says: "providers keep their customers apart", numbers: ["A1.1.1", "A1.1.2", "A1.1.3", "A1.1.4"]}
+    "A1.2": {says: "providers help their customers with logs and incidents", numbers: ["A1.2.1", "A1.2.2", "A1.2.3"]}
+    "A2.1": {says: "payment terminals with old TLS are known to be safe", numbers: ["A2.1.1", "A2.1.2", "A2.1.3"]}
+    "A3.1": {says: "there is a programme for compliance", numbers: ["A3.1.1", "A3.1.2", "A3.1.3", "A3.1.4"]}
+    "A3.2": {says: "the scope is written down and proven", numbers: ["A3.2.1", "A3.2.2", "A3.2.2.1", "A3.2.3", "A3.2.4", "A3.2.5", "A3.2.5.1", "A3.2.5.2", "A3.2.6", "A3.2.6.1"]}
+    "A3.3": {says: "the requirements are part of daily work", numbers: ["A3.3.1", "A3.3.1.1", "A3.3.2", "A3.3.3"]}
+    "A3.4": {says: "access is controlled and reviewed", numbers: ["A3.4.1"]}
+    "A3.5": {says: "suspicious events are found and answered", numbers: ["A3.5.1"]}
+nist:
+  title: NIST SP 800-53
+  edition: "Revision 5 (5.2.0)"
+  source: "the OSCAL catalog of NIST, github.com/usnistgov/oscal-content"
+  about: "Controls without their enhancements."
+  groups:
+    "AC": {says: "Access Control", numbers: ["AC-1", "AC-2", "AC-3", "AC-4", "AC-5", "AC-6", "AC-7", "AC-8", "AC-9", "AC-10", "AC-11", "AC-12", "AC-14", "AC-16", "AC-17", "AC-18", "AC-19", "AC-20", "AC-21", "AC-22", "AC-23", "AC-24", "AC-25"]}
+    "AT": {says: "Awareness and Training", numbers: ["AT-1", "AT-2", "AT-3", "AT-4", "AT-6"]}
+    "AU": {says: "Audit and Accountability", numbers: ["AU-1", "AU-2", "AU-3", "AU-4", "AU-5", "AU-6", "AU-7", "AU-8", "AU-9", "AU-10", "AU-11", "AU-12", "AU-13", "AU-14", "AU-16"]}
+    "CA": {says: "Assessment, Authorization, and Monitoring", numbers: ["CA-1", "CA-2", "CA-3", "CA-5", "CA-6", "CA-7", "CA-8", "CA-9"]}
+    "CM": {says: "Configuration Management", numbers: ["CM-1", "CM-2", "CM-3", "CM-4", "CM-5", "CM-6", "CM-7", "CM-8", "CM-9", "CM-10", "CM-11", "CM-12", "CM-13", "CM-14"]}
+    "CP": {says: "Contingency Planning", numbers: ["CP-1", "CP-2", "CP-3", "CP-4", "CP-6", "CP-7", "CP-8", "CP-9", "CP-10", "CP-11", "CP-12", "CP-13"]}
+    "IA": {says: "Identification and Authentication", numbers: ["IA-1", "IA-2", "IA-3", "IA-4", "IA-5", "IA-6", "IA-7", "IA-8", "IA-9", "IA-10", "IA-11", "IA-12", "IA-13"]}
+    "IR": {says: "Incident Response", numbers: ["IR-1", "IR-2", "IR-3", "IR-4", "IR-5", "IR-6", "IR-7", "IR-8", "IR-9"]}
+    "MA": {says: "Maintenance", numbers: ["MA-1", "MA-2", "MA-3", "MA-4", "MA-5", "MA-6", "MA-7"]}
+    "MP": {says: "Media Protection", numbers: ["MP-1", "MP-2", "MP-3", "MP-4", "MP-5", "MP-6", "MP-7", "MP-8"]}
+    "PE": {says: "Physical and Environmental Protection", numbers: ["PE-1", "PE-2", "PE-3", "PE-4", "PE-5", "PE-6", "PE-8", "PE-9", "PE-10", "PE-11", "PE-12", "PE-13", "PE-14", "PE-15", "PE-16", "PE-17", "PE-18", "PE-19", "PE-20", "PE-21", "PE-22", "PE-23"]}
+    "PL": {says: "Planning", numbers: ["PL-1", "PL-2", "PL-4", "PL-7", "PL-8", "PL-9", "PL-10", "PL-11"]}
+    "PM": {says: "Program Management", numbers: ["PM-1", "PM-2", "PM-3", "PM-4", "PM-5", "PM-6", "PM-7", "PM-8", "PM-9", "PM-10", "PM-11", "PM-12", "PM-13", "PM-14", "PM-15", "PM-16", "PM-17", "PM-18", "PM-19", "PM-20", "PM-21", "PM-22", "PM-23", "PM-24", "PM-25", "PM-26", "PM-27", "PM-28", "PM-29", "PM-30", "PM-31", "PM-32"]}
+    "PS": {says: "Personnel Security", numbers: ["PS-1", "PS-2", "PS-3", "PS-4", "PS-5", "PS-6", "PS-7", "PS-8", "PS-9"]}
+    "PT": {says: "Personally Identifiable Information Processing and Transparency", numbers: ["PT-1", "PT-2", "PT-3", "PT-4", "PT-5", "PT-6", "PT-7", "PT-8"]}
+    "RA": {says: "Risk Assessment", numbers: ["RA-1", "RA-2", "RA-3", "RA-5", "RA-6", "RA-7", "RA-8", "RA-9", "RA-10"]}
+    "SA": {says: "System and Services Acquisition", numbers: ["SA-1", "SA-2", "SA-3", "SA-4", "SA-5", "SA-8", "SA-9", "SA-10", "SA-11", "SA-15", "SA-16", "SA-17", "SA-20", "SA-21", "SA-22", "SA-23", "SA-24"]}
+    "SC": {says: "System and Communications Protection", numbers: ["SC-1", "SC-2", "SC-3", "SC-4", "SC-5", "SC-6", "SC-7", "SC-8", "SC-10", "SC-11", "SC-12", "SC-13", "SC-15", "SC-16", "SC-17", "SC-18", "SC-20", "SC-21", "SC-22", "SC-23", "SC-24", "SC-25", "SC-26", "SC-27", "SC-28", "SC-29", "SC-30", "SC-31", "SC-32", "SC-34", "SC-35", "SC-36", "SC-37", "SC-38", "SC-39", "SC-40", "SC-41", "SC-42", "SC-43", "SC-44", "SC-45", "SC-46", "SC-47", "SC-48", "SC-49", "SC-50", "SC-51"]}
+    "SI": {says: "System and Information Integrity", numbers: ["SI-1", "SI-2", "SI-3", "SI-4", "SI-5", "SI-6", "SI-7", "SI-8", "SI-10", "SI-11", "SI-12", "SI-13", "SI-14", "SI-15", "SI-16", "SI-17", "SI-18", "SI-19", "SI-20", "SI-21", "SI-22", "SI-23"]}
+    "SR": {says: "Supply Chain Risk Management", numbers: ["SR-1", "SR-2", "SR-3", "SR-4", "SR-5", "SR-6", "SR-7", "SR-8", "SR-9", "SR-10", "SR-11", "SR-12"]}
+  names:
+    "AC-2": "Account Management"
+    "AC-3": "Access Enforcement"
+    "AC-4": "Information Flow Enforcement"
+    "AC-5": "Separation of Duties"
+    "AC-6": "Least Privilege"
+    "AC-7": "Unsuccessful Logon Attempts"
+    "AC-14": "Permitted Actions Without Identification or Authentication"
+    "AC-17": "Remote Access"
+    "AC-20": "Use of External Systems"
+    "AU-2": "Event Logging"
+    "AU-6": "Audit Record Review, Analysis, and Reporting"
+    "AU-8": "Time Stamps"
+    "AU-9": "Protection of Audit Information"
+    "AU-12": "Audit Record Generation"
+    "CM-5": "Access Restrictions for Change"
+    "CM-6": "Configuration Settings"
+    "CM-7": "Least Functionality"
+    "CP-6": "Alternate Storage Site"
+    "CP-9": "System Backup"
+    "IA-2": "Identification and Authentication (Organizational Users)"
+    "IA-3": "Device Identification and Authentication"
+    "IA-4": "Identifier Management"
+    "IA-5": "Authenticator Management"
+    "MA-4": "Nonlocal Maintenance"
+    "RA-5": "Vulnerability Monitoring and Scanning"
+    "SA-22": "Unsupported System Components"
+    "SC-5": "Denial-of-service Protection"
+    "SC-7": "Boundary Protection"
+    "SC-8": "Transmission Confidentiality and Integrity"
+    "SC-13": "Cryptographic Protection"
+    "SC-17": "Public Key Infrastructure Certificates"
+    "SC-23": "Session Authenticity"
+    "SC-28": "Protection of Information at Rest"
+    "SC-39": "Process Isolation"
+    "SC-45": "System Time Synchronization"
+    "SI-2": "Flaw Remediation"
+    "SI-3": "Malicious Code Protection"
+    "SI-4": "System Monitoring"
+    "SI-7": "Software, Firmware, and Information Integrity"
+iso:
+  title: ISO/IEC 27001 Annex A
+  edition: "2022"
+  source: "ISO/IEC 27001:2022 Annex A; numbers compared with the libraries of the open projects CISO Assistant and Prowler"
+  about: "Annex A only. The clauses 4 to 10 about the management of security are not in here at all."
+  groups:
+    "A.5": {says: "organisation", numbers: ["A.5.1", "A.5.2", "A.5.3", "A.5.4", "A.5.5", "A.5.6", "A.5.7", "A.5.8", "A.5.9", "A.5.10", "A.5.11", "A.5.12", "A.5.13", "A.5.14", "A.5.15", "A.5.16", "A.5.17", "A.5.18", "A.5.19", "A.5.20", "A.5.21", "A.5.22", "A.5.23", "A.5.24", "A.5.25", "A.5.26", "A.5.27", "A.5.28", "A.5.29", "A.5.30", "A.5.31", "A.5.32", "A.5.33", "A.5.34", "A.5.35", "A.5.36", "A.5.37"]}
+    "A.6": {says: "people", numbers: ["A.6.1", "A.6.2", "A.6.3", "A.6.4", "A.6.5", "A.6.6", "A.6.7", "A.6.8"]}
+    "A.7": {says: "buildings and equipment", numbers: ["A.7.1", "A.7.2", "A.7.3", "A.7.4", "A.7.5", "A.7.6", "A.7.7", "A.7.8", "A.7.9", "A.7.10", "A.7.11", "A.7.12", "A.7.13", "A.7.14"]}
+    "A.8": {says: "technology", numbers: ["A.8.1", "A.8.2", "A.8.3", "A.8.4", "A.8.5", "A.8.6", "A.8.7", "A.8.8", "A.8.9", "A.8.10", "A.8.11", "A.8.12", "A.8.13", "A.8.14", "A.8.15", "A.8.16", "A.8.17", "A.8.18", "A.8.19", "A.8.20", "A.8.21", "A.8.22", "A.8.23", "A.8.24", "A.8.25", "A.8.26", "A.8.27", "A.8.28", "A.8.29", "A.8.30", "A.8.31", "A.8.32", "A.8.33", "A.8.34"]}
+  names:
+    "A.5.3": "Segregation of duties"
+    "A.5.14": "Information transfer"
+    "A.5.15": "Access control"
+    "A.5.16": "Identity management"
+    "A.5.17": "Authentication information"
+    "A.5.18": "Access rights"
+    "A.5.22": "Monitoring, review and change management of supplier services"
+    "A.5.23": "Information security for use of cloud services"
+    "A.5.34": "Privacy and protection of PII"
+    "A.8.1": "User end point devices"
+    "A.8.2": "Privileged access rights"
+    "A.8.3": "Information access restriction"
+    "A.8.4": "Access to source code"
+    "A.8.5": "Secure authentication"
+    "A.8.6": "Capacity management"
+    "A.8.7": "Protection against malware"
+    "A.8.8": "Management of technical vulnerabilities"
+    "A.8.9": "Configuration management"
+    "A.8.13": "Information backup"
+    "A.8.15": "Logging"
+    "A.8.16": "Monitoring activities"
+    "A.8.17": "Clock synchronization"
+    "A.8.20": "Networks security"
+    "A.8.21": "Security of network services"
+    "A.8.22": "Segregation of networks"
+    "A.8.24": "Use of cryptography"
+cis:
+  title: CIS Controls
+  edition: "v8.1"
+  source: "CIS Controls v8.1 of June 2024: guide of the Center for Internet Security, numbers 1.1 to 12.8 compared with it, 13.1 to 18.5 with a list of the safeguards"
+  about: "Numbers of safeguards."
+  groups:
+    "1": {says: "inventory of devices", numbers: ["1.1", "1.2", "1.3", "1.4", "1.5"]}
+    "2": {says: "inventory of software", numbers: ["2.1", "2.2", "2.3", "2.4", "2.5", "2.6", "2.7"]}
+    "3": {says: "protection of data", numbers: ["3.1", "3.2", "3.3", "3.4", "3.5", "3.6", "3.7", "3.8", "3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]}
+    "4": {says: "secure settings", numbers: ["4.1", "4.2", "4.3", "4.4", "4.5", "4.6", "4.7", "4.8", "4.9", "4.10", "4.11", "4.12"]}
+    "5": {says: "accounts", numbers: ["5.1", "5.2", "5.3", "5.4", "5.5", "5.6"]}
+    "6": {says: "access control", numbers: ["6.1", "6.2", "6.3", "6.4", "6.5", "6.6", "6.7", "6.8"]}
+    "7": {says: "known holes", numbers: ["7.1", "7.2", "7.3", "7.4", "7.5", "7.6", "7.7"]}
+    "8": {says: "logs", numbers: ["8.1", "8.2", "8.3", "8.4", "8.5", "8.6", "8.7", "8.8", "8.9", "8.10", "8.11", "8.12"]}
+    "9": {says: "mail and browsers", numbers: ["9.1", "9.2", "9.3", "9.4", "9.5", "9.6", "9.7"]}
+    "10": {says: "harmful software", numbers: ["10.1", "10.2", "10.3", "10.4", "10.5", "10.6", "10.7"]}
+    "11": {says: "recovery of data", numbers: ["11.1", "11.2", "11.3", "11.4", "11.5"]}
+    "12": {says: "management of the network", numbers: ["12.1", "12.2", "12.3", "12.4", "12.5", "12.6", "12.7", "12.8"]}
+    "13": {says: "watching and defence of the network", numbers: ["13.1", "13.2", "13.3", "13.4", "13.5", "13.6", "13.7", "13.8", "13.9", "13.10", "13.11"]}
+    "14": {says: "training of people", numbers: ["14.1", "14.2", "14.3", "14.4", "14.5", "14.6", "14.7", "14.8", "14.9"]}
+    "15": {says: "service providers", numbers: ["15.1", "15.2", "15.3", "15.4", "15.5", "15.6", "15.7"]}
+    "16": {says: "security of own software", numbers: ["16.1", "16.2", "16.3", "16.4", "16.5", "16.6", "16.7", "16.8", "16.9", "16.10", "16.11", "16.12", "16.13", "16.14"]}
+    "17": {says: "response to incidents", numbers: ["17.1", "17.2", "17.3", "17.4", "17.5", "17.6", "17.7", "17.8", "17.9"]}
+    "18": {says: "penetration tests", numbers: ["18.1", "18.2", "18.3", "18.4", "18.5"]}
+owasp:
+  title: OWASP Top 10
+  edition: "2025"
+  source: "top10.owasp.org/2025"
+  about: "It is about web applications. This program looks at servers and services, not into the code of an application, so it is only named where it fits."
+  groups:
+    "A": {says: "kinds of faults in web applications", numbers: ["A01", "A02", "A03", "A04", "A05", "A06", "A07", "A08", "A09", "A10"]}
+  names:
+    "A01": "Broken Access Control"
+    "A02": "Security Misconfiguration"
+    "A03": "Software Supply Chain Failures"
+    "A04": "Cryptographic Failures"
+    "A05": "Injection"
+    "A06": "Insecure Design"
+    "A07": "Authentication Failures"
+    "A08": "Software or Data Integrity Failures"
+    "A09": "Security Logging and Alerting Failures"
+    "A10": "Mishandling of Exceptional Conditions"

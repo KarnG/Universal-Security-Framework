@@ -8,6 +8,7 @@ from typing import Any
 from ..leaks import homes
 from ..util import plain
 from .change import headline, people_lines
+from .standards import belongs
 from .words import counted, data_line, groups, not_assessed
 
 MOST_BOXES = 1000        # imports can bring tens of thousands, and no browser shows that many. The worst come first
@@ -34,9 +35,43 @@ def t(text: Any, most: int = 600) -> str:
 def page(result: dict, changed: dict | None = None) -> str:
     """The page about one run. With `changed` it also says what is different from an older one."""
     parts = [_top(result), _missing(result), _changed(changed) if changed else "", _reach(result), _repairs(result), _homes(result), _imports(result), _targets(result), _limits(result)]
+    return _whole(f"Security check of {t(result['began'][:10])}", parts)
+
+
+def _whole(title: str, parts: list[str]) -> str:
     return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><meta name=\"referrer\" content=\"no-referrer\">"
-            f"<title>Security check of {t(result['began'][:10])}</title><style>{STYLE}</style></head><body><main>{''.join(parts)}</main></body></html>\n")
+            f"<title>{title}</title><style>{STYLE}</style></head><body><main>{''.join(parts)}</main></body></html>\n")
+
+
+def standard_page(found: dict) -> str:
+    """The table for one standard: what speaks for a fault, what looks good, what is not proved, and what this program cannot see at all."""
+    rows = found["requirements"]
+    out = [f"<h1>{t(found['title'])}</h1><p class=soft>Evidence from the run {t(found['run'])}, {t(found['ended'][:16].replace('T', ' '))} UTC</p><div class='box maybe'><p><b>{t(found['notice'])}</b></p><p>{t(found['about'])}</p></div>"]
+    if found["not_assessed"]:
+        out.append(f"<div class='box alarm'><h3>Not assessed</h3><p>{_some(found['not_assessed'])}. What belongs to them is missing in this table.</p></div>")
+    out.append(f"<h2>What this program has evidence about ({len(rows)} of {t(found['all'])})</h2><div class='box wide'><table><tr><th>Requirement</th><th>Evidence for a fault</th><th>Evidence that looks good</th><th>Not proved</th></tr>")
+    for row in rows:
+        cells = "".join(f"<td>{_evidence(row[kind], word) or '<span class=soft>none</span>'}</td>" for kind, word in (("fault", "says"), ("good", "want"), ("not_proved", "want")))
+        silent = "" if row["fault"] or row["good"] or row["not_proved"] else "<br><span class=soft>Nothing was asked in this run, or it does not apply.</span>"
+        out.append(f"<tr><td><b>{t(row['number'])}</b><br><span class=soft>{t(row['says'])}</span>{silent}</td>{cells}</tr>")
+    out.append("</table></div>")
+    if found["findings_without_number"]:
+        out.append(f"<p>{counted(found['findings_without_number'], 'finding')} of this run fit no requirement of this standard, or came from another scanner.</p>")
+    out.append("<h2>What this program cannot see at all</h2><div class=box><p>Somebody has to look at these in another way. That they are not in the table above says nothing about them.</p><ul>"
+               + "".join(f"<li><b>{t(group['group'])}</b> {t(group['says'])}: {t(', '.join(group['numbers']), 3000)}</li>" for group in found["cannot_see"]) + "</ul></div>")
+    return _whole(f"{t(found['title'])}, technical evidence", out)
+
+
+def _evidence(rows: list[dict], word: str, most: int = 25) -> str:
+    if not rows:
+        return ""
+    lines = "".join(f"<li>{t(row['target'])}: {t(row[word])}" + (f" <code>{t(row['object'])}</code>" if "object" in row else "") + _by_owner(row) + "</li>" for row in rows[:most])
+    return f"<details><summary>{len(rows)}</summary><ul>{lines}</ul>{f'<p>and {len(rows) - most} more</p>' if len(rows) > most else ''}</details>"
+
+
+def _by_owner(row: dict) -> str:
+    return " <span class=soft>accepted by the owner</span>" if row.get("accepted") is True else ""
 
 
 def _top(result: dict) -> str:
@@ -124,7 +159,7 @@ def _repairs(result: dict) -> str:
         over = "<p class=soft>This was accepted, but the time for that is over.</p>" if g["over"] else ""
         places = "".join(f"<li><code>{t(p['object'])}</code>{_seen(p)} <span class=soft>key {t(p['key'])}</span></li>" for p in g["places"][:25]) + (f"<li>and {len(g['places']) - 25} more, see result.json</li>" if len(g["places"]) > 25 else "")
         out.append(f"<div class=box><h3><span class='tag {t(g['weight'])}'>{t(g['weight'])}</span>{t(g['target'])}: {t(g['says'])}</h3>{sure}{over}<dl><dt>Where</dt><dd><ul>{places}</ul></dd>"
-                   f"<dt>Repair</dt><dd>{t(g['fix'])}</dd><dt>What that can break</dt><dd>{t(g['breaks'])}</dd><dt>Look yourself</dt><dd><code>{t(g['confirm'])}</code></dd></dl>"
+                   f"<dt>Repair</dt><dd>{t(g['fix'])}</dd><dt>What that can break</dt><dd>{t(g['breaks'])}</dd><dt>Look yourself</dt><dd><code>{t(g['confirm'])}</code></dd>{_belongs(g['class'])}</dl>"
                    f"<details><summary class=soft>What was asked</summary><p class=soft>{t(g['check'])}. Wanted: {t(g['want'])}. Tried on {t(g['tried']['on'])}, {t(g['tried']['date'])}.</p><ul>"
                    + "".join(f"<li><code>{t(line)}</code></li>" for line in g["asked"]) + "</ul></details></div>")
     if len(found) > MOST_BOXES:
@@ -132,6 +167,11 @@ def _repairs(result: dict) -> str:
     if accepted:
         out.append(f"<details class=box><summary>Accepted by the owner ({len(accepted)})</summary><ul>" + "".join(f"<li>{t(f['target'])}: {t(f['says'])}, <code>{t(f['object'])}</code>. {t(f['accepted']['by'])}: {t(f['accepted']['reason'])} (until {t(f['accepted']['until'][:10])})</li>" for f in accepted) + "</ul></details>")
     return "".join(out)
+
+
+def _belongs(cls: str) -> str:
+    said = belongs(cls)
+    return f"<dt>Belongs to</dt><dd class=soft>{t(said)}</dd>" if said else ""
 
 
 def _seen(place: dict) -> str:
@@ -209,6 +249,7 @@ def _limits(result: dict) -> str:
     if not result["lock"]["ok"]:
         rows.insert(0, f"The lock around other programs does not work on this computer, so none was started. {result['lock']['why']} {result['lock']['advice']}")
     loose = "".join(f"<li>{t(kind)}: {t('; '.join(many), 1500)}</li>" for kind, many in reach.get("loose_ends", {}).items())
+    rows.append("\"Belongs to\" names requirements of standards that ask for the opposite of the fault. That is our reading and technical evidence, never a certification.")
     log = result.get("log")
     return ("<h2>What this report does not know</h2><div class=box><ul>" + "".join(f"<li>{t(row)}</li>" for row in rows) + "</ul>" + (f"<details><summary>Loose ends</summary><ul>{loose}</ul></details>" if loose else "")
             + (f"<p class=soft>Run {t(result['run'])}. The log of everything that was asked ends at entry {t(log['seq'])}, <code>{t(log['hash'])}</code>. Keep this page elsewhere: with it, a shortened log can be noticed.</p>" if log else "") + "</div>")
