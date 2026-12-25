@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, cage, config, engine, finding, known_holes, policy, setup, tools
+from . import __version__, access, cage, config, engine, finding, known_holes, policy, setup, tools
 from .config import MAY, Config, Target
 from .keys import open_log, signer
 from .report import page, words
@@ -112,6 +112,11 @@ def _parser() -> argparse.ArgumentParser:
     kit = admin.add_parser("tools", help="programs of others that this one starts: Nmap, testssl.sh, ssh-audit")
     kit.add_argument("--fetch", action="store_true", help="get them, each only with the right checksum")
     kit.add_argument("--from", dest="file", help="take one from a file, for a computer without internet")
+    small = admin.add_parser("access", help="write the script that makes the smallest account for a scan on a server")
+    small.add_argument("classes", nargs="+", metavar="CLASS", help="what the server is: ubuntu, rhel, ...")
+    small.add_argument("--key-file", required=True, help="the public key, a file that ends with .pub")
+    small.add_argument("--account", default="usvaf")
+    small.add_argument("--from", dest="source", default="", metavar="ADDRESS", help="the key only works from here")
     admin.add_parser("lists", help="get today's lists of known holes. Nothing about your systems is sent")
     admin.add_parser("questions", help="every line that this program may send").add_argument("product", nargs="?")
     return top
@@ -366,6 +371,18 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
             print(tools.from_file(Path(given.file), home))
         for tool in tools.all_tools(home):
             print(tools.fetch(tool.name, home) if given.fetch else f"{tool.title}: {tool.why or 'version ' + tool.version}")
+    elif given.what == "access":
+        fits = [a for a in engine.adapters().values() if set(a.serves) & set(given.classes)]
+        if not fits:
+            raise UsvafError("unknown_class", f"no product serves {', '.join(given.classes)}")
+        for title, account in access.others(fits):
+            print(f"{title}: {account}", file=sys.stderr)
+        if shells := [a for a in fits if a.over == "ssh"]:
+            try:
+                key = Path(given.key_file).expanduser().read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                raise UsvafError("key", f"{given.key_file} cannot be read") from None
+            print(access.install(shells, key, given.account, given.source), end="")
     elif given.what == "lists":
         config.make(home)
         print("This can take some minutes, the list of known holes is large.", file=sys.stderr)

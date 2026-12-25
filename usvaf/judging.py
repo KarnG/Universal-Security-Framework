@@ -234,9 +234,7 @@ def _says_none(none_if: Any, raw: dict) -> bool:
     """The product's own way to say "there is none": the number that a command ends with, or what it says then."""
     if none_if is None or raw["state"] not in ("ended", "absent"):
         return False
-    if isinstance(none_if, str):
-        return none_if in raw["why"]
-    return raw["code"] in (none_if if isinstance(none_if, list) else [none_if])
+    return any(sign in raw["why"] if isinstance(sign, str) else raw["code"] == sign for sign in (none_if if isinstance(none_if, list) else [none_if]))
 
 
 def next_page(question: Question, raw: dict | None) -> str:

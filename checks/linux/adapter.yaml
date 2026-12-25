@@ -25,8 +25,9 @@ ask:
   matches:   {ask: "grep -rhiEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*match[[:space:]]' /etc/ssh", as: match_lines, root: true, none_if: 1}
   sshd_user: {ask: "sshd -T -C user=<user>,host=probe.invalid,addr=192.0.2.1", as: keys, root: true, each: accounts, where: login, most: 300}
   sudoers:   {ask: cvtsudoers -f json -e /etc/sudoers, as: sudoers, root: true}
-  keys:      {ask: "cat <home>/.ssh/authorized_keys", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: No such file or directory}
-  keys2:     {ask: "cat <home>/.ssh/authorized_keys2", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: No such file or directory}
+  # grep and not cat: a user can put a link to any file there, and root would read it out to us. So only lines with a key come back
+  keys:      {ask: "grep -hE '(^|[[:space:]])((sk-)?(ssh|ecdsa)-[a-z0-9@.-]+)[[:space:]]+AAAA' <home>/.ssh/authorized_keys", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: [1, No such file or directory]}
+  keys2:     {ask: "grep -hE '(^|[[:space:]])((sk-)?(ssh|ecdsa)-[a-z0-9@.-]+)[[:space:]]+AAAA' <home>/.ssh/authorized_keys2", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: [1, No such file or directory]}
   exports:   {ask: exportfs -s, as: exports, root: true, none_if: [126, 127]}
   mounts:    {ask: "findmnt -J -l -t nfs,nfs4,cifs", as: json, rows: filesystems, none_if: 1}
   folders:   {ask: "ls -ldn <folder>", as: folder, root: true, each: places, most: 500, none_if: No such file or directory}

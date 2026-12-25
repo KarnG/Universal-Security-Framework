@@ -13,6 +13,7 @@ page at the end. Not for real use yet. What works and is tested:
 | `checks/packages/` | known holes in installed packages of Ubuntu, Debian, the Red Hat family and SUSE: the server only prints its list, Trivy compares it here. Holes that attackers already use come first (list of the US agency CISA). `usvaf admin lists` gets today's lists |
 | `checks/services/`, `usvaf/asking/` | 48 questions to open ports without a login, 58 checks |
 | `checks/nmap/`, `checks/testssl/`, `checks/sshaudit/` | the three programs, locked in, on ports that our own look found open. Get them with `usvaf admin tools --fetch` and `apt install nmap` |
+| `usvaf admin access` | writes the script that makes the smallest account on a server: its key can ask the listed questions and do nothing else |
 | `usvaf find` | systems in an approved network that are not on your list |
 | `usvaf/reach/` | who can reach your data, and which repairs close the ways |
 | `usvaf/truth.py`, `judging.py`, `cases.py` | turn answers into fail, pass, not proved, does not apply. A missing answer never becomes a pass |
@@ -23,8 +24,11 @@ page at the end. Not for real use yet. What works and is tested:
 ## First steps
 
     pip install -r requirements.txt
+    python -m usvaf admin tools --fetch
+    python -m usvaf admin lists
     python -m usvaf target add build-a 192.0.2.10 --class ubuntu --login check --root
     python -m usvaf approve build-a --reference TICKET-1
+    python -m usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub > make-account.sh     # read it, then run it on the server as root
     python -m usvaf credential add check --kind key --for build-a --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
     python -m usvaf data add projects --place build-a:/srv/projects --may group:project-a
     python -m usvaf doctor
