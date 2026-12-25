@@ -101,7 +101,7 @@ usvaf doctor
 The new file is written beside the old one and read back before it takes its place, so a power cut leaves one whole file. Two things are left for you:
 
 - Copies of `~/.usvaf/vault` from before, in a backup too, still open with the old passphrase. Delete them. When somebody may know the old one and may have a copy, change all credentials as well.
-- The file for weekly runs needs the new passphrase. Without a terminal: `usvaf --passphrase-fd 3 credential passphrase --new-fd 4 3< OLD 4< NEW`.
+- The file for weekly runs needs the new passphrase. Without a terminal, `--new-fd` reads the new one from an open file, as `--passphrase-fd` does with the old one.
 
 If you lost the passphrase there is no way back: move `~/.usvaf/vault` away and add each credential again.
 
