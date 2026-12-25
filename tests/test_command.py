@@ -4,6 +4,7 @@ import getpass
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 
@@ -93,6 +94,33 @@ def test_a_scan_account_without_its_script_is_no_empty_server(usvaf, tmp_path):
         code, said = usvaf("scan", "box", "--only", "linux", "--only", "packages")
     assert code == 4 and "is not on the server any more" in said
     assert not any(result(usvaf)["counts"].values())
+
+
+def test_a_system_can_leave_the_list_when_its_approval_is_over(usvaf):
+    usvaf("target", "add", "box", "192.0.2.10", "--class", "ubuntu")
+    usvaf("approve", "box", "--by", "Owner")
+    code, said = usvaf("target", "remove", "box")
+    assert code == 2 and "End it first: usvaf approve --end" in said
+    usvaf("approve", "--end", f"{engine.now():%Y%m%d}-1")
+    assert usvaf("target", "remove", "box")[0] == 0
+    assert "box" not in usvaf("target", "list")[1] and "box" in usvaf("approve", "--list")[1]
+
+
+def test_a_class_that_nobody_knows_is_said(box):
+    file = box.home / "targets.yaml"
+    file.write_text(file.read_text().replace("- ubuntu", "- ubunto"))
+    code, said = box("scan", "box")
+    assert code == 4 and "no product knows the class ubunto" in said
+    file.write_text(file.read_text().replace("- ubunto", "- license-server"))
+    assert "usvaf admin sets --on licenses" in box("scan", "box")[1]
+
+
+@pytest.mark.parametrize("words,locked", [("", False), ("four secret words", True)])
+def test_a_key_with_a_passphrase_of_its_own_is_refused_at_once(usvaf, tmp_path, words, locked):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", words, "-f", str(tmp_path / "key")], check=True)
+    usvaf("target", "add", "box", "192.0.2.10", "--class", "ubuntu")
+    code, said = usvaf("credential", "add", "check", "--kind", "key", "--for", "box", "--until", "2099-01-01", "--user", "x", "--key-file", tmp_path / "key")
+    assert (code == 2 and "passphrase of its own" in said) if locked else code == 0
 
 
 def test_an_approval_that_ended_stops_everything(box):

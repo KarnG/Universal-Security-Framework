@@ -324,7 +324,10 @@ def _target(given: argparse.Namespace, home: Path) -> int:
         setup.add(home, "targets", "targets", "name", {key: value for key, value in row.items() if value})
         print(f"{given.name} is on the list." + (f" Nothing is asked before it is approved: usvaf approve {given.name}" if given.at else ""))
     elif given.what == "remove":
+        if still := [a.id for a in config.load(home).approvals if given.name in a.targets and a.ends > now()]:
+            raise UsvafError("still_approved", f"{still[0]} still allows something on {given.name}. End it first: usvaf approve --end {still[0]}")
         setup.drop(home, "targets", "targets", "name", given.name)
+        print(f"{given.name} is off the list. Its credential stays: usvaf credential list")
     else:
         for target in config.load(home).targets.values():
             print(f"{target.name:20} {target.at or target.file:30} {', '.join(target.classes)}")

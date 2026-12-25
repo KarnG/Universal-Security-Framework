@@ -153,8 +153,10 @@ class Run:
             except Exception as error:  # noqa: BLE001 - one target must not end the run
                 part.state, part.why = "not assessed", f"the program stumbled ({type(error).__name__}); please report this"
             seen.parts.append(part)
-        if not seen.parts:
-            seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, and nothing else was asked{_set_for(target.classes)}"))
+        hint = _set_for(target.classes)
+        everything = not self.only or self.only == set(self.known)
+        if not seen.parts or everything and (target.login or hint) and not any(set(a.serves) & set(target.classes) for a in self.known.values()):       # somebody expects more than open ports
+            seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, so nobody looked inside{hint}"))
         return seen
 
     def _about(self, target: Target, ports: Iterable[dict] = ()) -> dict:

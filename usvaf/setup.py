@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import datetime as dt
 import getpass
 import ssl
@@ -109,7 +110,6 @@ def shown_key(settings: Config, target: Target, over: str, action: str = "login"
 
 def fingerprint_of(pin: str) -> str:
     """As `ssh-keygen -l` and a browser show it."""
-    import base64
     import hashlib
 
     if pin.startswith("sha256:"):
@@ -124,6 +124,17 @@ def _lines_of(fd: int) -> list[str]:
             return file.read(100_000).split("\n")
     except (OSError, UnicodeDecodeError):
         raise UsvafError("credential", "the file with the secret cannot be read") from None
+
+
+def _locked(key: str) -> bool:
+    """Has this key a passphrase of its own? The form of OpenSSH says it inside: after its mark stands the name of the cipher."""
+    if "OPENSSH PRIVATE KEY" not in key:
+        return "ENCRYPTED" in key
+    try:
+        inside = base64.b64decode("".join(line for line in key.splitlines() if not line.startswith("-----")))
+    except ValueError:
+        raise UsvafError("credential", "this private key is damaged") from None
+    return not inside.startswith(b"openssh-key-v1\0\0\0\0\x04none")
 
 
 def ask_credential(kind: str, user: str, targets: list[str], until: str, key_file: str, secret_fd: int | None = None) -> dict:
@@ -142,7 +153,7 @@ def ask_credential(kind: str, user: str, targets: list[str], until: str, key_fil
                 item[name] = path.read_text()
             except (OSError, UnicodeDecodeError):
                 raise UsvafError("credential", f"{path} cannot be read") from None
-            if "ENCRYPTED" in item[name]:
+            if _locked(item[name]):
                 raise UsvafError("credential", "this key has a passphrase of its own. Make a key for this tool alone, without one: it is kept encrypted here")
         elif name in SECRET:
             item[name] = getpass.getpass(f"{name.replace('_', ' ').capitalize()}: ") if given is None else next(given, "")

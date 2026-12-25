@@ -279,7 +279,7 @@ def load(place: Path) -> Config:
         if target.via and (target.via not in known or known[target.via].via):
             raise Wrong("targets.yaml", f"{target.name} goes via {target.via}, which has to be a target that is reached directly")
     for approval in approvals:
-        if unknown := set(approval.targets) - set(known):
+        if approval.ends > now() and (unknown := set(approval.targets) - set(known)):       # one that is over allows nothing, and stays for the log
             raise Wrong("approvals.yaml", f"{approval.id} names {sorted(unknown)[0]}, which is not in targets.yaml")
     sets = _entries(place, "sets.yaml", "sets", _set)
     _once(sets, "sets.yaml")
