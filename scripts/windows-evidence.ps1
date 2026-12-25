@@ -71,7 +71,7 @@ function Program-Of([string] $Line) {
 
 # A path on another computer is not opened, because this script stays on this one
 function Rights-Of([string] $Path) {
-    if ($Path -match '^\\\\') { return @{ failed = 'it lies on another computer' } }
+    if ($Path -match '^[\\/]{2}|^\\\?\?') { return @{ failed = 'it lies on another computer' } }
     try { @{ sddl = [string](Get-Acl -LiteralPath $Path).Sddl } } catch { @{ failed = Reason $_ } }
 }
 

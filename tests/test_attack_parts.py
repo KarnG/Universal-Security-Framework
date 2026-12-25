@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
+import test_hypervisor as hypervisor
 import test_network as network
 import test_windows as windows
 from test_aws import CODE
@@ -11,6 +14,7 @@ from test_kube import GROUP, STARTS, facts_of, names, office
 from usvaf.configs import Mask, lets_everybody
 from usvaf.reach.names import Computers
 from usvaf.reach.tables import Tables
+from usvaf.readers import Odd
 from usvaf.truth import NotProved
 
 RUN = '"verbs":["create","patch","delete"],"apiGroups":["apps"],"resources":["deployments"]'
@@ -149,3 +153,34 @@ def test_an_address_that_moves_between_two_servers_hides_neither_from_the_hyperv
     assert _found([*read, {"host": "vm-2", "addresses": ["10.0.0.6", "10.0.0.100"], "told": True}], "vm-2")[0] == "db2"
     found, tables = _found([*read, {"host": "vm-3", "addresses": ["10.0.0.5", "10.0.0.6"], "told": True}], "vm-3")
     assert found == "vm-3" and "addresses that two machines have" in tables.loose       # nobody knows which one it is, and that is said
+
+
+def test_a_second_cluster_with_the_same_name_for_a_node_changes_nothing_that_was_read():
+    read = {"host": "node1", "addresses": ["10.0.0.11"], "own_accounts_only": True}
+    tables = Tables({"host": [{"at": "node1", "names": [], **read}, {"at": "kube2", "host": "node1", "names": [], "addresses": ["10.9.0.11"], "told": True}]})
+    computers = Computers(tables)
+    assert computers.rows["node1"]["own_accounts_only"] is True and computers.find("10.9.0.11") == "node1"
+    assert "names that two computers claim" in tables.loose and "node1" in computers.doubtful
+
+
+# ---- vCenter, and the two files that somebody else writes
+
+
+@pytest.mark.parametrize("right", ["VApp.Export", "Datastore.FileManagement"])
+def test_vcenter_rights_that_hand_out_the_disks(right):
+    """Exporting a machine, and downloading files of the storage, are rights of their own."""
+    weak = {"on_folder": [("CORP\\\\developers", "CORP\\\\everybody")], "in_folder": [('"vm": "vm-32", "name": "wiki"', '"vm": "vm-31", "name": "files1"')]}
+    given = {**weak, "roles": [('"System.View", "VirtualMachine.Interact.PowerOn", "VirtualMachine.Interact.Reset"]', f'"System.View", "{right}"]')]}
+    assert "jonas" not in hypervisor.names(hypervisor.office("vcenter", change=weak, administrators=hypervisor.VC))
+    assert "jonas" in hypervisor.names(hypervisor.office("vcenter", change=given, administrators=hypervisor.VC))
+
+
+def test_a_remark_without_an_end_does_not_hold_up_the_reader():
+    with pytest.raises(Odd, match="not closed"):
+        network.FUNCTIONS["junos"]["read_config"](network.healthy("junos") + "\n" + "/* " * 20_000)       # took minutes with a larger one before
+
+
+def test_the_windows_script_opens_no_path_on_another_computer():
+    script = (network.CHECKS.parent / "scripts" / "windows-evidence.ps1").read_text(encoding="utf-8")
+    pattern = re.search(r"if \(\$Path -match '([^']+)'\)", script)[1]
+    assert all(re.search(pattern, path) for path in ("\\\\files\\x", "//files/x", "\\/files\\x", "\\??\\UNC\\files\\x", "\\\\?\\UNC\\files\\x")) and not re.search(pattern, "C:\\Windows")
