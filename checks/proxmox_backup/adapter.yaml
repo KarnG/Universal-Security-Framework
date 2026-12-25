@@ -1,0 +1,281 @@
+# Proxmox Backup Server, through its REST API. Every request is a GET. Fields and rights were read in the maker's own source (github.com/proxmox/proxmox-backup,
+# 3.2.4), its later patches on lists.proxmox.com, and its handbook of version 4 (pbs.proxmox.com/docs). Holes: forum.proxmox.com/threads/149332.
+# A list of this product leaves out what the asking account may not see and does not say so. `mine` are the rights of that account, and every list is held against them.
+# Not to be read with this account: which directory a realm asks, because that needs a right to change realms. `reach` looks a person of a realm up in the directories that were read.
+adapter: proxmox_backup
+title: Proxmox Backup Server
+for: [proxmox-backup, pbs]
+over: rest
+port: 8007
+sign_in: [header]       # name Authorization, token PBSAPIToken=USER@REALM!NAME:SECRET
+pages: none
+calm: {per_second: 5, seconds: 60}
+account: "A user with an API token. Both get the role Audit on /, RemoteAudit on /remote and TapeAudit on /tape. Store it as a header with the name Authorization and the value PBSAPIToken=USER@REALM!NAME:SECRET."
+
+values:
+  store:    {of: name, first: A-Za-z0-9_, chars: A-Za-z0-9_.-, most: 64}
+  store_of: {of: asked_for.name, first: A-Za-z0-9_, chars: A-Za-z0-9_.-, most: 64}
+  ns:       {of: ns, first: A-Za-z0-9_, chars: A-Za-z0-9_./-, most: 256}
+
+ask:
+  version:    {ask: /api2/json/version, rows: data}
+  mine:       {ask: /api2/json/access/permissions, as: mine}
+  users:      {ask: "/api2/json/access/users?include_tokens=1", rows: data}
+  acl:        {ask: /api2/json/access/acl, rows: data}
+  roles:      {ask: /api2/json/access/roles, rows: data}
+  domains:    {ask: /api2/json/access/domains, rows: data}
+  factors:    {ask: /api2/json/access/tfa, rows: data}
+  stores:     {ask: /api2/json/config/datastore, rows: data}
+  namespaces: {ask: "/api2/json/admin/datastore/<store>/namespace", as: spaces, each: stores, most: 200}
+  snapshots:  {ask: "/api2/json/admin/datastore/<store>/snapshots", rows: data, each: stores, most: 200}
+  deeper:     {ask: "/api2/json/admin/datastore/<store_of>/snapshots?ns=<ns>", rows: data, each: namespaces, where: deeper, most: 1000}
+  syncs:      {ask: "/api2/json/admin/sync?sync-direction=all", rows: data}
+  tapes:      {ask: /api2/json/config/tape-backup-job, rows: data}
+
+tables:
+  machines: {each: stores, from: [snapshots, deeper, mine, acl]}
+  spaces:   {each: stores, from: [machines]}
+  feeders:  {each: stores, from: [machines, acl, roles, mine]}
+  people:   {each: users, from: [acl, roles, stores, machines, mine]}
+  tokens:   {each: users, from: [acl, roles, stores, mine]}
+
+facts:
+  host:      {each: version, from: [domains]}
+  account:   {each: users, from: [domains]}
+  admin:     {each: people, from: [factors, domains, mine]}
+  runs:      {each: version, from: [machines]}
+  runs.part: {each: people, from: [machines]}
+
+ways:
+  backup: [users, acl, roles, domains, factors, stores, snapshots, deeper, mine]
+
+checks:
+  PBS-ADMIN-PASSWORD:
+    each: people
+    from: [factors, domains, mine]
+    may_miss: [users.enable, users.expire, users.tokens, factors.entries.enable, snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{who}"
+    class: admin.password_only
+    weight: high
+    says: somebody who may read or delete backups signs in with a password alone. Backups hold the files of every machine
+    want: a second factor for everybody who can restore, prune or administer
+    fix: "Let the person set up a second factor (Configuration, Access Control, Two Factor Authentication)."
+    breaks: "Scripts that sign in with this name and its password. They should use an API token."
+    confirm: proxmox-backup-manager user tfa list USER@REALM
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {factors: ['"id": "webauthn:7", "type": "webauthn"', '"id": "recovery", "type": "recovery"']}
+    also:
+      - {what: the second factor is switched off, change: {factors: ['"description": "key", "enable": true', '"description": "key", "enable": false']}, want: fail}
+      - {what: a reader of the lists gets a role that restores, change: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAudit", "ugid": "jonas@corp"', '"path": "/datastore/main", "propagate": true, "roleid": "DatastoreReader", "ugid": "jonas@corp"']}, want: fail}
+      - {what: a role for own backups of somebody who has none, change: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAudit", "ugid": "jonas@corp"', '"path": "/datastore/main", "propagate": true, "roleid": "DatastorePowerUser", "ugid": "jonas@corp"']}, want: pass}
+      - {what: an account that is switched off, change: {users: ['"userid": "mara@pbs", "enable": true', '"userid": "mara@pbs", "enable": false'], factors: ['"id": "webauthn:7", "type": "webauthn"', '"id": "recovery", "type": "recovery"']}, want: pass}
+      - {what: the account of this check does not see everybody, change: {mine: ['"/access": {"Sys.Audit": true, "Datastore.Audit": true}', '"/access": {"Datastore.Audit": true}']}, want: not proved}
+  PBS-CLIENT-DELETES:
+    each: feeders
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{who} on {at}"
+    class: backup.can_be_deleted
+    weight: high
+    says: the account that writes the backups may delete them too, so whoever takes over the machine or the hypervisor that sends them wipes both
+    want: a sender that only writes. The backup server alone removes old ones
+    fix: "Give the sender the role DatastoreBackup and nothing else on this path (proxmox-backup-manager acl update), and let a prune job on the backup server remove old backups."
+    breaks: "Pruning from the side of the sender, such as keep options in a backup job of Proxmox VE. Take them out there."
+    confirm: proxmox-backup-manager acl list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup", "ugid": "pve@pbs!lab"', '"path": "/datastore/main", "propagate": true, "roleid": "DatastorePowerUser", "ugid": "pve@pbs!lab"']}
+    also:
+      - {what: the sender rules the datastore, change: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup", "ugid": "pve@pbs!lab"', '"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAdmin", "ugid": "pve@pbs!lab"']}, want: fail}
+      - {what: the token has more than its person, which does not count, change: {acl: ['"roleid": "DatastorePowerUser", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup"', '"roleid": "DatastoreBackup", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastorePowerUser"']}, want: pass}
+  PBS-TOKEN-STRONG:
+    each: tokens
+    empty: na
+    may_miss: [users.enable, users.expire, users.tokens, users.tokens.enable, users.tokens.expire]
+    object: "{who}"
+    class: token.full_rights
+    weight: high
+    says: an API token rules the backups. It lies in a file or a script and needs no second factor
+    want: tokens that write, or read one datastore, and nothing more
+    fix: "Give the token the smallest role that does its work: DatastoreBackup to send, DatastoreReader for another server that fetches copies."
+    breaks: "The script behind the token when it needed more. Look at its task log first."
+    confirm: proxmox-backup-manager acl list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {acl: ['"roleid": "DatastorePowerUser", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup"', '"roleid": "DatastoreAdmin", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAdmin"']}
+    also:
+      - {what: an administrator for everything, but the person behind it is none, change: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup", "ugid": "pve@pbs!lab"', '"path": "/", "propagate": true, "roleid": "Admin", "ugid": "pve@pbs!lab"']}, want: pass}
+  PBS-NOT-ENCRYPTED:
+    each: feeders
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{who} on {at}"
+    class: backup.not_encrypted
+    weight: medium
+    says: backups lie readable on the server, so its administrators, and whoever steals its disks, read the files of these machines
+    want: backups that are encrypted before they leave the sender
+    fix: "Set a key at the sender (Proxmox VE: pvesm set STORAGE --encryption-key autogen; the client: --keyfile), and keep a copy of the key on paper or in a safe."
+    breaks: "The next backup is a full one, and without the key nobody can restore. Old backups stay readable until they expire."
+    confirm: proxmox-backup-client snapshot list --repository USER@SERVER:DATASTORE --output-format json
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {snapshots: ['{"filename": "drive-scsi0.img.fidx", "crypt-mode": "encrypt", "size": 68719476736}', '{"filename": "drive-scsi0.img.fidx", "crypt-mode": "none", "size": 68719476736}']}
+    also:
+      - {what: signed only, change: {snapshots: ['{"filename": "drive-scsi0.img.fidx", "crypt-mode": "encrypt", "size": 68719476736}', '{"filename": "drive-scsi0.img.fidx", "crypt-mode": "sign-only", "size": 68719476736}']}, want: fail}
+      - {what: in a namespace, change: {deeper: ['"crypt-mode": "encrypt"', '"crypt-mode": "none"']}, want: fail}
+  PBS-NOT-VERIFIED:
+    each: spaces
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{called}"
+    class: backup.not_verified
+    weight: medium
+    says: the server never read these backups again, so nobody knows whether they can be restored
+    want: a verify job for every datastore that also reads old backups again after some weeks
+    fix: "Make a verify job (Datastore, Verify Jobs) with re-verify after 30 days. Restore one machine as a trial every few months as well."
+    breaks: "Nothing. It reads the whole datastore, so let it run in quiet hours."
+    confirm: proxmox-backup-manager verify-job list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {deeper: [', "verification": {"state": "ok"', ', "unread": {"state": "ok"']}
+  PBS-BROKEN:
+    each: machines
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{store}: {id}"
+    class: backup.damaged
+    weight: high
+    says: the newest backup of this machine is damaged and cannot be restored completely
+    want: a newest backup that was verified
+    fix: "Look at the log of the verify job, check the disks, then make a new backup of the machine at once."
+    breaks: "Nothing. The new backup writes the missing pieces again."
+    confirm: proxmox-backup-manager verify DATASTORE
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {deeper: ['"state": "ok"', '"state": "failed"']}
+  PBS-STANDS-STILL:
+    each: spaces
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{called}"
+    class: backup.too_old
+    weight: high
+    says: no machine has sent a backup here for more than a week
+    want: a backup every day, and a message when it fails
+    fix: "Look at the job at the sender and at the task log here. Turn on messages for failed jobs."
+    breaks: "Nothing."
+    confirm: proxmox-backup-client snapshot list --repository USER@SERVER:DATASTORE
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {deeper: ['1798077601', '1796000000']}
+  PBS-MACHINE-STOPPED:
+    each: machines
+    from: [spaces]
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{store}: {id}"
+    class: backup.missing
+    weight: low
+    says: this machine has sent no backup for more than a week while others did
+    want: a new backup every day for every machine that is still in use
+    fix: "Put the machine into a backup job again. If it is gone for good, move its last backup away or accept this finding."
+    breaks: "Nothing."
+    confirm: proxmox-backup-client snapshot list --repository USER@SERVER:DATASTORE
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {snapshots: ['1798077602', '1796000000']}
+    also:
+      - {what: the whole part stands still and has a finding of its own, change: {deeper: ['1798077601', '1796000000']}, want: pass}
+  PBS-SHORT-HISTORY:
+    each: spaces
+    empty: na
+    may_miss: [snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{called}"
+    class: backup.short_history
+    weight: medium
+    says: backups reach back less than two weeks. An intruder who waits that long is in all of them
+    want: some daily, weekly and monthly backups
+    fix: "Raise the keep options of the prune job (keep-daily 14, keep-weekly 8, keep-monthly 6 is a start)."
+    breaks: "Nothing. It takes more space."
+    confirm: proxmox-backup-manager prune-job list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {deeper: ['1795564801', '1798000000']}
+  PBS-ONE-PLACE:
+    each: stores
+    from: [syncs, tapes, namespaces, snapshots, deeper, users, roles, mine, acl]
+    excused_by: [tapes, namespaces, snapshots, deeper, users, roles]
+    empty: na
+    may_miss: [syncs.remote, syncs.schedule]
+    object: "{name}"
+    class: backup.one_place
+    weight: high
+    says: the backups exist on this server alone, and its administrator, or a fire, takes them all
+    want: a copy on a second server with other administrators, or on tape in a cupboard. Best is a second server that fetches the backups by itself, because nobody here can delete there
+    fix: "Set up a second Proxmox Backup Server in another place with a sync job of its own that pulls from here with a token of the role DatastoreReader, or a tape job."
+    breaks: "Nothing. The first copy takes a while and needs a line that can carry it."
+    confirm: proxmox-backup-manager sync-job list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {syncs: ['"sync-direction": "push", "remote": "vault2"', '"sync-direction": "push"']}
+    also:
+      - {what: a job that nobody starts, change: {syncs: [', "schedule": "daily"', '']}, want: fail}
+      - {what: a copy on tape, change: {syncs: ['"sync-direction": "push", "remote": "vault2"', '"sync-direction": "push"'], tapes: ['"data": []', '"data": [{"id": "t1", "store": "main", "pool": "weekly", "drive": "lto", "schedule": "sat"}]']}, want: pass}
+      - {what: a token with which another server may fetch, change: {acl: ['"roleid": "DatastorePowerUser", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup"', '"roleid": "DatastoreReader", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreReader"'], syncs: ['"sync-direction": "push", "remote": "vault2"', '"sync-direction": "push"']}, want: not proved}
+      - {what: the account of this check does not see the remotes, change: {mine: ['"Remote.Audit": true', '"Sys.Audit": true']}, want: not proved}
+  PBS-COPY-FOLLOWS:
+    each: syncs
+    from: [mine, acl]
+    empty: {pass_if: syncs}
+    may_miss: [syncs.remove-vanished]
+    object: "{id}"
+    class: backup.copy_follows_deletes
+    weight: high
+    says: this copy also deletes what vanished on the other side, so whoever wipes the first backups wipes the second ones too
+    want: a copy that keeps what was deleted elsewhere and removes old backups by its own prune job
+    fix: "Turn off remove-vanished for the sync job, and give the target a prune job of its own."
+    breaks: "Nothing. The copy takes more space until its own prune job runs."
+    confirm: proxmox-backup-manager sync-job list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {syncs: ['"remove-vanished": false', '"remove-vanished": true']}
+    also:
+      - {what: never set, change: {syncs: ['"remove-vanished": false, ', '']}, want: pass}
+  PBS-SAME-DIRECTORY:
+    each: people
+    from: [domains]
+    may_miss: [users.enable, users.expire, users.tokens, snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    object: "{who}"
+    class: backup.same_directory
+    weight: medium
+    says: an account of the directory may delete backups. Whoever takes over the directory first makes a restore impossible and then asks for money
+    want: administrators of backups with accounts that only this server knows
+    fix: "Make an account in the realm pbs for this person, with a second factor, and take the rights to delete from the account of the directory."
+    breaks: "The person signs in with another name and password from then on."
+    confirm: proxmox-backup-manager acl list
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAudit", "ugid": "jonas@corp"', '"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAdmin", "ugid": "jonas@corp"']}
+    also:
+      - {what: a reader from the directory, change: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAudit", "ugid": "jonas@corp"', '"path": "/datastore/main", "propagate": true, "roleid": "DatastoreReader", "ugid": "jonas@corp"']}, want: pass}
+      - {what: may delete the whole datastore, change: {acl: ['"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAudit", "ugid": "jonas@corp"', '"path": "/datastore/main", "propagate": true, "roleid": "Admin", "ugid": "jonas@corp"']}, want: fail}
+  PBS-KNOWN-HOLES:
+    each: version
+    empty: na
+    object: "version"
+    class: system.known_holes
+    weight: high
+    says: the maker has published holes of this version, some of which let a small account read or delete the backups of others
+    want: 4.2.16-3 or newer (forum.proxmox.com/threads/149332)
+    fix: "apt update and apt full-upgrade with a package source that works, then restart the services."
+    breaks: "Running backups and restores stop for a moment."
+    confirm: proxmox-backup-manager versions
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {version: ['"release": "17"', '"release": "9"']}
+    also:
+      - {what: the last version with a hole, whose repair cannot be seen, change: {version: ['"release": "17"', '"release": "16"']}, want: not proved}
+      - {what: an older minor version, change: {version: ['"version": "4.2"', '"version": "4.1"']}, want: fail}
+  PBS-OUT-OF-SUPPORT:
+    each: version
+    from: [target]
+    object: "version"
+    class: system.out_of_support
+    weight: high
+    says: this version gets no more security repairs from its maker
+    want: a version that is still looked after (pbs.proxmox.com/docs/faq.html)
+    fix: "Move to the next version with the maker's guide (pbs3to4 shows what is in the way)."
+    breaks: "Backups pause while the server moves. Have a second copy first."
+    confirm: proxmox-backup-manager versions
+    tried: {on: the maker's source of Proxmox Backup Server and its current handbook, grade: example, date: 2026-12-25}
+    broken_by: {version: ['"version": "4.2"', '"version": "3.4"']}
+    also:
+      - {what: a version that this table does not know, change: {version: ['"version": "4.2"', '"version": "6.0"']}, want: not proved}

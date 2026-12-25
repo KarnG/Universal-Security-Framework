@@ -131,7 +131,8 @@ a switch; any other `ask` is a key of `answers` in a collection that a script wr
 (`sudo_keys: []`: nobody gets a shell there). A kind that is not named counts as not asked.
 
 `pages: {rows:, count:, number: page}` is for a product that numbers its pages and says how many rows there are: the next one is asked
-with `&page=2`, and an empty object where the list would stand means that there is none.
+with `&page=2`, and an empty object where the list would stand means that there is none. With `skip: skip` in place of `number` the next question
+says how many rows were seen already (`&skip=200`).
 
 A set is a folder `sets/NAME` with `set.yaml` (`title`, `says`, `class`: a list) and products like those in `checks/`. It is loaded only when
 `~/.usvaf/sets.yaml` names it (`usvaf admin sets --on NAME`). A product of a set cannot take the name of another one.

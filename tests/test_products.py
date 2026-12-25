@@ -42,7 +42,7 @@ def in_pages(question, line, text):
     if not isinstance(rows, list) or len(rows) < 2:
         yield line, text
         return
-    mark = "2" if "number" in how else "next one/+" if how.get("mark") else f"{line}&start.name=x"
+    mark = "2" if "number" in how else "1" if "skip" in how else "next one/+" if how.get("mark") else f"{line}&start.name=x"
     for here, part, more in ((line, rows[:1], mark), (follow_link(question, line, mark), rows[1:], None)):
         body = json.loads(text)
         put(body, how["rows"], part)
@@ -66,8 +66,8 @@ def signed_in(adapter, headers, path):
     """Whether this request carries what the product asks for."""
     session = adapter.manifest.get("session")
     if session:
-        name = session.get("use", session["get"]).partition(":")[0]
-        return headers.get(name) == "mark-of-the-session"
+        name, _, word = session.get("use", session["get"]).partition(": ")
+        return headers.get(name) == f"{word} mark-of-the-session".strip() and all(headers.get(key) == value for key, value in session.get("with", {}).items())
     if "signed" in adapter.sign_in:
         return f"apiKey={SECRET}" in path and "signature=" in path
     said = headers.get("Authorization", "")
@@ -83,7 +83,10 @@ def server(adapter, texts, folder):
         if handler.command == "POST" and handler.path == session.get("begin"):
             assert SECRET in sent or base64.b64encode(f"check:{SECRET}".encode()).decode() in sent
             where = session["get"]
-            return 200, {} if where == "body" else {where: "mark-of-the-session"}, '"mark-of-the-session"' if where == "body" else "{}"
+            body = {}
+            if where.startswith("body."):
+                put(body, where[5:], "mark-of-the-session")
+            return 200, {} if where.startswith("body") else {where: "mark-of-the-session"}, '"mark-of-the-session"' if where == "body" else json.dumps(body)
         if not signed_in(adapter, handler.headers, handler.path):
             return 401, {}, "{}"
         if handler.command != "GET":
