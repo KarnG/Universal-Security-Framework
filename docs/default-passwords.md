@@ -27,6 +27,8 @@ A run without a person at the terminal tries nothing. If you want it every week,
 3. It writes the try into the signed log, makes it, and waits two seconds. One at a time, over all systems and all runs.
 4. After a success it does nothing with the session and closes it. Over SSH it does not even open one. A device that asks for a new password gets no answer.
 
+The certificate or host key is not compared here, unlike everywhere else in this program: the password is public. It still goes only to the approved address.
+
 ## The limits
 
 | | At most |

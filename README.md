@@ -10,8 +10,8 @@ A read-only security check for a company's own servers, storage, directories and
 
 ## What it never does
 
-- It changes nothing, tries no exploits and guesses no passwords ([one exception](docs/default-passwords.md)). `usvaf admin questions` prints every line that it may send.
-- It asks nothing without an approval, and signs in nowhere before you compared the key of the system.
+- It changes nothing, tries no exploits and guesses no passwords ([one exception](docs/default-passwords.md), if approved). `usvaf admin questions` prints every line it may send.
+- It asks nothing without an approval, and signs in nowhere before you compared the system's key.
 - It sends nothing about your systems to anybody.
 - It never says "secure". A pass means: at this moment, for this question, on this system.
 
