@@ -63,7 +63,11 @@ class Computers:
         self.names: dict[str, set[str]] = defaultdict(set)
         self.doubtful: set[str] = set()
         for row in tables.rows["host"]:
-            self._add(row, tables)
+            if not row.get("told"):
+                self._add(row, tables)
+        for row in tables.rows["host"]:
+            if row.get("told"):
+                self._add_told(row, tables)
         for row in tables.rows["mount"]:      # the name in a mount belongs to whoever has the address that it was mounted from
             if row.get("address") in self.alias:
                 self.alias.setdefault(row["place"].partition(":")[0], self.alias[row["address"]])
@@ -90,6 +94,16 @@ class Computers:
                 continue
             self.addresses[host].append(address)
             self.alias.setdefault(str(address), host)
+
+    def _add_told(self, row: Row, tables: Tables) -> None:
+        """A computer that speaks for itself is known better. What others say adds names and addresses to it."""
+        named, seen = ({self.alias[key] for key in keys if key in self.alias} for keys in ((row["host"].lower(), *(n.lower() for n in row["names"])), row["addresses"]))
+        known = named or seen
+        if len(known) != 1:
+            self._add(row, tables)      # nobody knows it, or two computers claim it, and that is told there
+            return
+        host = known.pop()
+        self._add({**self.rows[host], "host": host, "names": [row["host"], *row["names"]], "addresses": [a for a in row["addresses"] if a not in map(str, self.addresses[host])]}, tables)
 
     def find(self, name: str) -> str:
         return self.alias.get(name.lower(), name.lower())

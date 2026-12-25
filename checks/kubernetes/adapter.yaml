@@ -1,0 +1,337 @@
+# Kubernetes through its API: k3s, RKE2, clusters that Rancher manages, kubeadm, and OpenShift as far as it answers the same questions.
+# Every request is a GET. Secrets and ConfigMaps are never asked for, not even their names, and the role below cannot read them.
+adapter: kubernetes
+title: Kubernetes
+for: [kubernetes, k8s, k3s, rke2, rancher, openshift, okd, eks, aks, gke]
+over: rest
+sign_in: [bearer, certificate]
+pages: {rows: items, next: metadata.continue, mark: continue}
+port: 6443
+calm: {per_second: 5, seconds: 60}
+account: |
+  A service account with the role below. It can read neither Secrets nor ConfigMaps, and it can change nothing. Do not use the role `view`
+  or `cluster-reader` instead: they show less of what is needed and more of what is not. Apply this once as an administrator:
+
+      apiVersion: v1
+      kind: Namespace
+      metadata: {name: usvaf, labels: {pod-security.kubernetes.io/enforce: restricted}}
+      ---
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata: {name: usvaf, namespace: usvaf}
+      automountServiceAccountToken: false
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata: {name: usvaf-read}
+      rules:
+      - {apiGroups: [""], resources: [nodes, namespaces, pods, persistentvolumes, serviceaccounts, services], verbs: [list]}
+      - {apiGroups: [rbac.authorization.k8s.io], resources: [clusterroles, clusterrolebindings, roles, rolebindings], verbs: [list]}
+      - {apiGroups: [networking.k8s.io], resources: [networkpolicies], verbs: [list]}
+      - {apiGroups: [admissionregistration.k8s.io], resources: [validatingwebhookconfigurations, mutatingwebhookconfigurations], verbs: [list]}
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata: {name: usvaf-read}
+      roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: usvaf-read}
+      subjects: [{kind: ServiceAccount, name: usvaf, namespace: usvaf}]
+
+  Then make a token for one day: kubectl create token usvaf -n usvaf --duration=24h
+  The list of pods holds the plain settings of the programs in it. Passwords that somebody wrote there pass through the memory of this
+  program. They are dropped by the reader and never written down.
+
+ask:
+  version:          {ask: /version, pages: none}
+  groups:           {ask: /apis, rows: groups, pages: none}
+  nodes:            {ask: "/api/v1/nodes?limit=250", as: nodes}
+  namespaces:       {ask: "/api/v1/namespaces?limit=500", as: namespaces}
+  pods:             {ask: "/api/v1/pods?limit=250", as: pods}
+  volumes:          {ask: "/api/v1/persistentvolumes?limit=500", as: volumes}
+  accounts:         {ask: "/api/v1/serviceaccounts?limit=500", as: accounts}
+  services:         {ask: "/api/v1/services?limit=500", as: services}
+  cluster_roles:    {ask: "/apis/rbac.authorization.k8s.io/v1/clusterroles?limit=500", as: roles}
+  roles:            {ask: "/apis/rbac.authorization.k8s.io/v1/roles?limit=500", as: roles}
+  cluster_bindings: {ask: "/apis/rbac.authorization.k8s.io/v1/clusterrolebindings?limit=500", as: bindings}
+  bindings:         {ask: "/apis/rbac.authorization.k8s.io/v1/rolebindings?limit=500", as: bindings}
+  policies:         {ask: "/apis/networking.k8s.io/v1/networkpolicies?limit=500", as: policies}
+  validating:       {ask: "/apis/admissionregistration.k8s.io/v1/validatingwebhookconfigurations?limit=500", as: webhooks}
+  mutating:         {ask: "/apis/admissionregistration.k8s.io/v1/mutatingwebhookconfigurations?limit=500", as: webhooks}
+
+tables:
+  api_servers: {each: pods}
+  starts:      {each: version, from: [api_servers]}
+  grants:      {each: version, from: [cluster_roles, roles, cluster_bindings, bindings]}
+  people:      {each: version, from: [grants, namespaces, pods, nodes, api_servers]}
+  workloads:   {each: version, from: [pods]}
+  dashboards:  {each: workloads}
+  carried:     {each: accounts, from: [pods, version, grants, namespaces]}
+
+facts:
+  host:          {each: nodes}
+  account:       {each: version, from: [people]}
+  runs:          {each: version, from: [nodes, volumes, pods, namespaces, people, groups, validating, mutating, api_servers]}
+  admin:         {each: people, from: [api_servers]}
+  admin.holders: {each: version}
+
+ways:
+  config_server: [version, nodes, namespaces, pods, volumes, cluster_roles, roles, cluster_bindings, bindings]
+
+checks:
+  K8S-ANONYMOUS:
+    each: grants
+    from: [api_servers]
+    object: "{binding}"
+    class: kubernetes.anonymous
+    weight: critical
+    says: whoever reaches the cluster over the network has rights in it, without a login
+    want: only the version and the state of the server
+    fix: Delete this binding, or name the people who need it.
+    breaks: Programs that ask the cluster without a login.
+    confirm: kubectl auth can-i --list --as=system:anonymous --as-group=system:unauthenticated
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {cluster_bindings: ['"name":"platform"', '"name":"system:unauthenticated"']}
+    also:
+      - {what: the server takes nobody without a login, change: {cluster_bindings: ['"name":"platform"', '"name":"system:unauthenticated"'], pods: ['"--allow-privileged=true"', '"--anonymous-auth=false"']}, want: pass}
+      - {what: in one namespace, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"system:anonymous"']}, want: fail}
+  K8S-EVERYBODY:
+    each: grants
+    from: [groups]
+    object: "{binding}"
+    class: kubernetes.everybody
+    weight: high
+    says: every account of the cluster has these rights, also every program that runs in it
+    want: only the version and the state of the server, and what one may do oneself
+    fix: Name the groups that need these rights in the binding, then take system:authenticated and system:serviceaccounts out of it.
+    breaks: People and programs who are in none of the named groups.
+    confirm: kubectl get clusterrolebindings,rolebindings -A -o wide
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"system:authenticated"']}
+    also:
+      - {what: every program, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"system:serviceaccounts"']}, want: fail}
+      - {what: OpenShift, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"system:authenticated"'], groups: ['"name":"apps"', '"name":"config.openshift.io"']}, want: not proved}
+  K8S-DEFAULT-ACCOUNT:
+    each: grants
+    object: "{binding}"
+    class: kubernetes.default_account
+    weight: medium
+    says: every program in the namespace has these rights, because it gets this account when nobody chooses one
+    want: an account of its own for each program that needs rights
+    fix: Make a service account for the program, name it in the binding and in the program, then take the default account out of the binding.
+    breaks: Programs that use these rights without anybody knowing it.
+    confirm: kubectl get clusterrolebindings,rolebindings -A -o wide
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {bindings: ['"kind":"ServiceAccount","name":"report"', '"kind":"ServiceAccount","name":"default"']}
+    also:
+      - {what: all accounts of one namespace, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"system:serviceaccounts:alpha"']}, want: fail}
+  K8S-ADMIN-PROGRAM:
+    each: people
+    object: "{label}"
+    class: kubernetes.admin_program
+    weight: high
+    says: a program can take over the whole cluster, so whoever takes over this program has the cluster
+    want: a role that names the kinds of objects which the program needs
+    fix: Give the service account a role with the rights that the program needs, then delete the binding that gives it the others.
+    breaks: The program, if a right is missing. Its log names the right.
+    confirm: kubectl auth can-i --list --as=system:serviceaccount:NAMESPACE:NAME
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"report","namespace":"beta"']}
+    also:
+      - {what: a program of the cluster itself, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"report","namespace":"kube-system"']}, want: pass}
+      - {what: written as a user, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"system:serviceaccount:beta:report"']}, want: fail}
+      - {what: only through nodes/proxy, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"report","namespace":"beta"'], cluster_roles: ['"rules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"]},{"verbs":["*"],"nonResourceURLs":["*"]}]', '"rules":[{"verbs":["get"],"apiGroups":[""],"resources":["nodes/proxy"]}]']}, want: fail}
+      - {what: only what the maker calls harmless, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"report","namespace":"beta"'], cluster_roles: ['"rules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"]},{"verbs":["*"],"nonResourceURLs":["*"]}]', '"rules":[{"verbs":["get"],"apiGroups":[""],"resources":["nodes"]}]']}, want: pass}
+  K8S-ADMIN-PERSON:
+    each: people
+    object: "{label}"
+    class: kubernetes.admin_person
+    weight: medium
+    says: one person is named as an administrator of the cluster, and nobody takes that back when the person leaves
+    want: a group of the directory or of the single sign-on
+    fix: Bind the role to a group whose members somebody looks after, then delete the binding that names the person.
+    breaks: Nothing, once the person is in the group.
+    confirm: kubectl get clusterrolebindings,rolebindings -A -o wide
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"mara"']}
+    also:
+      - {what: a part of the cluster, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"system:kube-scheduler"']}, want: pass}
+  K8S-ADMIN-DETOUR:
+    each: people
+    object: "{label}"
+    class: kubernetes.admin_detour
+    weight: critical
+    says: people without the role of an administrator can take over the whole cluster with the rights that they have
+    want: rights that end in the own namespace
+    fix: Take the right that is named here out of their role. When it is the service account of a program, move this program into a namespace where they start no pods.
+    breaks: The work for which they got this right.
+    confirm: kubectl auth can-i --list --as=NAME --as-group=GROUP
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"web","namespace":"alpha"']}
+    also:
+      - {what: another namespace, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"report","namespace":"beta"']}, want: pass}
+      - {what: takes the limits off a namespace, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"interns"'], cluster_roles: ['"verbs":["get","list","watch"],"apiGroups":[""],"resources":["pods","pods/log","events"]', '"verbs":["patch"],"apiGroups":[""],"resources":["namespaces"]']}, want: fail}
+      - {what: a right in the whole cluster, change: {cluster_roles: ['"rules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"]},{"verbs":["*"],"nonResourceURLs":["*"]}]', '"rules":[{"verbs":["create"],"apiGroups":[""],"resources":["serviceaccounts/token"]}]']}, want: fail}
+  K8S-SECRETS-READABLE:
+    each: people
+    object: "{label}"
+    class: kubernetes.secrets_readable
+    weight: high
+    says: somebody who is no administrator may read the passwords and keys of all programs in the cluster
+    want: secrets only in the own namespace, best only those with a name
+    fix: Take `secrets` out of the cluster role, and give it in the namespaces that need it through a role there.
+    breaks: Programs that copy or watch secrets in other namespaces.
+    confirm: kubectl auth can-i list secrets --all-namespaces --as=NAME
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {cluster_roles: ['"rules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"]},{"verbs":["*"],"nonResourceURLs":["*"]}]', '"rules":[{"verbs":["list"],"apiGroups":[""],"resources":["secrets"]}]']}
+  K8S-POD-LIMITS:
+    each: namespaces
+    from: [people, groups, validating, mutating, api_servers]
+    object: "{name}"
+    class: kubernetes.pod_limits
+    weight: high
+    says: people who are no administrators may start pods that have the node in their hands
+    want: the label pod-security.kubernetes.io/enforce with restricted or baseline
+    fix: "First see what would be refused: kubectl label --dry-run=server --overwrite ns NAME pod-security.kubernetes.io/enforce=baseline. Then set the label without --dry-run."
+    breaks: New pods in this namespace that need rights on the node. Running ones stay.
+    confirm: kubectl get ns NAME --show-labels
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {namespaces: ['"pod-security.kubernetes.io/enforce":"restricted"', '"pod-security.kubernetes.io/enforce":"privileged"']}
+    also:
+      - {what: no label, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', '']}, want: fail}
+      - {what: no label but another program looks at pods, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', ''], validating: ['"namespaceSelector":{"matchLabels":{"images":"checked"}}', '"namespaceSelector":{}']}, want: not proved}
+      - {what: no label and the server has a file with limits, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', ''], pods: ['"--allow-privileged=true"', '"--admission-control-config-file=/etc/kubernetes/a.yaml"']}, want: not proved}
+      - {what: only administrators start pods there, change: {namespaces: ['"pod-security.kubernetes.io/enforce":"baseline"', '"pod-security.kubernetes.io/enforce":"privileged"']}, want: pass}
+  K8S-POD-ROOT:
+    each: workloads
+    object: "{namespace}/{workload}"
+    class: kubernetes.pod_root
+    weight: high
+    says: a program runs with rights on its node, so whoever takes over the program has the node and everything on it
+    want: pods without rights on the node, except the parts of the cluster itself
+    fix: Take privileged, hostPID, hostIPC, hostNetwork, the strong capabilities and the hostPath volumes out of the program. Use a persistent volume instead of a folder of the node.
+    breaks: Programs that really work on the node, such as agents for backup or monitoring. Put them into a namespace of their own.
+    confirm: kubectl get pod NAME -n NAMESPACE -o yaml
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {pods: ['"name":"report","image":"registry.example/report:1.0"', '"name":"report","securityContext":{"privileged":true},"image":"registry.example/report:1.0"']}
+    also:
+      - {what: a folder of the node, change: {pods: ['"name":"files","persistentVolumeClaim":{"claimName":"files"}', '"name":"files","hostPath":{"path":"/srv","type":""}']}, want: fail}
+      - {what: the processes of the node, change: {pods: ['"serviceAccountName":"report"', '"serviceAccountName":"report","hostPID":true']}, want: fail}
+  K8S-TOKEN-UNUSED:
+    each: carried
+    depth: standard
+    empty: na
+    object: "{namespace}/{name}"
+    class: kubernetes.token_unused
+    weight: low
+    says: a key for the cluster lies in every pod of this account, and it opens nothing that the program needs
+    want: no token in pods that do not speak to the cluster
+    fix: Set automountServiceAccountToken to false in the service account, then start the pods again.
+    breaks: A program that asks the cluster who it is. That is rare.
+    confirm: kubectl get serviceaccount NAME -n NAMESPACE -o yaml
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {pods: ['"volumes":[{"name":"files","persistentVolumeClaim":{"claimName":"files"}}]', '"volumes":[{"name":"files","persistentVolumeClaim":{"claimName":"files"}},{"name":"key","projected":{"sources":[{"serviceAccountToken":{"path":"token"}}]}}]']}
+  K8S-DASHBOARD:
+    each: dashboards
+    from: [services]
+    empty: na
+    object: "{namespace}/{workload}"
+    class: kubernetes.dashboard
+    weight: high
+    says: a page that administers the cluster is open, without a login or from outside of the cluster
+    want: a page that is only reached through kubectl port-forward, or through a proxy that asks for a login
+    fix: Set the service to ClusterIP and take --enable-skip-login and --enable-insecure-login out of the start options.
+    breaks: Bookmarks of the people who use the page.
+    confirm: kubectl get services -A
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {pods: ['"image":"registry.example/report:1.0"', '"image":"docker.io/kubernetesui/dashboard:v2.7.0","args":["--enable-skip-login"]']}
+    also:
+      - {what: open to the outside, change: {pods: ['"image":"registry.example/web:4.2"', '"image":"ghcr.io/headlamp-k8s/headlamp:v0.38.0"'], services: ['"type":"ClusterIP"', '"type":"NodePort"']}, want: fail}
+      - {what: only inside, change: {pods: ['"image":"registry.example/web:4.2"', '"image":"ghcr.io/headlamp-k8s/headlamp:v0.38.0"']}, want: pass}
+  K8S-NETWORK-OPEN:
+    each: namespaces
+    from: [pods, policies, groups]
+    object: "{name}"
+    class: kubernetes.network_open
+    weight: medium
+    says: every program in the cluster can open connections to every port of these pods
+    want: a network policy that closes incoming connections for all pods, and others that open what is needed
+    fix: Write down who has to reach these pods, allow that with network policies, then add one with an empty podSelector and policyTypes Ingress. Make sure that the network plugin obeys policies, flannel alone does not.
+    breaks: Every connection that nobody wrote down.
+    confirm: kubectl get networkpolicies -A
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {policies: ['"name":"closed","namespace":"beta"', '"name":"closed","namespace":"alpha"']}
+    also:
+      - {what: rules for outgoing connections only, change: {policies: ['"policyTypes":["Ingress"]', '"policyTypes":["Egress"]']}, want: fail}
+      - {what: a rule for other pods, change: {policies: ['"podSelector":{}', '"podSelector":{"matchLabels":{"app":"other"}}']}, want: fail}
+      - {what: a rule by an expression that fits all, change: {policies: ['"podSelector":{}', '"podSelector":{"matchExpressions":[{"key":"app","operator":"In","values":["web","report"]}]}']}, want: pass}
+      - {what: another product may have rules, change: {policies: ['"policyTypes":["Ingress"]', '"policyTypes":["Egress"]'], groups: ['"name":"apps"', '"name":"cilium.io"']}, want: not proved}
+  K8S-OLD:
+    each: version
+    object: control plane
+    class: kubernetes.old
+    weight: high
+    says: the version of the cluster gets no repairs any more
+    want: one of the versions that the maker still repairs
+    fix: Upgrade one minor version after the other, the control plane first, then the nodes.
+    breaks: Programs that use parts of the API that were removed. The page "Deprecated API Migration Guide" names them for each version.
+    confirm: kubectl version
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {version: ['"gitVersion": "v1.38.0"', '"gitVersion": "v1.34.9+k3s1"']}
+    also:
+      - {what: a version that this program does not know yet, change: {version: ['"gitVersion": "v1.38.0"', '"gitVersion": "v1.39.0"']}, want: not proved}
+      - {what: the last days of a version, change: {version: ['"gitVersion": "v1.38.0"', '"gitVersion": "v1.35.12"']}, want: pass}
+      - {what: the day after, change: {version: ['"gitVersion": "v1.38.0"', '"gitVersion": "v1.35.12"']}, target: {today: "2027-03-01"}, want: fail}
+      - {what: a list that is too old, target: {today: "2027-12-26"}, want: not proved}
+      - {what: a build with other dates, change: {version: ['"gitVersion": "v1.38.0"', '"gitVersion": "v1.33.5-eks-3025e55"']}, want: not proved}
+  K8S-NODE-OLD:
+    each: nodes
+    object: "{name}"
+    class: kubernetes.node_old
+    weight: medium
+    says: the program that rules this node gets no repairs any more
+    want: one of the versions that the maker still repairs
+    fix: Empty the node with kubectl drain, upgrade it, then let it work again with kubectl uncordon.
+    breaks: The programs on the node start again on another one.
+    confirm: kubectl get nodes
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {nodes: ['"kubeletVersion":"v1.38.0"', '"kubeletVersion":"v1.33.2"']}
+  K8S-NO-LOG:
+    each: starts
+    object: "{pod}"
+    class: log.missing
+    weight: medium
+    says: nobody can find out later who changed or read what in the cluster
+    want: an audit policy and a file or a server for the log
+    fix: Write an audit policy, name it with --audit-policy-file, name the file with --audit-log-path, then send this file to the log server.
+    breaks: Nothing. The API server starts again, and the log needs space.
+    confirm: kubectl get pods -n kube-system -l component=kube-apiserver -o yaml
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {pods: ['"--audit-log-path=/var/log/kubernetes/audit.log",', '']}
+    also:
+      - {what: a server that nobody can look into, change: {pods: ['"kube-apiserver"', '"kube-other"']}, want: not proved}
+  K8S-SECRETS-PLAIN:
+    each: starts
+    object: "{pod}"
+    class: kubernetes.secrets_plain
+    weight: medium
+    says: whoever gets a copy of the database of the cluster, or of its backup, reads all passwords and keys in it
+    want: a file that says how secrets are encrypted
+    fix: Write an EncryptionConfiguration, name it with --encryption-provider-config on every control plane, then write all secrets again.
+    breaks: Without the key file no backup of the cluster can be used, so keep a copy of it in another place.
+    confirm: kubectl get pods -n kube-system -l component=kube-apiserver -o yaml
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {pods: [',"--encryption-provider-config=/etc/kubernetes/enc/enc.yaml"', '']}
+    also:
+      - {what: a server that nobody can look into, change: {pods: ['"kube-apiserver"', '"kube-other"']}, want: not proved}
+  K8S-WEBHOOK-OPEN:
+    each: validating
+    empty: na
+    object: "{configuration}/{name}"
+    class: kubernetes.webhook_open
+    weight: low
+    says: a program that decides which pods may start is skipped when it does not answer, and an attacker can make it silent
+    want: failurePolicy Fail
+    fix: Run at least two copies of the program, leave its own namespace and kube-system out of the rule, then set failurePolicy to Fail.
+    breaks: No new pods start while the program does not answer.
+    confirm: kubectl get validatingwebhookconfigurations -o yaml
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {validating: ['"failurePolicy":"Fail"', '"failurePolicy":"Ignore"']}

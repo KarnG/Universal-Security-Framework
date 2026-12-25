@@ -71,7 +71,7 @@ admin:       # who administers a system
   may: {second_factor: yesno}
 runs:        # what a system holds in its hands: storage, hypervisor, backup, configuration, management_controller, scheduler
   must: {system: text, kind: text}
-  may: {hosts: list, places: list, everything: yesno}
+  may: {hosts: list, places: list, everything: yesno}      # with a gap: these hosts and places perhaps
 may_change:  # somebody who can change an account, a password, a group, a number, a home or a mount map
   must: {realm: text, who: text, kind: text, what: text, name: text, how: text}
 
