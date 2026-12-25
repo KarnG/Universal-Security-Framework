@@ -435,7 +435,8 @@ def _flat(answers: dict) -> list[dict]:
 
 
 def _usable(value: dict) -> bool:
-    return any(raw["state"] in ("ok", "ended", "absent") for raw in ([value] if "state" in value else value.values()))
+    """Something came back. When every single thing is "not there", the account is broken and not the product empty."""
+    return any(raw["state"] in ("ok", "ended") for raw in ([value] if "state" in value else value.values()))
 
 
 def exit_code(result: dict, moment: dt.datetime | None = None) -> int:

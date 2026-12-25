@@ -83,6 +83,18 @@ def test_nobody_signs_in_before_the_key_was_compared(box):
     assert code == 4 and "NOT ASSESSED" in said and "No check was made" in said
 
 
+def test_a_scan_account_without_its_script_is_no_empty_server(usvaf, tmp_path):
+    """The key works, but nothing behind it answers. Every program then looks as if it were not installed."""
+    folder = tmp_path / "server"
+    folder.mkdir()
+    with real.sshd(folder, "ForceCommand /nowhere/usvaf-read") as (port, _, _):
+        _prepare(usvaf, port, folder / "user")
+        usvaf("doctor", "--trust-first")
+        code, said = usvaf("scan", "box", "--only", "linux", "--only", "packages")
+    assert code == 4 and "is not on the server any more" in said
+    assert not any(result(usvaf)["counts"].values())
+
+
 def test_an_approval_that_ended_stops_everything(box):
     which = re.search(r"\d{8}-1", box("approve", "--list")[1])[0]
     assert box("approve", "--end", which)[0] == 0
