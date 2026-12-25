@@ -15,7 +15,7 @@ from .readers import Odd
 MOST_LINES, MOST_LETTERS, DEEPEST = 2_000_000, 4_000, 60
 _LEADS = re.compile(r"(?i)([a-z0-9-]*(password|passwd|passphrase|secret|pwd|psk|ppk|pre-shared|key-string|keystring|phash|token|auth-pass|passcode)|key|pre-shared-key|authentication-key|privacy-key|shared-key|private-key|wpa-key|"
                     r"authkey|pass|community|community-name|ascii-text|hexadecimal|string|value|text|md5|sha|sha-?\d+|des|3des|aes|aes-?\d+|priv|auth|enc)")
-_KINDS = re.compile(r"(?i)(enc|ascii-text|ascii|hex|hexadecimal|encrypted|clear|cleartext|unencrypted|sha512|sha256|sha-?1?|scrypt|md5|des|3des|aes|set-key|local|remote|\d{1,3})")
+_KINDS = re.compile(r"(?i)(enc|ascii-text|ascii|hex|hexadecimal|encrypted|clear|cleartext|unencrypted|sha512|sha256|sha-?1?|scrypt|md5|des|3des|aes|set-key|local|remote|level|\d{1,3})")
 _HASH = re.compile(r"\$[0-9A-Za-z-]{1,14}\$")
 # words that may follow a password word without being a secret
 _PLAIN = {"in", "out", "ro", "rw", "group", "local", "default", "login", "enable", "disable", "chain", "required", "encryption", "strength-check", "policy", "traps", "trap", "role", "priv", "{", "}", "[", "]", ";"}
@@ -152,6 +152,8 @@ def last_word(lines: list[str]) -> str:
 
 # ---- lists of addresses
 
+NO_SIGN_IN = {"icmp", "icmp6", "icmpv6", "igmp", "pim", "ospf", "eigrp", "vrrp", "gre", "ahp", "esp", "1", "58"}      # nobody signs in with these, and SNMP does not use them
+
 
 def lets_everybody(entries: Iterable[str]) -> bool | None:
     """Does a list let everybody in? Entries are read in their order, until one refuses all the rest. None: an entry that cannot be read.
@@ -169,13 +171,15 @@ def lets_everybody(entries: Iterable[str]) -> bool | None:
             protocol, rest = rest[0], rest[1:]
         else:
             protocol = "ip"
+        if protocol in NO_SIGN_IN or words[0] == "permit" and "established" in rest:
+            continue
         wide = _wide(rest)
         if words[0] == "permit":
             permits += 1
             if wide:
                 return True
             unknown |= wide is None
-        elif wide and protocol in ("ip", "any", "ipv6") and rest[0] == "any" and len(rest) <= 3:
+        elif wide and protocol in ("ip", "any", "ipv6") and rest[0] == "any" and set(rest[1:]) <= {"any", "log", "log-input"}:      # `deny ip any 10.9.0.0/16` refuses one target only
             break
     return None if unknown or not permits else False
 
