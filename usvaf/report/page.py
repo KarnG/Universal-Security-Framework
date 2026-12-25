@@ -100,7 +100,7 @@ def _changed(changed: dict) -> str:
     for data in changed["reach"]:
         lines = people_lines(data)
         out.append(f"<div class='box{' alarm' if any(row['now'] == 'should not' for row in data['came']) else ''}'><h3>Who can reach {t(data['title'])}</h3><ul>" + "".join(f"<li>{t(line)}</li>" for line in lines[:MOST_ROWS]) + "</ul>" + _rest(lines) + "</div>")
-    for title, name, kind in (("New", "opened", "alarm"), ("Nobody can say it any more", "unknown", "maybe"), ("Repaired", "repaired", "calm"), ("Still there", "open", "")):
+    for title, name, kind in (("New", "opened", "alarm"), ("Unclear, nobody can say it any more", "unknown", "maybe"), ("Repaired", "repaired", "calm"), ("Still there", "open", "")):
         if rows := changed[name]:
             out.append(f"<details class='box {kind}'{' open' if name != 'open' else ''}><summary><b>{title} ({len(rows)})</b></summary><ul>"
                        + "".join(f"<li><span class='tag {t(row['weight'])}'>{t(row['weight'])}</span>{t(row['target'])}: {t(row['says'])} <code>{t(row['object'])}</code>{_accepted(row)}" + (f"<br><span class=soft>{t(row['why'])}</span>" if row.get("why") else "") + "</li>" for row in rows[:MOST_ROWS])

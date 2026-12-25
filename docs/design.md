@@ -69,6 +69,9 @@ Verdicts: `fail`, `pass`, `not proved`, `does not apply`. Rules, in this order:
 Key of a finding: `sha256(asset | class | object)`, first 12 hex digits. `object` names what the repair changes
 (`svm1/default/3`, `tcp/6379`, a package). Two sources that see the same fault get the same key and become one finding.
 
+Each `class` needs an entry in `usvaf/report/standards.yaml`: which kinds of faults it belongs to, and through them which requirements of standards. A test names the missing ones.
+Two runs are compared by `usvaf/report/change.py`. A fault is repaired only when the newer run proves it, so an adapter must not call a list complete that is not.
+
 ## A product (`checks/NAME/adapter.yaml` and `checks.py`)
 
 ```yaml

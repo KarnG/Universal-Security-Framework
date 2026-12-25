@@ -74,10 +74,10 @@ Repairs that close the ways, best first
 
 | | |
 |---|---|
-| [docs/start.md](docs/start.md) | from installing to a weekly run, also without internet, and how to stop and remove it |
-| [docs/report.md](docs/report.md) | how to read a report |
+| [docs/start.md](docs/start.md) | from installing to a weekly run and its end. Read [before the first real use](docs/sign-off.md) |
+| [docs/report.md](docs/report.md) | reading a report, comparing runs, SIEM, Prometheus, standards |
 | [docs/products.md](docs/products.md) | every product: how it is asked, what it was tried on, which account it needs |
-| [docs/troubleshooting.md](docs/troubleshooting.md) | what a message means and what to do |
+| [docs/troubleshooting.md](docs/troubleshooting.md) | what messages mean |
 | [windows](docs/windows.md), [homes](docs/homes.md), [open-places](docs/open-places.md), [tools](docs/tools.md) | Windows, passwords in home directories, open places, other scanners |
 | [docs/threat-model.md](docs/threat-model.md) | what could go wrong with this tool itself |
 | [docs/design.md](docs/design.md), [docs/new-product.md](docs/new-product.md) | how it is built, and how to add a product |

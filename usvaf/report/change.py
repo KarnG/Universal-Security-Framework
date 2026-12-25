@@ -72,16 +72,16 @@ class Looked:
         if port in {row["port"] for row in target["ports"]}:
             return REPAIRED, "the port is open, and the fault is not there any more"
         if any(first <= port <= last for first, last in target.get("closed", ())):
-            return REPAIRED, "the port is closed"
+            return REPAIRED, "the port is closed for this computer"
         return UNKNOWN, "the port gave no answer, neither open nor closed. A firewall may stand in between"
 
     def verdict(self, target: str, adapter: str, check: str) -> tuple[str, str]:
         """What this run says about one check on one system: pass, fail, does not apply, or unknown with the reason."""
         part = self.parts.get((target, adapter))
         if not part:
-            return "unknown", f"{adapter} was not asked"
+            return "unknown", f"{adapter} was not asked in that run"
         if part["state"] != "assessed":
-            return "unknown", part["why"] or f"{adapter} was not asked"
+            return "unknown", part["why"] or f"{adapter} was not asked in that run"
         if part.get("old"):
             return "unknown", "the file with the answers is too old to show that something is fine"
         if check in {row["check"] for row in part["passed"]}:
@@ -225,7 +225,7 @@ HOW = {"should not": "should not", "administrator": "as an administrator", "allo
 
 def headline(changed: dict) -> str:
     return (f"Compared with the run {changed['old']['run']}: {len(changed['opened'])} new, {len(changed['repaired'])} repaired, {len(changed['open'])} still there, "
-            f"{len(changed['unknown'])} of which nobody can say it.")
+            f"{len(changed['unknown'])} unclear.")
 
 
 def people_lines(data: dict) -> list[str]:
@@ -246,7 +246,7 @@ def words(changed: dict, most: int = 20) -> list[str]:
     for data in changed["reach"]:
         lines = people_lines(data)
         out += [f"{data['title']}:", *(f"  {line}" for line in lines[:most]), *([f"  and {len(lines) - most} more, see the page"] if len(lines) > most else [])]
-    for title, name in (("New", "opened"), ("Repaired", "repaired"), ("Nobody can say it any more", "unknown")):
+    for title, name in (("New", "opened"), ("Repaired", "repaired"), ("Unclear, nobody can say it any more", "unknown")):
         if rows := changed[name]:
             out.append(f"{title} ({len(rows)}):")
             out += [f"  {row['weight']:8} {row['target']}: {row['says']}, {row['object']}" + (f" [{row['why']}]" if row["why"] else "") for row in rows[:most]]

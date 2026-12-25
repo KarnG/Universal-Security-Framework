@@ -3,6 +3,8 @@
 Each run writes a folder in `~/.usvaf/results`: `report.html` to read, `result.json` for programs, and for each Linux server `known-holes-NAME.csv` with every known hole of its packages.
 `usvaf report` shows the last result again, `usvaf report RUN` an older one. RUN is the name of its folder.
 
+`usvaf report --since` says what changed since the run before.
+
 A report names people, computers and open doors. Treat it like a master key: do not mail it around.
 
 ## Read it in this order
@@ -64,37 +66,126 @@ Accepted until 2027-03-31: this-computer: SSH takes passwords, which can be gues
 
 ## Compare two runs
 
-There is no command for this yet. The keys stay the same from run to run, so `diff` can do it. Put the names of your runs in place of these:
-
 ```sh
-keys='import json, sys
-for f in json.load(sys.stdin)["findings"]: print(f["key"], f["target"] + ":", f["says"], f["object"])'
-usvaf report 20261225-190616-a396 --json | python3 -c "$keys" | sort > old.txt
-usvaf report 20261225-190805-688a --json | python3 -c "$keys" | sort > new.txt
-diff old.txt new.txt
+usvaf report --since
+usvaf report --since 20261225-190616-a396
 ```
+
+The first line compares the last run with the one before it, the second one with a run that you name. `usvaf report RUN --since OLDER` compares two older ones. It writes a page `since-OLDER.html` beside the report. With `--json` it prints the same for programs.
 
 ```text
-> 9dac9532553d build-a: SSH takes passwords, which can be guessed tcp/22
+Compared with the run 20261225-200217-9ee2: 0 new, 1 repaired, 0 still there, 0 unclear.
+Repaired (1):
+  critical cache-a: anyone on the network can read and change this Redis, and often take over the server through it, tcp/6379 [the port is closed for this computer]
 ```
 
-`>` is new, `<` is gone. Gone does not mean repaired: perhaps it was not asked this time. Only compare runs with the same systems and the same depth, and look at "Not assessed" and "Not proved" in the newer one.
+| It says | It means |
+|---|---|
+| New | the fault was not in the older run. "Perhaps not new" stands there when the older run could not see it |
+| Repaired | the newer run proves it: the check passes now, the thing is gone, or the port said no |
+| Unclear | the fault is not in the newer run, and nothing proves why. The reason stands beside it |
+| Passed before and not decided now | nothing was found there, but the newer run cannot say that all is still fine |
 
-## For a SIEM and other programs
+Silence is never "repaired". These cases count as unclear: the system was not part of the newer run or not assessed, it has another address, the run looked less deep, the check had no answer, a port gave no answer at all, or only a program of others had seen the fault.
+A fault whose name changes, such as a sudo rule with one more word, is one repaired and one new.
 
-`usvaf report --json` prints the whole result. One line for each finding, for programs that read JSON lines:
+The page begins with the people: who came, who left, who was put on your list. Somebody "left" only when the newer run asked the same kinds of ways on the same systems and did not find a way. Results of an older release do not say who on your list gets in, so the first comparison leaves those people out.
+
+## For a SIEM: events
 
 ```sh
-usvaf report --json | python3 -c 'import json, sys
-run = json.load(sys.stdin)
-for f in run["findings"]: print(json.dumps({"run": run["run"], "time": run["ended"], **{k: f[k] for k in ("key", "target", "check", "class", "object", "weight", "sure", "says", "fix")}}))' > findings.jsonl
+usvaf report --events >> /var/log/usvaf/events.jsonl
 ```
+
+One JSON object per line about the last run, or about `RUN`. Nothing is sent: your log shipper reads the file, and the folder has to be writable for your account and closed for others. Every line has the same fields in the same order, and `null` where one does not apply. The text is plain ASCII.
+
+| `event` | When |
+|---|---|
+| `finding_opened` | the fault was not open before this run |
+| `finding_open` | it is still there |
+| `finding_repaired` | this run proves that it is gone |
+| `finding_unknown` | it was open, and this run could not say what became of it. `why` has the reason. Leave the alarm open |
+| `system_not_assessed` | nothing, or not all, is known about this system. `why` has the reason |
+| `run_ended` | always the last line. `counts` has the numbers. When it is missing, the output was cut off |
+
+| Field | What it holds |
+|---|---|
+| `schema` | `usvaf.event/1`. Another number means that a field changed its meaning |
+| `id` | the same for the same event of the same run, so that a second import can be recognised |
+| `time`, `run`, `depth` | the end of the run (UTC), its name and depth |
+| `target`, `address` | the system |
+| `key` | the fault. It stays the same from run to run: use it to join the events of one fault |
+| `class`, `check`, `product`, `object`, `weight`, `sure`, `says`, `fix` | as in the result below. `product` is the adapter |
+| `accepted_until` | set while the owner accepts the risk |
+| `first_seen` | the run in which it was opened, looked up in the last 200 results |
+| `belongs_to` | requirements of standards, see below |
+| `why`, `counts` | see the events |
+
+What a system answered and what was asked are left out, because an answer can hold too much. Names of systems, accounts and folders are in it, so treat the file like the report.
+A run of some systems says nothing about the others: their faults stay open until a run looks at them again.
+
+## For Prometheus: numbers
+
+node_exporter reads files that end with `.prom` from the folder that you name with `--collector.textfile.directory`. Write the file under another name first, so that it never reads half of one:
+
+```sh
+usvaf report --metrics > /var/lib/node_exporter/usvaf.tmp && mv /var/lib/node_exporter/usvaf.tmp /var/lib/node_exporter/usvaf.prom
+```
+
+node_exporter needs to read it: `chmod 644` it when it runs under another account. The names of your systems and data are in it. We tried this with node_exporter 1.10.2.
+
+| Number | What it says |
+|---|---|
+| `usvaf_last_run_timestamp_seconds` | when the last run ended |
+| `usvaf_last_run_info{run,depth,version}` | which run it was |
+| `usvaf_checks{verdict}` | checks by verdict |
+| `usvaf_findings{weight,sure}` | open findings that nobody accepted |
+| `usvaf_findings_accepted` | findings that the owner accepted |
+| `usvaf_systems`, `usvaf_systems_not_assessed`, `usvaf_system_assessed{target}` | how many systems, and which one was not assessed (0) |
+| `usvaf_data_known{data}` | 0: nobody knows who can reach it |
+| `usvaf_data_people{data,state}` | people who should not reach it, `proven` or `possible`. The row is missing while nobody knows |
+| `usvaf_data_ways_asked{data}` | how many of the fourteen kinds of ways were asked |
+
+Four alarms that are worth having. The first one tells you that all the others are out of date:
+
+```text
+time() - usvaf_last_run_timestamp_seconds > 8 * 86400
+usvaf_systems_not_assessed > 0 or usvaf_data_known == 0
+usvaf_data_people{state="proven"} > 0
+sum(usvaf_findings{weight="critical"}) > 0
+```
+
+## Standards
+
+Each finding on the page has a line "Belongs to" with the numbers of requirements that ask for the opposite. This sorts a whole run by one standard:
+
+```sh
+usvaf report --standard pci
+```
+
+| Name | Standard |
+|---|---|
+| `pci` | PCI DSS v4.0.1 |
+| `nist` | NIST SP 800-53 Revision 5, controls without their enhancements |
+| `iso` | ISO/IEC 27001:2022, Annex A |
+| `cis` | CIS Controls v8.1 |
+| `owasp` | OWASP Top 10:2025, only where it fits: it is about web applications |
+
+The table has one row for each requirement: evidence for a fault, evidence that looks good, and what is not proved. After it comes the longer list: the requirements that this program cannot see at all, such as rules on paper, training, doors, contracts and the answer to incidents.
+For PCI DSS these are 240 of 280 numbers. `--json` gives the table to programs, and `standard-pci.html` lies beside the report.
+
+**This is technical evidence and never a certification.** A good check shows one setting of one system at one moment. Which check belongs to which number is our own reading, in `usvaf/report/standards.yaml`, and an assessor may see it in another way. The program does not know which of your systems hold card data.
+
+## For other programs: the whole result
+
+`usvaf report --json` prints everything.
 
 | Field | What it holds |
 |---|---|
 | `run`, `began`, `ended`, `depth`, `by` | which run, when (UTC), how deep, who started it |
 | `targets[].name`, `.assessed` | false: do not trust the silence about this system |
-| `targets[].parts[]` | for each product `state`, `why`, `counts`, `not_proved`, `passed` |
+| `targets[].closed` | ports that said no, as pairs of first and last. A port that is neither here nor under `ports` said nothing or was not asked |
+| `targets[].parts[]` | for each product `state`, `why`, `counts`, `not_proved`, `passed`, `does_not_apply`; `over` is the way of asking, `old` a file that is too old |
 | `findings[].key` | the same fault on the same system has the same key in every run |
 | `findings[].class`, `.object` | the kind of fault and the thing that has to be repaired |
 | `findings[].weight` | critical, high, medium or low |
@@ -103,7 +194,7 @@ for f in run["findings"]: print(json.dumps({"run": run["run"], "time": run["ende
 | `findings[].accepted` | null, or by whom, why and until when. `over` is true when that time has passed |
 | `findings[].imported` | which other scanners said it too |
 | `counts` | how many checks had which verdict |
-| `reach.data[]` | for each data set `verdict` (`open`, `possible`, `none found`), `people`, `possible`, `ways`, `kinds`, `unread` |
+| `reach.data[]` | for each data set `verdict` (`open`, `possible`, `none found`), `people`, `possible`, `administrators`, `allowed` (people on your list who get in), `ways`, `kinds`, `unread` |
 | `log` | number and digest of the last entry in the log |
 
 The program is young, so a field can still change. `usvaf` in the result is the release that wrote it.

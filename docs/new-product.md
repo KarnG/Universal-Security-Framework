@@ -66,6 +66,7 @@ checks:
 - `broken_by` plants one fault in the healthy example. The check has to notice it, in the tests and again at every start of a scan.
 - `grade: real` is only for answers that you took from the real product yourself. With `grade: example` the check never says "pass".
 - `breaks` is what an administrator wants to know before the repair.
+- `class` is the kind of fault. A new one also needs a line in `usvaf/report/standards.yaml`, and a test reminds you.
 
 ## 3. How an answer becomes a verdict
 
