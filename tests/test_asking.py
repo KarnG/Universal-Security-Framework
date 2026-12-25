@@ -107,7 +107,8 @@ MORE_STATES = [
     ("smb", "refused", CLOSED | {"signing_required": False}),
     ("smb", "old", {"version": "1", "smb1": True}),
 ]
-REAL = {"docker", "jdwp", "ldap", "node_debug", "postgresql", "redis", "rmi", "snmp", "ssh", "tls", "vnc", "web", "x11"}
+ON_THE_GROUND = {"docker", "jdwp", "ldap", "node_debug", "postgresql", "redis", "rmi", "snmp", "ssh", "tls", "vnc", "web", "x11"}
+BY_HAND = {"etcd", "ftp", "mongodb", "mountd", "registry", "rpcbind", "rsync", "smb"}       # asked real servers on 2026-12-25, here a stand-in plays them
 
 
 @contextlib.contextmanager
@@ -135,9 +136,9 @@ def test_each_question_at_its_stand_in(name: str, state: str, facts: dict | None
 
 
 def test_every_question_was_tried_somewhere() -> None:
-    """On a real program, which the ground below shows, or on a stand-in, and then it says so."""
-    assert {name for name, question in ALL.items() if question.grade == "real"} == REAL
-    assert ALL.keys() - REAL == STAND_INS.keys() - {"web"}
+    """On a real program, which the ground below shows, or on a stand-in. Only a question that never met a real program is graded an example."""
+    assert {name for name, question in ALL.items() if question.grade == "real"} == ON_THE_GROUND | BY_HAND
+    assert ALL.keys() - ON_THE_GROUND == STAND_INS.keys() - {"web"}
 
 
 # ---- the stand-ins keep to the protocols: other people's programs see the same difference
@@ -751,4 +752,4 @@ def test_the_ground(which: str, misses: set[str], ground: subprocess.Popen, caps
             print(f"  {item.id}  {word:16}{item.host:10}{item.port:<7}{item.says}")
     assert (missed, wrong) == (misses, set())
     assert found <= {place(item) for item in faults}
-    assert answered >= REAL
+    assert answered >= ON_THE_GROUND

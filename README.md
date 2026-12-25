@@ -16,6 +16,7 @@ page at the end. Not for real use yet. What works and is tested:
 | `usvaf admin access` | writes the script that makes the smallest account on a server: its key can ask the listed questions and do nothing else |
 | `usvaf find` | systems in an approved network that are not on your list |
 | `usvaf homes`, `usvaf/leaks/` | passwords, keys, pay lists and appraisals that lie open in home directories. Off until the owner allows it; only the owner sees where: [docs/homes.md](docs/homes.md) |
+| `checks/places`, `usvaf/leaks/places/` | goes into shares, folders, buckets and databases that need no password, reads a sample and says where passwords and private data lie. Off until the owner allows it: [docs/open-places.md](docs/open-places.md) |
 | `usvaf/reach/` | who can reach your data, and which repairs close the ways |
 | `usvaf/truth.py`, `judging.py`, `cases.py` | turn answers into fail, pass, not proved, does not apply. A missing answer never becomes a pass |
 | `usvaf/cage.py` | runs a program that sees one address and one folder, or nothing |

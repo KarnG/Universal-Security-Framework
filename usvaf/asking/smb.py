@@ -20,7 +20,7 @@ _REFUSED = {  # all the ways in which a server says "not you"
 _HEAD = struct.Struct("<4sHHIHHIIQIIQ16s")
 
 
-@question("smb")
+@question("smb", tried="Samba 4.19.5")
 def smb(line: Line) -> dict:
     """The newest release and signing, the old release 1, then the nameless sign-in ("null session") and the list of shares.
 
@@ -128,20 +128,26 @@ _OUR_BUILD = bytes(7) + b"\x0f"
 
 def _nameless(line: Line) -> dict:
     """The sign-in without a name and without a password that SMB has for this (MS-NLMP 3.1.5.1.2), then the list of shares."""
-    _negotiate(line, [0x0202, 0x0210, 0x0300, 0x0302])
-    talk = _Talk(line, 1)
     facts: dict = {"answers_without_login": False}
     with contextlib.suppress(_Refused):
-        hello = b"NTLMSSP\0" + struct.pack("<II", 1, _WISHES) + bytes(16) + _OUR_BUILD
-        _, reply = talk.ask(_SESSION, _session(_wrapped(hello)), "SMB: sign in without a name, first half", (_GO_ON,))
-        facts |= _who(reply)
-        places = struct.pack("<HHI", 1, 1, 72) + struct.pack("<HHI", 0, 0, 73) * 5
-        proof = b"NTLMSSP\0" + struct.pack("<I", 3) + places + struct.pack("<I", _WISHES | _NO_NAME) + _OUR_BUILD + b"\0"
-        _, reply = talk.ask(_SESSION, _session(_answered(proof)), "SMB: sign in without a name, second half")
-        facts["let_in_as"] = {1: "guest", 2: "nobody"}.get(struct.unpack("<H", reply[2:4])[0] & 3, "")
-        count, names = _shares(talk)
+        count, names = _shares(nameless_talk(line, facts))
         facts |= {"answers_without_login": f"the names of {count} shares", "shares": names}
     return facts
+
+
+def nameless_talk(line: Line, facts: dict | None = None) -> _Talk:
+    """Signed in as nobody, or refused. What the server says about itself goes into `facts`."""
+    facts = {} if facts is None else facts
+    _negotiate(line, [0x0202, 0x0210, 0x0300, 0x0302])
+    talk = _Talk(line, 1)
+    hello = b"NTLMSSP\0" + struct.pack("<II", 1, _WISHES) + bytes(16) + _OUR_BUILD
+    _, reply = talk.ask(_SESSION, _session(_wrapped(hello)), "SMB: sign in without a name, first half", (_GO_ON,))
+    facts |= _who(reply)
+    places = struct.pack("<HHI", 1, 1, 72) + struct.pack("<HHI", 0, 0, 73) * 5
+    proof = b"NTLMSSP\0" + struct.pack("<I", 3) + places + struct.pack("<I", _WISHES | _NO_NAME) + _OUR_BUILD + b"\0"
+    _, reply = talk.ask(_SESSION, _session(_answered(proof)), "SMB: sign in without a name, second half")
+    facts["let_in_as"] = {1: "guest", 2: "nobody"}.get(struct.unpack("<H", reply[2:4])[0] & 3, "")
+    return talk
 
 
 def _session(blob: bytes) -> bytes:

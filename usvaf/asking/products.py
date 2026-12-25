@@ -49,7 +49,7 @@ def elasticsearch(line: Line) -> dict:
 # ---- etcd
 
 
-@question("etcd", over="http")
+@question("etcd", tried="etcd 3.7.5 and 3.4.30", over="http")
 def etcd(line: Line) -> dict:
     """Whether the sign-in is switched on, and if not, the number of keys. No name and no value is asked for.
 
@@ -117,7 +117,7 @@ def docker(line: Line) -> dict:
     return facts
 
 
-@question("registry", over="http")
+@question("registry", tried="docker-registry 2.8.2", over="http")
 def registry(line: Line) -> dict:
     """The catalogue of images. Many images hold passwords that somebody forgot in them."""
     first = get(line, "/v2/")

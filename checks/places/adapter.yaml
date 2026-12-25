@@ -1,0 +1,46 @@
+# What lies in the places that let everybody in. `usvaf/leaks/places/` goes in, looks at the beginning of some files and tells
+# places and kinds, never a value. It only starts where the look at the open ports got something without a password, and only
+# with an approval that says `open-places`.
+adapter: places
+title: Open shares, folders, buckets and databases, looked into
+for: [any]
+over: places
+sign_in: []
+pages: none
+
+ask:
+  visited: {ask: visited, as: json}
+
+checks:
+  PLC-SECRET:
+    each: visited
+    object: "{label}"
+    class: places.secret
+    weight: critical
+    says: a place that lets everybody in holds passwords or keys
+    want: every file was opened, and none holds a password or a key that this program recognises
+    fix: Close the place for strangers. Then change every password and replace every key that lay there, because nobody knows who has read them.
+    breaks: Programs and people that use the place without signing in, and everything that signs in with the old password.
+    confirm: open the place yourself without signing in, and look into the files that are named
+    empty: na
+    tried: {on: "Python's web server 3.13, vsftpd 3.0.5, NFS-Ganesha 4.3, Samba 4.19, rsync 3.2, MinIO, OpenSearch 3.10, MongoDB 9.0, Redis 7, etcd 3.7, a Docker registry 2.8", grade: real, date: 2026-12-25}
+    broken_by: {visited: ['"secrets": []', '"secrets": [{"place": "ftp://files/a.txt", "kind": "password", "how": "labelled password", "sure": "likely"}]']}
+    also:
+      - {what: a place that was only looked at in part, change: {visited: ['"names": 7', '"names": 7000']}, want: not proved}
+      - {what: a place that is closed after all, change: {visited: ['"state": "looked"', '"state": "closed"']}, want: does not apply}
+      - {what: only a hint, change: {visited: ['"secrets": []', '"secrets": [{"place": "ftp://files/a.txt", "kind": "password", "how": "labelled password", "sure": "look"}]']}, want: not proved}
+  PLC-PRIVATE:
+    each: visited
+    object: "{label}"
+    class: places.private
+    weight: critical
+    says: a place that lets everybody in holds private data of people, such as pay, appraisals or bank accounts
+    want: every file was opened, and none holds private data that this program recognises
+    fix: Close the place for strangers, then ask who is responsible for data protection whether somebody has to be told.
+    breaks: Programs and people that use the place without signing in.
+    confirm: usvaf homes open
+    empty: na
+    tried: {on: "vsftpd 3.0.5, NFS-Ganesha 4.3, Samba 4.19, rsync 3.2, MinIO, MongoDB 9.0", grade: real, date: 2026-12-25}
+    broken_by: {visited: ['"private": {}', '"private": {"pay list": 2}']}
+    also:
+      - {what: a place that was only looked at in part, change: {visited: ['"unread": 0', '"unread": 2']}, want: not proved}

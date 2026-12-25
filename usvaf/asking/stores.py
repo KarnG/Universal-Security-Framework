@@ -139,7 +139,7 @@ def mysql(line: Line) -> dict:
 # ---- MongoDB
 
 
-@question("mongodb", reply=rb"HTTP/1\.\d 200 OK\r\n.{0,400}MongoDB")
+@question("mongodb", tried="MongoDB 9.0.9", reply=rb"HTTP/1\.\d 200 OK\r\n.{0,400}MongoDB")
 def mongodb(line: Line) -> dict:
     """The names of the databases, which only a signed-in user may see. The first message is the one that all releases understand."""
     line.open()
@@ -150,7 +150,7 @@ def mongodb(line: Line) -> dict:
         raise NotThis("not the language of MongoDB")
     names = _mongo_ask(line, {"listDatabases": 1, "nameOnly": True, "$db": "admin"})
     facts: dict = {}
-    if names.get("ok") == 1 and isinstance(names.get("databases"), list):
+    if names.get("ok") == 1 and names.get("databases"):  # an open server has at least its own two
         facts["answers_without_login"] = f"names of {len(names['databases'])} databases"
     elif names.get("code") in (13, 18):
         facts["answers_without_login"] = False

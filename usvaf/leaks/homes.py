@@ -196,14 +196,14 @@ def counts(result: dict) -> dict:
     """What the ordinary report may say. No name of a person, no name of a file."""
     sure = [row for row in result["found"] if row["sure"] != "look"]
     end = result["end"]
-    return {"target": result["target"], "area": result["area"], "at": result["at"], "approval": result["approval"], "stopped": result["stopped"],
-            "kinds": dict(collections.Counter(kind for _, kind in {(row["place"], row["kind"]) for row in sure}).most_common()), "files": len({row["place"] for row in sure}), "homes_with": len({row["place"].split("/")[0] for row in sure}),
+    return {"what": result.get("what", "homes"), "target": result["target"], "area": result["area"], "at": result["at"], "approval": result["approval"], "stopped": result["stopped"],
+            "kinds": dict(collections.Counter(kind for _, kind in {(row["place"], row["kind"]) for row in sure}).most_common()), "files": len({row["place"] for row in sure}), "homes_with": len({row["place"].split("/")[0] if result["area"] else row["owner"] for row in sure}),
             "to_look_at": len({row["place"] for row in result["found"]} - {row["place"] for row in sure}), "homes": end.get("homes", result["start"].get("homes", 0)),
             "open_homes": len(result["open_homes"]), "files_named": end.get("files_named", 0), "files_not_readable": end.get("files_not_readable", 0), "files_waiting": end.get("files_waiting", 0)}
 
 
 def store(home: Path, result: dict) -> str:
-    name = f"{now():%Y%m%d-%H%M%S}-{result['target']}"
+    name = f"{now():%Y%m%d-%H%M%S}-{result['target']}" + ("" if result["area"] else "-open-places")
     write_private(home / "homes" / f"{name}.sealed", seal(json.dumps(result, ensure_ascii=False).encode(), home / "keys" / "seal.pub"))
     write_private(home / "homes" / f"{name}.json", json.dumps(counts(result), indent=1))
     return name
@@ -214,7 +214,7 @@ def results(home: Path) -> list[tuple[str, dict]]:
     out = []
     for path in sorted((home / "homes").glob("*.json")):
         try:
-            out.append((path.stem, json.loads(path.read_text(encoding="utf-8"))))
+            out.append((path.stem, {"what": "homes", **json.loads(path.read_text(encoding="utf-8"))}))
         except (OSError, ValueError):
             continue
     return out
@@ -222,7 +222,7 @@ def results(home: Path) -> list[tuple[str, dict]]:
 
 def newest(home: Path) -> list[dict]:
     """For the ordinary report: the last counts for each area."""
-    return list({(row["target"], row["area"]): row for _, row in results(home)}.values())
+    return list({(row["target"], row["area"]): row for _, row in results(home) if row["what"] == "homes"}.values())
 
 
 def open_result(home: Path, vault: Vault, name: str) -> dict:
@@ -255,6 +255,8 @@ def forget(home: Path, log: AuditLog, name: str = "") -> list[str]:
 
 def summary(row: dict) -> list[str]:
     """For the screen and the ordinary report."""
+    if row["what"] == "places":
+        return [f"Open places on {row['target']}, {row['at'][:10]}: {_files(row['files'])} with private data of people, in {row['homes_with']} of {row['homes']} places.", *(f"  {KINDS[kind][0]}: {_files(number)}" for kind, number in row["kinds"].items() if kind in KINDS)]
     out = [f"{row['area']} on {row['target']}, {row['at'][:10]}: {_files(row['files'])} with something that colleagues should not be able to read, in {row['homes_with']} of {row['homes']} homes."]
     out += [f"  {KINDS[kind][0]}: {_files(number)}" for kind, number in row["kinds"].items() if kind in KINDS]
     if row["to_look_at"]:

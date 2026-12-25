@@ -18,6 +18,7 @@ from .audit import AuditLog
 from .config import DEPTHS, Config, Target
 from .gateway import Gateway, Session
 from .judging import Judge, about
+from .leaks import homes, open_places
 from .manifest import Adapter, load
 from .transports import NotReached
 from .truth import FAIL, NOT_APPLICABLE, NOT_PROVED, PASS, TO_CONFIRM, Verdict, decide, finding_key
@@ -25,7 +26,7 @@ from .util import Denied, UsvafError, iso, now, plain
 from .vault import Vault
 
 AT_ONCE = 4
-WITHOUT_LOGIN = {"service": 0, "tool": 1}       # and their order: a tool only gets ports that our own look found open
+WITHOUT_LOGIN = {"service": 0, "tool": 1, "places": 2}       # and their order: a tool only gets ports that our own look found open
 MOST_ROUNDS = 1000
 BUILT_IN = Path(__file__).resolve().parent.parent / "checks"
 Say = Callable[[str], None]
@@ -53,6 +54,8 @@ class Seen:
     parts: list[Part] = field(default_factory=list)
     ports: list[dict] = field(default_factory=list)             # for the page
     open_ports: list[dict] = field(default_factory=list)        # for the tools
+    answers: dict = field(default_factory=dict)                 # of the look from outside, for the look into open places
+    places: list[dict] = field(default_factory=list)            # what was visited there, without anything private
 
     @property
     def assessed(self) -> bool:
@@ -84,7 +87,7 @@ class Run:
         out = []
         for target in targets:
             for adapter in self._adapters(target):
-                action = "services" if adapter.over in WITHOUT_LOGIN else "login"
+                action = "open-places" if adapter.over == "places" else "services" if adapter.over in WITHOUT_LOGIN else "login"
                 row = {"target": target.name, "adapter": adapter.name, "over": adapter.over, "refused": "", "questions": []}
                 try:
                     policy.address_of(target, policy.permit(self.config, target, action, self.depth))
@@ -99,7 +102,7 @@ class Run:
     def _adapters(self, target: Target) -> list[Adapter]:
         fits = [a for a in self.known.values() if "any" in a.serves or set(a.serves) & set(target.classes)]
         fits = [a for a in fits if (not self.only or a.name in self.only) and (a.over in WITHOUT_LOGIN) == ("any" in a.serves)]
-        return sorted(fits, key=lambda a: WITHOUT_LOGIN.get(a.over, 2))
+        return sorted(fits, key=lambda a: WITHOUT_LOGIN.get(a.over, 3))
 
     # ---- doing it ----
 
@@ -121,7 +124,7 @@ class Run:
             self.say(f"{target.name}: {adapter.title}")
             part = Part(adapter.name, adapter.title)
             try:
-                {"service": self._outside, "tool": self._tool}.get(adapter.over, self._inside)(seen, adapter, part)
+                {"service": self._outside, "tool": self._tool, "places": self._places}.get(adapter.over, self._inside)(seen, adapter, part)
             except UsvafError as error:
                 part.state, part.why = "not assessed", error.message
             except Exception as error:  # noqa: BLE001 - one target must not end the run
@@ -140,12 +143,38 @@ class Run:
         address = policy.address_of(target, approval)
         self.log.write("look from outside", run=self.name, target=target.name, address=address, adapter=adapter.name, approval=approval.id, detail={"depth": self.depth})
         found = outside.look(target, address, self.depth)
+        seen.answers = found
         seen.ports, seen.open_ports, part.asked = outside.summary(found), outside.ports_for_tools(found), sum(bool(row.get("sent")) for row in found["answers"])
         if target.connect_only:
             part.why = "this machine only got a connect to its ports, so nothing was judged"
             part.state = "not assessed"
             return
         self._judge(target, adapter, part, outside.raw_answers(adapter, found), set())
+
+    def _places(self, seen: Seen, adapter: Adapter, part: Part) -> None:
+        """Goes into places that let everybody in, when the owner allowed that. A closed door stays closed."""
+        target = seen.target
+        try:
+            approval = policy.permit(self.config, target, "open-places")
+        except Denied as error:
+            if error.code == "stopped":
+                raise
+            part.state, part.why = "left out", "nobody allowed it yet: usvaf approve NAME --may open-places"
+            return
+        if not seen.answers or target.connect_only:
+            part.state, part.why = "left out", "it needs the look at the open ports first"
+            return
+        address = policy.address_of(target, approval)
+        spots = open_places.spots(seen.answers)
+        self.log.write("look into open places", run=self.name, target=target.name, address=address, adapter=adapter.name, approval=approval.id, detail={"at": [f"{s['service']} {s['port']}" for s in spots]})
+        rows = open_places.look(target, address, seen.answers, lambda: policy.stopped(self.config) or now() >= approval.ends)
+        part.asked = sum(row["opened"] for row in rows)
+        self.log.write("looked into open places", run=self.name, target=target.name, approval=approval.id,
+                       detail=[{key: row[key] for key in ("label", "state", "names", "opened", "bytes")} | {"secrets": len(row["secrets"]), "private": len(row["private"])} for row in rows])
+        if (private := open_places.private_result(target, approval, rows)) and (self.config.folder / "keys" / "seal.pub").exists():
+            homes.store(self.config.folder, private)
+        seen.places = [{**row, "private": len(row["private"])} for row in rows]
+        self._judge(target, adapter, part, open_places.raw_answers(rows), set())
 
     def _tool(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         """A program of somebody else may add a finding "to confirm". It never says that something is fine."""
@@ -288,7 +317,7 @@ class Run:
             incomplete = [name for name, v in part.checks.items() if v.verdict == FAIL and v.open]
             parts.append({"adapter": part.adapter, "title": part.title, "state": part.state, "why": part.why, "asked": part.asked, "not_proved": open_, "passed": passed, "incomplete": incomplete, "quiet": len(part.quiet),
                           "counts": dict(Counter(v.verdict for v in part.checks.values()))})
-        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "parts": parts}
+        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "places": one.places, "parts": parts}
 
     def _reach(self, seen: list[Seen]) -> dict | None:
         if not self.config.data.get("data"):

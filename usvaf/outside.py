@@ -28,7 +28,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 spec = spec_from_file_location("usvaf", sys.argv[1] + "/__init__.py", submodule_search_locations=[sys.argv[1]])
 sys.modules["usvaf"] = module_from_spec(spec)
 spec.loader.exec_module(sys.modules["usvaf"])
-runpy.run_module("usvaf.asking", run_name="__main__")"""
+runpy.run_module(sys.argv[3], run_name="__main__")"""
 
 
 def ports_of(target: Target, depth: str) -> list[int]:
@@ -54,15 +54,20 @@ def look(target: Target, address: str, depth: str, *, packets: bool = True) -> d
     return {"ports": rows, "answers": answers, "locked": locked}
 
 
-def _ask(order: dict, locked: bool) -> dict:
+def program(module: str) -> tuple[list[str], list[Path]]:
+    """How to start a part of this program in the cage, and what it has to read for that."""
     import yaml
 
     code, packages = Path(__file__).resolve().parent, Path(yaml.__file__).resolve().parent.parent
-    argv = [str(Path(sys.executable).resolve()), "-I", "-B", "-c", START, str(code), str(packages)]
+    argv = [str(Path(sys.executable).resolve()), "-I", "-B", "-c", START, str(code), str(packages), module]
+    return argv, [place for place in (code, packages, Path(sys.base_prefix)) if not str(place).startswith("/usr")]
+
+
+def _ask(order: dict, locked: bool) -> dict:
+    argv, read_only = program("usvaf.asking")
     text = json.dumps(order).encode()
     if locked:
         relay = cage.Relay(order["address"], order["ports"], per_second=PER_SECOND, max_bytes=MOST_CARRIED)
-        read_only = [place for place in (code, packages, Path(sys.base_prefix)) if not str(place).startswith("/usr")]
         with tempfile.TemporaryDirectory(prefix="usvaf-") as folder:
             done = cage.run(argv, folder=Path(folder), read=read_only, relay=relay, timeout=order["seconds"] + 30, stdin=text, max_output=MOST_ANSWER, memory=1_000_000_000)
         code_, out, why = done.code, done.out, done.stopped

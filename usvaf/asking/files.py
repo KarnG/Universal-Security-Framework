@@ -17,7 +17,7 @@ _MOUNTD = 100005
 _ANYBODY = {"*", "(everyone)", "everyone", "0.0.0.0/0", "0.0.0.0/0.0.0.0", "::/0"}
 
 
-@question("rpcbind")
+@question("rpcbind", tried="rpcbind 1.2.6 and NFS-Ganesha 4.3")
 def rpcbind(line: Line) -> dict:
     """Which programs answer calls, and from the mount service the list of exports: the same as `rpcinfo -p` and `showmount -e`."""
     line.open()
@@ -37,7 +37,7 @@ def rpcbind(line: Line) -> dict:
     return facts
 
 
-@question("mountd")
+@question("mountd", tried="NFS-Ganesha 4.3")
 def mountd(line: Line) -> dict:
     """The list of exports from the mount service itself."""
     return _exports(line)
@@ -100,7 +100,7 @@ def _call(line: Line, program: int, version: int, procedure: int, says: str) -> 
 # ---- rsync
 
 
-@question("rsync", greeting=rb"@RSYNCD: \d")
+@question("rsync", tried="rsync 3.2.8", greeting=rb"@RSYNCD: \d")
 def rsync(line: Line) -> dict:
     """The list of modules, and for the first five whether they open without a password. No file name is asked for."""
     version = _rsync_hello(line)
@@ -151,7 +151,7 @@ def _rsync_opens(line: Line) -> bool:
 # ---- FTP
 
 
-@question("ftp", greeting=rb"220[ -][^\n]{0,500}(FTP|ftp|FileZilla)")
+@question("ftp", tried="vsftpd 3.0.5", greeting=rb"220[ -][^\n]{0,500}(FTP|ftp|FileZilla)")
 def ftp(line: Line) -> dict:
     """The guest sign-in that FTP has for public files (RFC 1635). Nothing is listed, read or written."""
     line.open()
@@ -159,8 +159,8 @@ def ftp(line: Line) -> dict:
     if code != 220:
         raise Unusable("the server does not want to talk now")
     facts: dict = {"banner": greeting}
-    features = _ftp(line, "FEAT")[1]
-    facts["tls"] = "AUTH TLS" in features.upper()
+    if "AUTH TLS" in _ftp(line, "FEAT")[1].upper():
+        facts["tls"] = True
     code = _ftp(line, "USER anonymous")[0]
     if code == 331:
         code = _ftp(line, "PASS guest@usvaf.invalid")[0]
@@ -172,6 +172,14 @@ def ftp(line: Line) -> dict:
         facts["answers_without_login"] = False
     with extra():
         _ftp(line, "QUIT")
+    if "tls" not in facts:  # some leave it out of that list: then the first step of TLS itself is the question
+        with extra():
+            line.close()
+            line.open()
+            _ftp_reply(line)
+            code = _ftp(line, "AUTH TLS")[0]
+            if code == 234 or 500 <= code < 560:
+                facts["tls"] = code == 234
     return facts
 
 

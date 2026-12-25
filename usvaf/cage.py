@@ -445,8 +445,8 @@ def _needs_cage(function: Function) -> Function:
 @_needs_cage
 def run(argv: Sequence[Path], *, folder: Path, read: Iterable[Path] = (), relay: Relay | None = None, timeout: float, stdin: bytes = b"",
         max_output: int = 5_000_000, max_folder: int = 200_000_000, memory: int = 2_000_000_000, processes: int = 256,
-        env: Mapping[str, str] | None = None) -> Ended:
-    """Runs a program in the cage until it ends or reaches a limit.
+        env: Mapping[str, str] | None = None, stop: Callable[[], bool] | None = None) -> Ended:
+    """Runs a program in the cage until it ends or reaches a limit, or until `stop` says so.
 
     It works in `folder`, the only place where it can write. The ordinary files that lie directly in there go in before and come out
     after the run, nothing else does: read them with `read_result`. `read` names what else it may read. All paths have the same names
@@ -458,7 +458,7 @@ def run(argv: Sequence[Path], *, folder: Path, read: Iterable[Path] = (), relay:
     _room_for_handles(len(order["ports"]))
     with _unchangeable(stdin) as given, contextlib.closing(_Cage(order, given, subprocess.PIPE)) as cage:
         with relay._serving(cage.listeners) if relay else contextlib.nullcontext():
-            out, err, stopped = _watch(cage, relay, max_output, began + timeout, memory)
+            out, err, stopped = _watch(cage, relay, max_output, began + timeout, memory, stop)
             cage.end()
         if not cage.bring_out(os.fspath(folder), max_folder) or relay and relay.full:
             stopped = stopped or "size"
@@ -626,7 +626,7 @@ def _hand_over(channel: socket.socket, order: dict[str, Any]) -> list[int]:
         raise
 
 
-def _watch(cage: _Cage, relay: Relay | None, max_output: int, end: float, memory: int) -> tuple[bytes, bytes, str]:
+def _watch(cage: _Cage, relay: Relay | None, max_output: int, end: float, memory: int, stop: Callable[[], bool] | None = None) -> tuple[bytes, bytes, str]:
     """Collects what the program says, until it ends or reaches a limit."""
     stopped = ""
     while True:
@@ -640,6 +640,8 @@ def _watch(cage: _Cage, relay: Relay | None, max_output: int, end: float, memory
                 stopped = "memory"
             elif time.monotonic() > end:
                 stopped = "time"
+            elif stop and stop():
+                stopped = "stopped"
         if stopped:
             cage.end()
     if len(out) + len(err) > max_output:
@@ -661,14 +663,17 @@ class Relay:
 
     The program finds every listed port open, because its own kernel answers before anybody has asked the target. So list only ports that
     are open. When the target refuses, the program's connection breaks, and from then on that port is closed for this run. TCP only.
+    `door` is one more port. Whoever connects there says in two bytes which port from 1024 up is meant, because FTP names its ports
+    while it talks. Those in `never` stay closed there too.
     `connect` makes a connection in another way, for example through a jump host. It has to keep to its timeout.
     """
 
-    def __init__(self, address: str, ports: Iterable[int], *, per_second: float, max_bytes: int, connect: Connect | None = None) -> None:
+    def __init__(self, address: str, ports: Iterable[int], *, per_second: float, max_bytes: int, connect: Connect | None = None,
+                 door: int = 0, never: Iterable[int] = ()) -> None:
         ip = ipaddress.ip_address(address)
         if "%" in address or ip.is_unspecified or ip.is_multicast or getattr(ip, "ipv4_mapped", None):
             raise ValueError(f"{address} is not the address of one computer")
-        self.address, self.ports = str(ip), sorted(set(ports))
+        self.address, self.ports, self.door, self.never = str(ip), sorted({*ports, *([door] if door else [])}), door, frozenset(never)
         if not all(0 < port < 65536 for port in self.ports) or per_second <= 0:
             raise ValueError("ports are numbers from 1 to 65535, and per_second is more than 0")
         self.per_second, self.max_bytes = per_second, max_bytes
@@ -741,7 +746,7 @@ class Relay:
         sides = [self._keep(inside)]
         try:
             self._wait_for_turn()
-            sides.append(self._keep(self._reach(listener)))
+            sides.append(self._keep(self._reach(listener, inside)))
             self._pump(*sides)
         except Exception:  # noqa: BLE001 - `connect` may raise anything, and for the program all of it is a broken connection
             for side in sides:  # closing now says "broken" to the other end, not "finished"
@@ -768,9 +773,16 @@ class Relay:
         if self._stop.wait(max(0.0, begin - time.monotonic())):
             raise OSError(errno.ECANCELED, "the run has ended")
 
-    def _reach(self, listener: socket.socket) -> socket.socket:
+    def _reach(self, listener: socket.socket, inside: socket.socket) -> socket.socket:
+        port = listener.getsockname()[1]
+        if port == self.door:
+            inside.settimeout(CONNECT_SECONDS)
+            port = int.from_bytes(inside.recv(2, socket.MSG_WAITALL), "big")
+            if port < 1024 or port in self.never:
+                raise OSError(errno.EACCES, "this port is never opened in this way")
+            return self._connect(self.address, port, CONNECT_SECONDS)
         try:
-            return self._connect(self.address, listener.getsockname()[1], CONNECT_SECONDS)
+            return self._connect(self.address, port, CONNECT_SECONDS)
         except ConnectionRefusedError:
             _quietly(listener.shutdown, socket.SHUT_RD)  # the program's next attempt is refused, as the target would do it
             raise

@@ -17,7 +17,7 @@ from .readers import READERS
 from .truth import EXAMPLE, REAL
 from .util import Denied, UsvafError, digest, parse_yaml
 
-OVER = {"ssh", "rest", "ldap", "aws", "cloudstack", "sql", "snmp", "service", "tool", "file"}
+OVER = {"ssh", "rest", "ldap", "aws", "cloudstack", "sql", "snmp", "service", "tool", "places", "file"}
 SIGN_IN = {"key", "password", "certificate", "basic", "bearer", "header", "session", "bind", "aws", "signed", "community", "snmpv3", "kubeconfig"}
 WEIGHTS = ("critical", "high", "medium", "low")
 DEPTHS = ("fast", "standard", "deep")
@@ -97,7 +97,7 @@ class Question:
         given = {"ask": given} if isinstance(given, str) else given
         _only(name, given, ASK, {"ask"})
         self.name, self.over, self.line = name, over, str(given["ask"])
-        self.reader, self.where_rows = str(given.get("as", "json" if over in ("rest", "aws", "cloudstack", "service") else "ldif" if over == "ldap" else "text")), str(given.get("rows", ""))
+        self.reader, self.where_rows = str(given.get("as", "json" if over in ("rest", "aws", "cloudstack", "service", "places") else "ldif" if over == "ldap" else "text")), str(given.get("rows", ""))
         self.each, self.where, self.most = given.get("each"), given.get("where"), given.get("most", 100)
         self.only, self.root, self.none_if = set(given.get("only", ())), bool(given.get("root")), given.get("none_if")
         self.bill = bool(given.get("bill"))      # answered here by Trivy, from what `bill_NAME` in checks.py makes of the earlier answers

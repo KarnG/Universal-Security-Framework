@@ -58,7 +58,9 @@ def test_a_whole_run(box):
     code, said = box("scan", "box")
     assert code == 1, said
     seen = result(box)
-    assert seen["targets"][0]["assessed"] and [part["state"] for part in seen["targets"][0]["parts"]] == ["assessed", "left out", "left out", "left out", "assessed", "assessed"]
+    states = {part["adapter"]: part["state"] for part in seen["targets"][0]["parts"]}
+    assert states.pop("nmap") in ("assessed", "left out")  # as this computer has it or not
+    assert seen["targets"][0]["assessed"] and states == {"services": "assessed", "sshaudit": "left out", "testssl": "left out", "places": "left out", "linux": "assessed", "packages": "assessed"}
     assert box.port in [port["port"] for port in seen["targets"][0]["ports"]]
     assert seen["counts"]["pass"] and seen["log"]["seq"]
     text = next((box.home / "results").glob("*/report.html")).read_text()
@@ -101,7 +103,7 @@ def test_a_dry_run_sends_nothing(box):
 
 def test_only_a_strangers_look_needs_no_passphrase(box):
     code, said = box("scan", "--mode", "outside")
-    assert code in (0, 1) and {part["adapter"] for part in result(box)["targets"][0]["parts"]} == {"services", "nmap", "sshaudit", "testssl"}
+    assert code in (0, 1) and {part["adapter"] for part in result(box)["targets"][0]["parts"]} == {"services", "nmap", "places", "sshaudit", "testssl"}
 
 
 def test_accepting_a_risk(box):
@@ -124,9 +126,9 @@ def test_what_a_target_says_is_never_markup():
     data = {"id": evil, "title": evil, "owner": None, "verdict": "open", "people": [evil], "possible": [], "ways": [way], "kinds": {"nfs": "asked"}, "asked": 1, "questions": [{"question": evil, "at": "", "settles": 1}],
             "administrators": [evil], "newcomers": [], "listed_without_access": [], "good_until": ""}
     text = page({"began": evil, "run": evil, "depth": evil, "counts": {"fail": 1, "pass": 1, "not proved": 1, "does not apply": 0}, "findings": [finding], "lock": {"ok": False, "why": evil, "advice": evil},
-                 "targets": [{"name": evil, "at": evil, "classes": [evil], "assessed": False, "ports": [{"port": 1, "service": evil, "says": evil}], "parts": [part, {**part, "state": "not assessed"}]}],
+                 "targets": [{"name": evil, "at": evil, "classes": [evil], "assessed": False, "places": [{"label": evil, "names": 1, "more_names": True, "opened": 1, "state": "closed", "note": evil, "secrets": [], "private": 0, "by_chance": 0}], "ports": [{"port": 1, "service": evil, "says": evil}], "parts": [part, {**part, "state": "not assessed"}]}],
                  "reach": {"data": [data], "plan": [{"id": evil, "text": evil, "left": 0}], "assumed": [evil], "loose_ends": {evil: [evil]}}, "log": {"seq": 1, "hash": evil},
-                 "homes": [{"target": evil, "area": evil, "at": evil, "approval": evil, "stopped": evil, "kinds": {"password": 1, evil: 1}, "files": 1, "homes_with": 1, "to_look_at": 1, "homes": 2, "open_homes": 1, "files_not_readable": 1, "files_waiting": 1}]})
+                 "homes": [{"target": evil, "area": evil, "at": evil, "approval": evil, "stopped": evil, "what": "homes", "kinds": {"password": 1, evil: 1}, "files": 1, "homes_with": 1, "to_look_at": 1, "homes": 2, "open_homes": 1, "files_not_readable": 1, "files_waiting": 1}]})
     assert "<img" not in text and "<!--" not in text and "\x1b" not in text and "\u202e" not in text
     assert "&lt;img src=x" in text
 

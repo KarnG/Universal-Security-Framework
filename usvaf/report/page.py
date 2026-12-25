@@ -110,6 +110,14 @@ def _homes(result: dict) -> str:
     return "<h2>Passwords and pay data in home directories</h2>" + "".join("<div class=box><p>" + "<br>".join(t(line.strip()) for line in homes.summary(row)) + f"</p><p class=soft>Looked at on {t(row['at'][:10])}, allowed by approval {t(row['approval'])}. The places are closed for the person who allowed it: <code>usvaf homes open</code></p></div>" for row in rows)
 
 
+def _visited(place: dict) -> str:
+    if place["state"] != "looked":
+        return ("closed for strangers" if place["state"] == "closed" else "nobody could look inside") + (f": {place['note']}" if place["note"] else "")
+    said = [f"{counted(len(place['secrets']), 'place')} with passwords or keys" if place["secrets"] else "", f"{counted(place['private'], 'place')} with private data" if place["private"] else "",
+            f"{place['by_chance']} of the opened files were taken by chance" if place["by_chance"] else "", place["note"]]
+    return "; ".join(part for part in said if part) or "nothing that this program recognises"
+
+
 def _targets(result: dict) -> str:
     out = ["<h2>System by system</h2>"]
     for target in result["targets"]:
@@ -117,6 +125,8 @@ def _targets(result: dict) -> str:
         out.append(f"<details class=box><summary><b>{t(target['name'])}</b> <span class=soft>{t(target['at'])}, {t(', '.join(target['classes']))}</span>{state}</summary>")
         if target["ports"]:
             out.append("<div class=wide><table><tr><th>Open port</th><th>What answers</th><th>It says</th></tr>" + "".join(f"<tr><td>{t(p['port'])}</td><td>{t(p['service'])}</td><td>{t(p['says'])}</td></tr>" for p in target["ports"]) + "</table></div>")
+        if target.get("places"):
+            out.append("<div class=wide><table><tr><th>Open place</th><th>Names</th><th>Opened</th><th>What we saw</th></tr>" + "".join(f"<tr><td>{t(p['label'])}</td><td>{t(p['names'])}{'+' if p['more_names'] else ''}</td><td>{t(p['opened'])}</td><td>{t(_visited(p))}</td></tr>" for p in target["places"]) + "</table></div>")
         for part in target["parts"]:
             out.append(f"<p><b>{t(part['title'] or 'Nothing')}</b>: " + (f"{counted(part['asked'], 'question')} asked." if part["state"] == "assessed" else t(part["why"])) + "</p>")
             if part["quiet"]:

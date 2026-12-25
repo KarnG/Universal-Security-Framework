@@ -145,6 +145,6 @@ echo "Ready. The key can ask $(grep -c 'exec ' {HELPER}) questions and do nothin
 
 def others(adapters: Iterable[Adapter]) -> list[tuple[str, str]]:
     """What products without a shell need, in the words of their manifest."""
-    return [(adapter.title, adapter.account) for adapter in adapters if adapter.over not in ("ssh", "service", "tool") and adapter.account]
+    return [(adapter.title, adapter.account) for adapter in adapters if adapter.over not in ("ssh", "service", "tool", "places") and adapter.account]
 
 

@@ -134,7 +134,7 @@ checks:
     breaks: Every client that connects without a user.
     confirm: mongosh mongodb://HOST:PORT --eval 'db.adminCommand({listDatabases:1})'
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: MongoDB 9.0.9, grade: real, date: 2026-12-25}
     broken_by: {mongodb: ['"answers_without_login": false', '"answers_without_login": "names of 2 databases"']}
   SVC-ELASTICSEARCH-OPEN:
     each: elasticsearch
@@ -192,7 +192,7 @@ checks:
     breaks: Clients without a certificate.
     confirm: etcdctl --endpoints http://HOST:PORT endpoint status
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: etcd 3.7.5 and 3.4.30, grade: real, date: 2026-12-25}
     broken_by: {etcd: ['"answers_without_login": false', '"answers_without_login": "the number of its keys: 7"']}
   SVC-KUBERNETES-OPEN:
     each: kubernetes
@@ -234,7 +234,7 @@ checks:
     breaks: Computers that fetch images without signing in.
     confirm: curl http://HOST:PORT/v2/_catalog
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: docker-registry 2.8.2, grade: real, date: 2026-12-25}
     broken_by: {registry: ['"answers_without_login": false', '"answers_without_login": "the names of 2 images"']}
   SVC-CONSUL-OPEN:
     each: consul
@@ -466,7 +466,7 @@ checks:
     breaks: Old devices that look for shares without an account.
     confirm: smbclient -N -L //HOST
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: Samba 4.19.5, grade: real, date: 2026-12-25}
     broken_by: {smb: ['"answers_without_login": false', '"answers_without_login": "the names of 3 shares"']}
   SVC-SMB-SIGNING:
     each: smb
@@ -479,7 +479,7 @@ checks:
     breaks: Devices that cannot sign, for example old scanners.
     confirm: nmap -p 445 --script smb2-security-mode HOST
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: Samba 4.19.5, grade: real, date: 2026-12-25}
     broken_by: {smb: ['"signing_required": true', '"signing_required": false']}
   SVC-SMB-OLD:
     each: smb
@@ -492,7 +492,7 @@ checks:
     breaks: Windows XP, and old scanners and copiers.
     confirm: nmap -p 445 --script smb-protocols HOST
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: Samba 4.19.5, grade: real, date: 2026-12-25}
     broken_by: {smb: ['"smb1": false', '"smb1": true']}
   SVC-NFS-EVERYONE:
     each: exports
@@ -506,7 +506,7 @@ checks:
     breaks: Computers that use the folder and were forgotten in the list.
     confirm: showmount -e HOST
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: NFS-Ganesha 4.3, grade: real, date: 2026-12-25}
     broken_by: {rpcbind: ['"exports_to_everyone": []', '"exports_to_everyone": ["/srv/projects"]']}
     also:
       - what: a file server without the old mount service
@@ -524,7 +524,7 @@ checks:
     breaks: Computers that use the folder and were forgotten in the list.
     confirm: showmount -e HOST
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: NFS-Ganesha 4.3, grade: real, date: 2026-12-25}
     broken_by: {mountd: ['"exports_to_everyone": []', '"exports_to_everyone": ["/srv/projects"]']}
   SVC-RSYNC-OPEN:
     each: rsync
@@ -538,7 +538,7 @@ checks:
     breaks: Copy jobs without a password.
     confirm: rsync rsync://HOST:PORT/MODULE
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: rsync 3.2.8, grade: real, date: 2026-12-25}
     broken_by: {rsync: ['"answers_without_login": false', '"answers_without_login": "the module backup"']}
   SVC-FTP-OPEN:
     each: ftp
@@ -552,7 +552,7 @@ checks:
     breaks: People who fetch files as a guest.
     confirm: curl ftp://HOST:PORT/
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: vsftpd 3.0.5, grade: real, date: 2026-12-25}
     broken_by: {ftp: ['"answers_without_login": false', '"answers_without_login": "signed in as the guest"']}
   SVC-FTP-CLEARTEXT:
     each: ftp
@@ -565,7 +565,7 @@ checks:
     breaks: Programs that speak only FTP.
     confirm: curl --ssl-reqd ftp://HOST:PORT/
     empty: na
-    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    tried: {on: vsftpd 3.0.5, grade: real, date: 2026-12-25}
     broken_by: {ftp: ['"tls": true', '"tls": false']}
 
   # ---- remote access

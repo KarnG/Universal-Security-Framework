@@ -196,7 +196,7 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     if given.dry_run:
         for row in engine.Run(settings, log, known, depth=given.depth, only=only).plan(targets):
             print(f"{row['target']}, {row['adapter']}: " + (f"refused, {row['refused']}" if row["refused"] else f"{len(row['questions'])} questions"))
-            print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] != "service" else "", end="")
+            print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] not in ("service", "places") else "", end="")
         print("Nothing was sent.")
         return 0
     needs = any(target.login for target in targets) and any(known[name].over not in engine.WITHOUT_LOGIN for name in only)
@@ -409,9 +409,9 @@ def _show_homes(result: dict, everything: bool) -> None:
             print(plain(owner, 80))
         for row in rows:
             same = f", the same secret lies in {row['same_secret_in']} files" if row.get("same_secret_in") else ""
-            print("  " + plain(f"{row['kind']} ({SURE[row['sure']]}): {result['area']}/{row['place']}", 600))
+            print("  " + plain(f"{row['kind']} ({SURE[row['sure']]}): {result['area'] + '/' if result['area'] else ''}{row['place']}", 600))
             print("      " + plain(f"{row.get('how', '')}, {row.get('readable_by', '?')} can read it, changed {row.get('changed', '?')}{same}", 300))
-    print("\nWhat to do:")
+    print("\nWhat to do:" if result["area"] else "\nClose the places for strangers first. Then:")
     for kind in dict.fromkeys(row["kind"] for row in result["found"] if everything or row["sure"] != "look"):
         print(f"  {homes.KINDS[kind][0]}: {homes.KINDS[kind][1]}")
 

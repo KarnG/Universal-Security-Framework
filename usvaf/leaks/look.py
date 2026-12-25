@@ -1999,17 +1999,21 @@ class Area:
 
 def first(ctx, item):
     """The order of work. Higher comes first."""
+    score = named_score(ctx, item.rel, item.size)
+    if item.mode & 0o004 and all(mode & 0o001 for mode, _ in item.way):
+        return score + 20
+    return score + (8 if item.mode & 0o040 else 0)
+
+
+def named_score(ctx, rel, size):
+    """What name and size alone say about it."""
     score, ext = 0, ctx["ext"]
-    if ext in KEYFILE or item.rel.split("/", 1)[-1] in KNOWN or HISTORY.search(item.rel):
+    if ext in KEYFILE or rel.split("/", 1)[-1] in KNOWN or HISTORY.search(rel):
         score += 100
     if ctx["name_secret"] or ctx["name_pay"] or ctx["name_review"]:
         score += 50 if ext in SHEET | PAPER or not ctx["code"] else 10
     score += 15 if ext in TELLING else 12 if ext in SHEET | PAPER else 0
-    if item.mode & 0o004 and all(mode & 0o001 for mode, _ in item.way):
-        score += 20
-    elif item.mode & 0o040:
-        score += 8
-    score += 10 if item.size <= 65536 else 4 if item.size <= 1 << 20 else -20
+    score += 10 if size <= 65536 else 4 if size <= 1 << 20 else -20
     return score - (40 if ctx["package"] else 0)
 
 
