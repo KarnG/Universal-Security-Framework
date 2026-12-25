@@ -444,10 +444,10 @@ def _all_places(config: Config) -> set[tuple[str, str]]:
     out = set()
     for data in config.data.get("data", ()):
         for place in data["places"]:
-            server, _, path = place.partition(":")
-            if path.startswith("/"):
+            server, slash, path = place.partition(":/")
+            if slash:
                 parts = [part for part in path.split("/") if part]
-                out |= {(server.lower(), "/" + "/".join(parts[:n])) for n in range(1, len(parts) + 1)}
+                out |= {(server.strip("[]").lower(), "/" + "/".join(parts[:n])) for n in range(1, len(parts) + 1)}
     return out
 
 

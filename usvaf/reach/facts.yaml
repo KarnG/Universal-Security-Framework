@@ -47,7 +47,8 @@ job:         # a batch system starts programs as the person, without passing ssh
 
 volume:      # what a server exports or shares as one piece; `export` names its list of rules
   must: {place: text}
-  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text}     # the last: its name inside the storage system, which mirrors use. Two rows of one system with the same name are one folder, and NAME/folder lies inside NAME
+  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text, list_decides: yesno}     # list_decides: a bucket. Its files have no owner and no rights of folders, so whoever is on the list of `share` reads them
+             # known_as: its name inside the storage system, which mirrors use. Two rows of one system with the same name are one folder, and NAME/folder lies inside NAME
 export:      # one rule. First match decides, so `order` follows the product's own order
   must: {server: text, export: text, order: number, clients: list, read: list, write: list, root: yesno}
   may: {anonymous_uid: number}
@@ -59,6 +60,7 @@ rights:      # owner, group and mode of one directory, and its ACL, as numbers
   may: {users: list, groups: list, group_obj: number, mask: number}
 share:       # one entry of an SMB share's list
   must: {server: text, share: text, place: text, who: text, kind: text, allow: yesno, may: text}
+  may: {realm: text, over: text}      # realm: where `who` is valid, when it is not a name that the server itself looks up. over: S3, when it is no SMB share. A bucket is s3:/NAME in AWS and SERVER:/s3/NAME elsewhere
 copy:        # snapshot, mirror, clone, backup
   must: {place: text, copy: text, kind: text}
   may: {of: text, to: text, mounted: yesno}      # both ends by `known_as`, when a system does not know where the other one mounts its end
@@ -74,7 +76,7 @@ admin:       # who administers a system
   may: {second_factor: yesno}
 runs:        # what a system holds in its hands: storage, hypervisor, backup, configuration, management_controller, scheduler
   must: {system: text, kind: text}
-  may: {hosts: list, places: list, everything: yesno}      # with a gap: these hosts and places perhaps
+  may: {hosts: list, places: list, everything: yesno, by_anybody_there: yesno}      # with a gap: these hosts and places perhaps. by_anybody_there: every program on this computer gets at these places, not only its administrators
 may_change:  # somebody who can change an account, a password, a group, a number, a home or a mount map
   must: {realm: text, who: text, kind: text, what: text, name: text, how: text}
 
@@ -85,7 +87,7 @@ asked:       # which kinds of ways were looked at. state: asked, none (the owner
 # The fourteen kinds of ways to a data set. A kind without an `asked` row counts as not asked.
 ways:
   nfs: file access over NFS
-  smb: file access over SMB
+  smb: file access over SMB, and over S3 to buckets
   snapshot: snapshots, which keep old rights
   copy: mirrors, clones and other copies
   backup: backup servers and what they hold

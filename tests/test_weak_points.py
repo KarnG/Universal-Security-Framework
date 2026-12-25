@@ -7,6 +7,7 @@ import pytest
 from usvaf.reach import answer
 from usvaf.reach.names import Computers
 from usvaf.reach.tables import Tables
+from test_aws import BUCKET, MACHINE, data, names
 
 MOMENT = datetime(2026, 12, 25, tzinfo=timezone.utc)
 CLOSED = [{"way": way, "about": "*", "state": "none"} for way in ("sudo_keys", "client_root")]
@@ -113,3 +114,68 @@ def test_a_mount_by_an_address_of_the_newer_kind_finds_its_server():
     tables = Tables({"host": hosts, "mount": [{"host": "pc", "at": "/x", "place": "[2001:db8::5]:/x", "how": "always"}]})
     computers = Computers(tables)
     assert [computers.place(row["place"]) for row in tables.rows["mount"]] == ["files:/x"]
+
+
+# ---- files in buckets
+
+
+READS_ALL = '"Action": ["ec2:Describe*", "s3:Get*", "s3:List*", "iam:Get*", "iam:List*"], "Resource": "*"'
+SMALL = '"Action": "ec2:Describe*", "Resource": "*"'
+RULE = '{\\"Sid\\": \\"build\\", \\"Effect\\": \\"Allow\\", \\"Principal\\": {\\"AWS\\": \\"arn:aws:iam::111122223333:user/build\\"}, \\"Action\\": \\"s3:PutObject\\", \\"Resource\\": \\"arn:aws:s3:::example-site/*\\"}'
+
+
+def bucket_rule(effect="Allow", who='{"AWS": "arn:aws:iam::111122223333:user/build"}', action="s3:GetObject", resource="arn:aws:s3:::example-site/*", more=""):
+    text = f'{{"Effect": "{effect}", "Principal": {who}, "Action": "{action}", "Resource": "{resource}"{more}}}'
+    return {"bucket_rules": [(RULE, text.replace('"', '\\"'))]}
+
+
+def test_a_right_to_read_all_files_reaches_the_bucket_and_needs_no_question():
+    said = data(BUCKET, reads=True)
+    assert names(said) == ["mara"] and not any("belong" in q["question"] or "mount" in q["question"] for q in said["questions"])
+    assert "Take the right to read the bucket example-site away from mara" in str(answer_repairs())
+
+
+def answer_repairs():
+    from test_aws import facts_of
+    return answer(facts_of(reads=True), {"data": [{"id": "site", "places": [BUCKET], "may": ["account:dana at cloud1"]}]}, MOMENT)["repairs"]
+
+
+def small(action, resource, more=""):
+    return {"details": [(SMALL, f'"Action": "{action}", "Resource": "{resource}"{more}')]}
+
+
+@pytest.mark.parametrize("change", [
+    bucket_rule(), bucket_rule(action="s3:*"), bucket_rule(who='"*"', more=', "Condition": {"StringEquals": {"aws:PrincipalAccount": "111122223333"}}'),
+    small("s3:GetObject", "arn:aws:s3:::example-site/*"), small("s3:GetObject", "arn:aws:s3:::example-*"), small("s3:*", "arn:aws:s3:::example-site/reports/*")])
+def test_who_may_read_the_files_of_a_bucket(change):
+    assert "build" in names(data(BUCKET, change))
+
+
+@pytest.mark.parametrize("change", [
+    small("s3:GetObject", "arn:aws:s3:::other-site/*"), small("s3:GetObject", "arn:aws:s3:::example-site"), small("s3:PutObject", "arn:aws:s3:::example-site/*"),
+    {**small("s3:GetObject", "arn:aws:s3:::example-site/*"), **bucket_rule("Deny", '"*"')},
+    {**small("s3:GetObject", "arn:aws:s3:::example-site/*"), **bucket_rule("Deny", '"*"', "s3:*", more=', "Condition": {"StringNotEquals": {"aws:PrincipalArn": "arn:aws:iam::111122223333:user/dana"}}')},
+    bucket_rule(who='{"AWS": "arn:aws:iam::111122223333:root"}')])
+def test_who_may_not(change):
+    said = data(BUCKET, change)
+    assert names(said) == [] and said["possible"] in ([], ["build at cloud1"]) and not any("build" in q["question"] for q in said["questions"])
+
+
+def test_a_bucket_follows_its_folders():
+    change = small("s3:GetObject", "arn:aws:s3:::example-site/reports/*")
+    assert "build" in names(data(BUCKET + "/reports/2026", change)) and "build" not in names(data(BUCKET + "/pay", change))
+
+
+@pytest.mark.parametrize("change, asked", [
+    (small("s3:GetObject", "arn:aws:s3:::example-site/*", ', "Condition": {"IpAddress": {"aws:SourceIp": "192.0.2.0/24"}}'), "build may read it under conditions"),
+    (bucket_rule(who='{"AWS": "arn:aws:iam::444455556666:root"}'), "the account 444455556666"),
+    (bucket_rule(who='{"Service": "cloudfront.amazonaws.com"}'), "the service cloudfront.amazonaws.com"),
+    ({**small("s3:GetObject", "arn:aws:s3:::example-site/*"), "bucket_lock": [('"SSEAlgorithm": "AES256"', '"SSEAlgorithm": "aws:kms", "KMSMasterKeyID": "arn:aws:kms:eu-central-1:111122223333:key/k1"')]}, "the key that locks the files")])
+def test_the_right_question_about_a_bucket(change, asked):
+    said = data(BUCKET, change)
+    assert names(said) == [] and any(asked in q["question"] for q in said["questions"])
+
+
+def test_a_program_on_a_machine_uses_the_role_of_the_machine():
+    role = {"details": [('"Action": ["logs:PutLogEvents"]', '"Action": ["s3:GetObject"]')]}
+    assert names(data(BUCKET, role, MACHINE)) == ["jonas"] and names(data(BUCKET, None, MACHINE)) == []

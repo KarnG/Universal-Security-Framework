@@ -31,7 +31,7 @@ account: |
         "lambda:ListFunctionUrlConfigs",
         "logs:DescribeLogGroups",
         "rds:DescribeDBClusterSnapshotAttributes", "rds:DescribeDBClusterSnapshots", "rds:DescribeDBInstances", "rds:DescribeDBSnapshotAttributes", "rds:DescribeDBSnapshots",
-        "s3:GetAccountPublicAccessBlock", "s3:GetBucketAcl", "s3:GetBucketPolicyStatus", "s3:GetBucketPublicAccessBlock", "s3:ListAllMyBuckets",
+        "s3:GetAccountPublicAccessBlock", "s3:GetBucketAcl", "s3:GetBucketPolicy", "s3:GetBucketPolicyStatus", "s3:GetBucketPublicAccessBlock", "s3:GetEncryptionConfiguration", "s3:ListAllMyBuckets",
         "sts:GetCallerIdentity"
       ]
     }]
@@ -64,6 +64,8 @@ ask:
 
   buckets: {ask: 's3 ListBuckets {"MaxBuckets": 1000}', pages: {rows: Buckets, next: ContinuationToken, mark: ContinuationToken}}
   bucket_policy: {ask: 's3 GetBucketPolicyStatus {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: NoSuchBucketPolicy}
+  bucket_rules: {ask: 's3 GetBucketPolicy {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: NoSuchBucketPolicy}
+  bucket_lock: {ask: 's3 GetBucketEncryption {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: ServerSideEncryptionConfigurationNotFoundError}
   bucket_acl: {ask: 's3 GetBucketAcl {"Bucket": "<bucket>"}', each: buckets, most: 5000}
   bucket_block: {ask: 's3 GetPublicAccessBlock {"Bucket": "<bucket>"}', as: block, each: buckets, most: 5000, none_if: NoSuchPublicAccessBlockConfiguration}
   account_block: {ask: 's3control GetPublicAccessBlock {"AccountId": "<account>"}', as: block, each: who, none_if: NoSuchPublicAccessBlockConfiguration}
@@ -108,6 +110,7 @@ tables:
   trusts: {each: details, from: [who]}
   key_ages: {each: keys, from: [key_used, target]}
   public_grants: {each: bucket_acl}
+  readers: {each: buckets, from: [details, bucket_rules, bucket_lock, bucket_acl, bucket_block, account_block, who]}
   trail_state: {each: who, from: [trails, trail_status, trail_events]}
   guarded: {each: regions, from: [detectors, detector_state]}
   reach_of_group: {each: security_groups}
@@ -117,6 +120,7 @@ facts:
   host.efs: {each: efs, from: [mount_points]}
   host.svm: {each: svms}
   host.fsx: {each: fsx, from: [cards]}
+  host.s3: {each: buckets}
   account: {each: users, from: [keys, passwords, target]}
   group: {each: details, from: [target]}
   member: {each: details, from: [target]}
@@ -131,6 +135,9 @@ facts:
   runs.bucket: {each: buckets, from: [target]}
   runs.back: {each: instances, from: [powers, details, target]}
   volume: {each: efs}
+  volume.bucket: {each: buckets}
+  share.bucket: {each: readers, from: [target]}
+  runs.bucket_role: {each: instances, from: [details, readers, target]}
   volume.ontap: {each: fsx_volumes, from: [svms]}
   volume.zfs: {each: fsx_volumes}
   export: {each: efs, from: [mount_points, efs_policy, cards, security_groups, who]}

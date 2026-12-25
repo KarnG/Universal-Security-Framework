@@ -75,7 +75,7 @@ def test_the_smallest_policy_names_reading_rights_only():
     policy = json.loads(ADAPTER.account[ADAPTER.account.index("{"):])
     actions = policy["Statement"][0]["Action"]
     assert len(actions) == len(set(actions)) and not [a for a in actions if "*" in a or not a.partition(":")[2].startswith(("Get", "List", "Describe"))]
-    other = {"GetPublicAccessBlock": "s3:GetBucketPublicAccessBlock", "ListBuckets": "s3:ListAllMyBuckets"}
+    other = {"GetBucketEncryption": "s3:GetEncryptionConfiguration", "GetPublicAccessBlock": "s3:GetBucketPublicAccessBlock", "ListBuckets": "s3:ListAllMyBuckets"}
     needed = {other.get(op, f"{'elasticfilesystem' if service == 'efs' else service}:{op}") for service, _, op, _ in (LINE.fullmatch(sample(q)).groups() for q in EVERY)}
     assert needed == set(actions) - {"s3:GetAccountPublicAccessBlock"}
 
@@ -131,8 +131,11 @@ def test_a_rule_that_asks_for_a_second_factor_is_seen_with_and_without_it():
 # ---- who gets in
 
 
-def facts_of(change=None):
-    texts = ADAPTER.cases["healthy"]
+READS = ("s3:Get*", "s3:GetBucket*")      # in the example mara may read every file in S3. Tests about administrators take that away; tests/test_weak_points.py is about it
+
+
+def facts_of(change=None, reads=False):
+    texts = ADAPTER.cases["healthy"] if reads else cases.changed(ADAPTER.cases["healthy"], {"details": READS})
     for question, pairs in (change or {}).items():
         for old, new in pairs:
             texts = cases.changed(texts, {question: (old, new)})
@@ -144,8 +147,8 @@ def facts_of(change=None):
     return out
 
 
-def data(place, change=None, more=None, may=("account:dana at cloud1",)):
-    facts = facts_of(change)
+def data(place, change=None, more=None, may=("account:dana at cloud1",), reads=False):
+    facts = facts_of(change, reads)
     for table, rows in (more or {}).items():
         facts[table] += rows
     return answer(facts, {"data": [{"id": "site", "places": [place], "may": list(may)}], "administrators": ["account:dana at cloud1"]}, MOMENT)["data"][0]

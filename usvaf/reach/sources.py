@@ -94,6 +94,8 @@ class Sources:
     def _realm(self, table: str, row: Row) -> str:
         if table == "may_change":
             return self.names.realm(row["realm"])
+        if row.get("realm"):
+            return self.names.realm(row["realm"])
         host = self.computers.find(row.get("host") or row.get("server") or row.get("system") or "")
         return f"host:{host}" if host in self.computers.order or table == "becomes" else ANY
 
@@ -259,6 +261,12 @@ class Sources:
         kinds: dict[str, set[str]] = defaultdict(set)
         for row in self.rows["runs"]:
             system = self.computers.find(row["system"])
+            if row.get("by_anybody_there"):
+                for place in row.get("places") or ():
+                    text = f"has a program on {system}, which may read {place}"
+                    self.join.offer(Offer(system, (), f"holds:{self.computers.place(place)}", "storage_admin", text, (row,)))
+                    self.give((f"root:{system}",), f"holds:{self.computers.place(place)}", "storage_admin", text, row)
+                continue
             kinds[system].add(row["kind"])
             self._holds(system, row)
         for row in self.gaps["runs"]:

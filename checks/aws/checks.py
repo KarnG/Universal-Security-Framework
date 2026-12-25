@@ -355,6 +355,107 @@ def _steps(who: Identity, see) -> list[Step]:
     return out
 
 
+# ---- who may read the files in a bucket
+
+
+GET = "s3:getobject"
+
+
+def _key_starts(bucket: str, all_rules: list[Rule]) -> tuple[list[str], bool]:
+    """The folders inside a bucket that some rule names, and whether a rule names single files or patterns that cannot be followed."""
+    found, odd = {""}, False
+    for rule in all_rules:
+        for pattern in rule.resources if _acts(rule, GET) else ():
+            thing = pattern.split(":", 5)[-1] if pattern.startswith("arn:") else pattern
+            name, slash, inside = thing.partition("/")
+            if pattern == "*" or not like(name, bucket) and not like(thing, f"{bucket}/"):
+                continue
+            if name == bucket and slash and re.fullmatch(r"([^*?$]+/)?\*", inside):
+                found.add(inside[:-1])
+            elif name == bucket and not slash and "*" not in name:
+                continue            # the bucket itself and none of its files
+            elif not like(thing, f"{bucket}/\0"):
+                odd = True
+    return sorted(found), odd
+
+
+def _named_by(rule: Rule, who: Identity, own: str) -> int:
+    """Does a rule on the bucket speak of this identity? The account as a whole is not enough for a right, but it is for a denial."""
+    names = {name for kind, name in rule.who if kind == "AWS"}
+    whole = {own, f"arn:aws:iam::{own}:root"}
+    hit = YES if names & {"*", who.arn} or who.kind == "role" and any(name.startswith(f"arn:aws:sts::{own}:assumed-role/{who.name}/") for name in names) else PERHAPS if names & whole else NO
+    return hit if not rule.but_who else NO if hit == YES or hit == PERHAPS and not rule.allow else YES
+
+
+def _reads(who: Identity, bucket: str, start: str, hung: tuple[Rule, ...], own: str) -> int:
+    """May this identity read files below this start of the bucket? Its own rules or those of the bucket allow it, and no denial of either stops it."""
+    thing, person = f"arn:aws:s3:::{bucket}/{start}\0", who.name if who.kind == "user" else ""
+    known = {**WITH_MFA, "aws:username": person or None, "aws:principalarn": who.arn, "aws:principalaccount": own, "aws:securetransport": "true"}
+    named = [(rule, _named_by(rule, who, own)) for rule in hung]
+    denied = tuple(rule for rule in (*who.rules, *(who.boundary or ())) if not rule.allow) + tuple(rule for rule, hit in named if not rule.allow and hit)
+    by_itself = decide(tuple(rule for rule in who.rules if rule.allow) + denied, GET, thing, known, person)
+    if who.boundary is not None and by_itself:
+        by_itself = min(by_itself, decide(who.boundary, GET, thing, known, person))
+    by_bucket = decide(tuple(rule for rule, hit in named if rule.allow and hit == YES) + denied, GET, thing, known, person)
+    return max(by_itself, min(by_bucket, PERHAPS) if who.boundary is not None and who.kind == "role" else by_bucket)
+
+
+def _opens_lock(who: Identity, bucket, see) -> int:
+    """Files under a key of the owner's own also need the right to use this key. The key's own rules may give it as well."""
+    for one in see.part("bucket_lock", bucket["Name"], **{"asked_for.Name": bucket["Name"]}):
+        for rule in one["ServerSideEncryptionConfiguration.Rules"]:
+            how = rule.maybe("ApplyServerSideEncryptionByDefault")
+            key = how.maybe("KMSMasterKeyID") if how is not None else None
+            if key and not key.endswith("alias/aws/s3"):
+                return max(PERHAPS, may(who, "kms:Decrypt", key if key.startswith("arn:") else None))
+    return YES
+
+
+def readers(row, see) -> list[dict]:
+    """One row for each identity that may read files of a bucket, and one for each stranger whom its rules let in."""
+    bucket, own = row["Name"], see.one("who")["Account"]
+    policy = see.part("bucket_rules", bucket, **{"asked_for.Name": bucket})
+    hung = rules(policy[0]["Policy"], f"of the bucket {bucket}") if policy else ()
+    out = []
+    for who in _identities(see).values():
+        if not (_wants(who, GET) or any(rule.allow and _acts(rule, GET) for rule in hung)):
+            continue
+        starts, odd = _key_starts(bucket, [rule for rule in (*who.rules, *hung) if rule.allow])
+        lock, best = _opens_lock(who, row, see), NO
+        for start in starts:
+            sure = min(_reads(who, bucket, start, hung, own), lock)
+            if sure > best:
+                best = max(best, sure) if not start else best
+                out.append({"bucket": bucket, "start": start, "kind": who.kind, "name": who.name, "sure": sure, "why": "under conditions that were not followed" if lock == YES else "if it may use the key that locks the files"})
+        if odd and best == NO:
+            out.append({"bucket": bucket, "start": "", "kind": who.kind, "name": who.name, "sure": PERHAPS, "why": "for single files, which were not followed"})
+    return out + _strange_readers(row, hung, own, see)
+
+
+def _strange_readers(row, hung: tuple[Rule, ...], own: str, see) -> list[dict]:
+    """Whom else the bucket lets in: other accounts, services, a sign-in system. The switch RestrictPublicBuckets matters for an open policy only, and that is judged elsewhere."""
+    found = set()
+    for rule in hung:
+        if not rule.allow or not _acts(rule, GET):
+            continue
+        for kind, name in rule.who:
+            account = _account(name) if kind == "AWS" else ""
+            if kind == "AWS" and account == own or name == "*" and _restricted(row, see):
+                continue
+            if name == "*" and not rule.conditions:
+                continue            # open to the world, see `open`
+            found.add("everybody under conditions that were not followed" if name == "*" else f"the account {account}" if account else f"the service {name}" if kind == "Service" else name.rpartition("/")[2])
+    for one in see.part("bucket_acl", row["Name"], **{"asked_for.Name": row["Name"]}):
+        for grant in one["Grants"]:
+            if grant["Grantee"].maybe("URI") is None and grant["Grantee"].maybe("ID") != one["Owner.ID"]:
+                found.add("another account in its access list")
+    return [{"bucket": row["Name"], "start": "", "kind": "stranger", "name": name, "sure": PERHAPS, "why": "and nobody has read who that is"} for name in sorted(found)]
+
+
+def _restricted(row, see) -> bool:
+    return _switch(row, see, "RestrictPublicBuckets")
+
+
 # ---- tables
 
 
@@ -646,6 +747,34 @@ def fact_runs_bucket(row, see) -> dict:
     return {"system": _here(see), "kind": "storage", "places": [f"s3:/{row['Name']}"]}
 
 
+def fact_host_s3(row, see) -> dict:
+    """All buckets of the world have one name space, so they lie on one server for `reach`."""
+    return {"host": "s3", "names": [], "addresses": [], "serves_files": True}
+
+
+def fact_volume_bucket(row, see) -> dict:
+    return {"place": f"s3:/{row['Name']}", "export": None, "snapshots_visible": False, "list_decides": True}
+
+
+def fact_share_bucket(row, see) -> dict:
+    """Who may read files of a bucket, by the own rights and by the rules of the bucket."""
+    here = {"server": "s3", "share": row["bucket"], "place": f"s3:/{row['bucket']}/{row['start']}", "over": "S3", "allow": True, "may": "read", "realm": _realm(see)}
+    if row["kind"] == "stranger":
+        return {**here, "gap": f"its rules let in {row['name']}, {row['why']}"}
+    who, kind = _as_named(row)
+    return {**here, "who": who, "kind": kind, **({} if row["sure"] == YES else {"gap": f"{who} may read it {row['why']}"})}
+
+
+def fact_runs_bucket_role(row, see) -> dict | None:
+    """Every program on a machine gets the key of the machine's role from the metadata service, and with it the buckets of the role."""
+    profile = row.maybe("IamInstanceProfile.Arn")
+    if not profile or row["State.Name"] == "terminated" or row["MetadataOptions.HttpEndpoint"] == "disabled":
+        return None
+    roles = [one["name"] for one in see.all("details", kind="role") if any(p["Arn"] == profile for p in one["InstanceProfileList"])]
+    places = [f"s3:/{one['bucket']}/{one['start']}" for one in see.all("readers", kind="role", sure=YES) if one["name"] in roles]
+    return {"system": _host_of(row), "kind": "storage", "places": sorted(set(places)), "by_anybody_there": True} if places else None
+
+
 def fact_runs_back(row, see) -> dict | None:
     """A machine that carries the role of an administrator rules the account: its root can take the role's key at any time."""
     profile = row.maybe("IamInstanceProfile.Arn")
@@ -786,7 +915,10 @@ def fact_asked(row, see) -> list[dict]:
         return {"way": way, "about": about, "state": "asked" if names else "none"}
 
     here = _here(see)
-    out = [state("storage_admin", here, "powers"), state("hypervisor", here, "powers", "instances"), state("account_change", here, "powers"), state("backup", here, "powers", "protected")]
+    buckets = [state("smb", "s3", "readers"), state("storage_admin", "s3", "powers"), *(state(way, "s3") for way in ("nfs", "snapshot", "sudo_keys", "client_root", "job"))] if see.some("buckets") else []
+    if buckets and not see.some("readers"):
+        buckets[0]["state"] = "none" if buckets[0]["state"] == "asked" else "no"
+    out = [*buckets, state("storage_admin", here, "powers"), state("hypervisor", here, "powers", "instances"), state("account_change", here, "powers"), state("backup", here, "powers", "protected")]
     out += [state(way, here) for way in ("nfs", "smb", "snapshot", "sudo_keys", "client_root", "job", "management_controller")]
     for one in see.some("efs"):
         name = one["FileSystemId"]

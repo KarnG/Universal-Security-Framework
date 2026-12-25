@@ -374,6 +374,9 @@ class Targets:
         for uid, _ in node.users:
             self.s.repair(f"user:{place}:{uid}", f"Take the entry of the user {user(uid)} out of the ACL of {place}", "This account.", server)
 
+    def _list_decides(self, place: str) -> bool:
+        return bool(self.volumes.get(self._volume(place) or "", {}).get("list_decides"))
+
     def _pass(self, chain: list[str], realm: str, spot: Spot) -> tuple[list[Gate], Gate | None]:
         """A gate for every folder of the way, and one gate for somebody who may choose the own user number."""
         gates, folders = [], []
@@ -387,7 +390,7 @@ class Targets:
             if folder:
                 gates.append(gate)
                 folders.append(folder)
-            elif place.rpartition("/")[2] not in SNAPSHOT_NAMES:
+            elif place.rpartition("/")[2] not in SNAPSHOT_NAMES and not self._list_decides(place):
                 gates.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or "nfs"))
         complete = self.join.numbered and folders and len(folders) == len(gates)
         return gates, any_number(folders, self.s.names.local(realm[5:])) if complete else None
@@ -405,19 +408,25 @@ class Targets:
                 gates, numbers = self._pass(chain, f"host:{server}", spot)
                 facts = (*rows[:1], *(self.nodes[f] for f in chain if f in self.nodes))
                 entry = self._entry(server, share, rows)
-                self.join.offer(Offer("", (entry, *gates, *spot.gates), spot.goal, spot.way or "smb", f"opens {spot.place} through the share {share} of {server}", facts,
+                self.join.offer(Offer("", (entry, *gates, *spot.gates), spot.goal, spot.way or "smb", f"opens {spot.place} through the {'rights on the bucket' if rows[0].get('over') else 'share'} {share} of {server}", facts,
                                       password=True, numbers=self._all(numbers, (entry, *spot.gates)) if numbers else None))
         for row in self.s.gaps["share"]:
-            if self.s.computers.find(row.get("server") or server) == server:
-                self.s.give((EVERYBODY,), spot.goal, "smb", f"opens a share of {server}", row, self.s.ask(f"Who may open the shares of {server}? {row['gap']}", server, "smb"))
+            place = self.s.computers.place(row["place"]) if row.get("place") else ""
+            if self.s.computers.find(row.get("server") or server) != server or place and not self._chain(spot, place):
+                continue
+            whose = (self.s.people(self.s._realm("share", row), row["who"], row["kind"]),) if row.get("who") and row.get("kind") else ()       # a gap that names somebody says nothing about the others
+            what = f"the {'bucket' if row.get('over') else 'share'} {row['share']}" if row.get("share") else f"the shares of {server}"
+            self.join.offer(Offer("", (*whose, self.s.ask(f"Who may open {what}? {row['gap']}", server, "smb")), spot.goal, "smb", f"opens {what}", (row,), password=bool(whose)))
 
     def _entry(self, server: str, share: str, rows: list[Row]) -> Gate:
         """An entry that denies wins over every entry that allows."""
-        realm, yes, no = f"host:{server}", [], []
+        yes, no = [], []
         for row in rows:
-            key = self.s.repair(f"share:{server}:{share}:{row['kind']}:{row['who']}", f"Take {row['who']} off the list of the share {share} on {server}", "Whoever opens the share through this entry.", server) if row["allow"] else ""
+            realm = self.s._realm("share", row) if row.get("realm") else f"host:{server}"
+            key = self.s.repair(f"share:{server}:{share}:{row['kind']}:{row['who']}", f"Take the right to read the bucket {share} away from {row['who']}" if row.get("over") else f"Take {row['who']} off the list of the share {share} on {server}", "Whoever opens the share through this entry.", server) if row["allow"] else ""
             (yes if row["allow"] else no).append(self.s.people(realm, row["who"], row["kind"], key))
-        known = self.s.names.at(server)
+        apart = next((self.s.names.realm(row["realm"]) for row in rows if row.get("realm")), f"host:{server}")
+        known = self.s.names.at(apart[5:]) if apart.startswith("host:") else Some(self.s.names.real, self.s.names.all)
 
         def decide(look) -> Some:
             sure = maybe = deny = perhaps = 0

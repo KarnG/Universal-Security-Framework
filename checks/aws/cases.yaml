@@ -23,6 +23,10 @@ healthy:
   buckets: '{"Buckets": [{"Name": "example-site", "CreationDate": "2026-01-10 08:00:00+00:00", "BucketRegion": "eu-central-1"}], "Owner": {"ID": "79a59df900b949e5"}}'
   bucket_policy:
     'example-site': '{"PolicyStatus": {"IsPublic": false}}'
+  bucket_rules:
+    'example-site': '{"Policy": "{\"Version\": \"2012-10-17\", \"Statement\": [{\"Sid\": \"build\", \"Effect\": \"Allow\", \"Principal\": {\"AWS\": \"arn:aws:iam::111122223333:user/build\"}, \"Action\": \"s3:PutObject\", \"Resource\": \"arn:aws:s3:::example-site/*\"}]}"}'
+  bucket_lock:
+    'example-site': '{"ServerSideEncryptionConfiguration": {"Rules": [{"ApplyServerSideEncryptionByDefault": {"SSEAlgorithm": "AES256"}, "BucketKeyEnabled": false}]}}'
   bucket_acl:
     'example-site': '{"Owner": {"ID": "79a59df900b949e5"}, "Grants": [{"Grantee": {"Type": "CanonicalUser", "ID": "79a59df900b949e5"}, "Permission": "FULL_CONTROL"}]}'
   bucket_block:
