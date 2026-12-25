@@ -89,6 +89,11 @@ def test_an_approval_that_ended_stops_everything(box):
     assert result(box)["targets"][0]["ports"] == []
 
 
+def test_a_stop_that_would_stop_nothing_says_so(usvaf):
+    code, said = usvaf("admin", "stop")
+    assert code == 2 and "nothing was stopped" in said
+
+
 def test_the_stop_switch(box):
     box("admin", "stop")
     assert box("scan", "box")[0] == 4 and result(box)["targets"][0]["ports"] == []

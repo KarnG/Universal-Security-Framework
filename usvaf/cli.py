@@ -508,6 +508,8 @@ def _sets(given: argparse.Namespace, home: Path) -> None:
 
 def _admin(given: argparse.Namespace, home: Path) -> int:
     if given.what == "stop":
+        if not home.is_dir():
+            raise UsvafError("no_folder", f"{home} is not there, so nothing was stopped. With --home, name the folder of the run that has to stop")
         (home / policy.STOP).touch()
         print("Stopped. Nothing is asked any more, by any run. To go on: usvaf admin go")
     elif given.what == "go":
