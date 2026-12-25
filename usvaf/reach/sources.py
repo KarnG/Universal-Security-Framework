@@ -310,7 +310,8 @@ class Sources:
             self._change(row)
         for row in self.gaps["may_change"]:
             realm = self.names.realm(row.get("realm") or ANY)
-            self.join.offer(Offer("", (self.ask(f"Who may change accounts in {realm}? {row['gap']}", realm, "account_change"),), self._anybody(realm), "account_change", f"changes an account of {realm}"))
+            whose = (self.people(realm, row["who"], row["kind"]),) if row.get("who") and row.get("kind") else ()      # a gap that names somebody says nothing about the others
+            self.join.offer(Offer("", (*whose, self.ask(f"Who may change accounts in {realm}? {row['gap']}", realm, "account_change")), self._anybody(realm), "account_change", f"changes an account of {realm}"))
         self._directory_servers()
 
     def _anybody(self, realm: str, what: str = "password") -> Hat:

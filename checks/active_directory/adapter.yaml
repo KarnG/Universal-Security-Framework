@@ -19,10 +19,10 @@ values:
   config: {of: config, first: A-Za-z, chars: "A-Za-z0-9=,._-", most: 230}
 
 ask:
-  root:        {ask: "ldap:///?defaultNamingContext,configurationNamingContext,dnsHostName,supportedCapabilities?base?(objectClass=*)", as: root}
+  root:        {ask: "ldap:///?defaultNamingContext,configurationNamingContext,supportedCapabilities?base?(objectClass=*)", as: root}
   domain:      {ask: "ldap:///<base>?objectClass,objectSid,minPwdLength,lockoutThreshold,ms-DS-MachineAccountQuota,gPLink,nTSecurityDescriptor?base?(objectClass=*)", as: entries, each: root, most: 1}
   accounts:    {ask: "ldap:///<base>?sAMAccountName,sAMAccountType,objectSid,userAccountControl,accountExpires,primaryGroupID,memberOf,sIDHistory,pwdLastSet,lastLogonTimestamp,whenCreated,servicePrincipalName,msDS-SupportedEncryptionTypes,uidNumber,gidNumber,loginShell,dNSHostName,operatingSystem?sub?(|(sAMAccountType=805306368)(sAMAccountType=805306369)(sAMAccountType=805306370))", as: entries, each: root, most: 1}
-  groups:      {ask: "ldap:///<base>?sAMAccountName,objectSid,member,memberOf,gidNumber?sub?(objectClass=group)", as: entries, each: root, most: 1}
+  groups:      {ask: "ldap:///<base>?sAMAccountName,objectSid,member,memberOf,sIDHistory,gidNumber?sub?(objectClass=group)", as: entries, each: root, most: 1}
   rights:      {ask: "ldap:///<base>?objectClass,objectSid,sAMAccountName,displayName,gPLink,nTSecurityDescriptor?sub?(|(objectClass=user)(objectClass=group)(objectClass=organizationalUnit)(objectClass=container)(objectClass=groupPolicyContainer))", as: entries, each: root, most: 1}
   laps:        {ask: "ldap:///<base>?sAMAccountName?sub?(|(ms-Mcs-AdmPwdExpirationTime=*)(msLAPS-PasswordExpirationTime=*))", as: entries, each: root, most: 1}
   trusts:      {ask: "ldap:///<base>?trustPartner,trustDirection,trustType,trustAttributes?sub?(objectClass=trustedDomain)", as: entries, each: root, most: 1}
@@ -37,13 +37,11 @@ tables:
   admins: {each: accounts, from: [groups]}
 
 facts:
-  host:             {each: root}
   account:          {each: accounts}
   group:            {each: groups}
   group.everybody:  {each: root}
   member:           {each: groups, from: [accounts]}
   member.everybody: {each: accounts}
-  member.history:   {each: accounts, from: [groups]}
   may_change:       {each: domain, from: [accounts, groups, rights, templates, authorities]}
   admin:            {each: domain, from: [accounts, groups]}
   admin.computer:   {each: rights, from: [accounts, groups, domain, templates, authorities]}
@@ -172,7 +170,7 @@ checks:
     confirm: "ldapsearch -b BASE '(&(adminCount=1)(userAccountControl:1.2.840.113556.1.4.803:=65536))' dn"
     tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
     broken_by: {"accounts": ["userAccountControl: 512", "userAccountControl: 66048"]}
-    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-ADMIN-PROTECTED:
     each: admins
     object: "{dn}"
@@ -185,7 +183,7 @@ checks:
     confirm: "ldapsearch -b BASE '(cn=Protected Users)' member"
     tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
     broken_by: {"groups": ["sAMAccountName: Protected Users\nmember: CN=dana-adm,OU=Services,DC=corp,DC=example\n", "sAMAccountName: Protected Users\n"], "accounts": ["memberOf: CN=Protected Users,CN=Users,DC=corp,DC=example\n", ""]}
-    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-ADMIN-IDLE:
     each: admins
     object: "{dn}"
@@ -200,7 +198,7 @@ checks:
     broken_by: {"accounts": ["lastLogonTimestamp: 134426827902936090", "lastLogonTimestamp: 134300000000000000"]}
     also:
       - {"what": "never signed in", "change": {"accounts": ["lastLogonTimestamp: 134426827902936090\n", ""]}, "want": "fail"}
-    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-OPERATORS:
     each: groups
     object: "{dn}"
@@ -215,7 +213,7 @@ checks:
     broken_by: {"groups": ["objectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n", "member: CN=jonas,OU=Staff,DC=corp,DC=example\nobjectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n"]}
     also:
       - {"what": "a group inside it", "change": {"groups": ["objectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n", "member: CN=helpdesk,OU=Groups,DC=corp,DC=example\nobjectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n"]}, "want": "fail"}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-OPEN-READ:
     each: groups
     object: "{dn}"
@@ -283,7 +281,7 @@ checks:
     also:
       - {"what": "only the harmless half", "change": {"domain": ["JvIB", "JlUE"]}, "want": "pass"}
       - {"what": "an account of an administrator", "change": {"domain": ["JvIBAAAFADgAAAEAAAEAAACt9jERB5zREfefAMBPwtzSAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBAIA", "JlAEAAAFADgAAAEAAAEAAACt9jERB5zREfefAMBPwtzSAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmUAQA"]}, "want": "pass"}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-DOMAIN-CHANGE:
     each: domain
     from: [accounts, groups]
@@ -297,7 +295,7 @@ checks:
     confirm: dsacls BASE
     tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
     broken_by: {"domain": ["MCYAAgAA", "MCZVBAAA"]}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-ADMIN-CHANGE:
     each: rights
     from: [accounts, groups]
@@ -314,7 +312,7 @@ checks:
     also:
       - {"what": "the account of an administrator", "change": {"rights": ["FAkyAAAAAAAkAP8BDwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAP8BDwABAQAAAAAABRIAAAAAABgA/wEPAAECAAAA", "FAkyAAAAAAAkAP8BDwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCZVBAAAAAAUAP8BDwABAQAAAAAABRIAAAAAABgA/wEPAAECAAAA"]}, "want": "fail"}
       - {"what": "an ordinary group", "change": {"rights": ["Z8d8eTswJgACAAAAABQA", "Z8d8eTswJlUEAAAAABQA"]}, "want": "pass"}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-EVERYBODY-CHANGE:
     each: rights
     object: "{dn}"
@@ -342,7 +340,7 @@ checks:
     broken_by: {"rights": ["fHk7MCYAAgAAAAAY", "fHk7MCZPBAAAAAAY"]}
     also:
       - {"what": "a group that looks after computers", "change": {"rights": ["fHk7MCYAAgAAAAAY", "fHk7MCZVBAAAAAAY"]}, "want": "pass"}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-POLICY-CHANGE:
     each: rights
     from: [accounts, groups]
@@ -356,7 +354,7 @@ checks:
     confirm: "dsacls \"DN\""
     tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
     broken_by: {"rights": ["fHk7MCYAAgAAAAIk", "fHk7MCZVBAAAAAIk"]}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]
   AD-LAPS:
     each: root
     from: [accounts, laps]
@@ -407,7 +405,7 @@ checks:
     also:
       - {"what": "an administrator has to agree", "change": {"templates": ["msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: -2113929216", "msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 43\nmsPKI-Certificate-Name-Flag: 1"]}, "want": "pass"}
       - {"what": "no authority offers it", "change": {"templates": ["msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: -2113929216", "msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: 1"], "authorities": ["certificateTemplates: StaffWebAccess\n", ""]}, "want": "pass"}
-    may_miss: [accounts.a.memberof, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, groups.a.sidhistory, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
   AD-CERT-ANY:
     each: templates
     from: [authorities, accounts, groups]
@@ -422,7 +420,7 @@ checks:
     confirm: certutil -v -template NAME
     tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
     broken_by: {"templates": ["pKIExtendedKeyUsage: 1.3.6.1.5.5.7.3.2\n", "pKIExtendedKeyUsage: 2.5.29.37.0\n"]}
-    may_miss: [accounts.a.memberof, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, groups.a.sidhistory, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
   AD-CERT-AGENT:
     each: templates
     from: [authorities, accounts, groups]
@@ -437,7 +435,7 @@ checks:
     confirm: certutil -v -template NAME
     tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
     broken_by: {"templates": ["pKIExtendedKeyUsage: 1.3.6.1.5.5.7.3.2\n", "pKIExtendedKeyUsage: 1.3.6.1.4.1.311.20.2.1\n"]}
-    may_miss: [accounts.a.memberof, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, groups.a.sidhistory, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
   AD-CERT-CHANGE:
     each: templates
     from: [accounts, groups]
@@ -452,4 +450,4 @@ checks:
     confirm: certutil -v -template NAME
     tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
     broken_by: {"templates": ["lBQAAAAwAAAAAAAAAEwAAAABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYHAgAAAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBwIAAAQAnAAEAAAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYHAgAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAJQAAgABAQAAAAAABQsAAAAFADgAAAEAAAEAAABoyRAO+3jSEZDUAMBPedxVAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmAQIA", "lBQAAAAwAAAAAAAAAEwAAAABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYHAgAAAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBwIAAAQAnAAEAAAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCZVBAAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAJQAAgABAQAAAAAABQsAAAAFADgAAAEAAAEAAABoyRAO+3jSEZDUAMBPedxVAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmAQIA"]}
-    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+    may_miss: [accounts.a.memberof, accounts.a.sidhistory, groups.a.member, groups.a.memberof, groups.a.sidhistory]

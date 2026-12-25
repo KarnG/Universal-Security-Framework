@@ -44,7 +44,7 @@ def read_root(raw: str) -> list[dict]:
         raise Odd("this is no Active Directory domain controller")
     if not a.get("defaultnamingcontext") or not a.get("configurationnamingcontext"):
         raise Odd("the server does not say which domain it holds")
-    return [{"base": a["defaultnamingcontext"][0], "config": a["configurationnamingcontext"][0], "server": a.get("dnshostname", [None])[0]}]
+    return [{"base": a["defaultnamingcontext"][0], "config": a["configurationnamingcontext"][0]}]
 
 
 # ---- one entry
@@ -294,6 +294,7 @@ def powers(text: str, kind: str) -> tuple[tuple[str, str, str], ...]:
 
 WELL_KNOWN = {"S-1-1-0": "Everyone", "S-1-5-7": "Anonymous", "S-1-5-11": "Authenticated Users", "S-1-5-32-545": "Users", "S-1-5-18": "SYSTEM", "S-1-5-9": "Enterprise Domain Controllers"}
 NOBODY = {"S-1-5-18", "S-1-5-9", "S-1-3-0", "S-1-3-1", "S-1-5-10", "S-1-5-17", "S-1-5-19", "S-1-5-20"}      # the system, domain controllers, the creator, the entry itself, services
+BY_NAME = {"everyone": "S-1-1-0", "anonymous logon": "S-1-5-7", "authenticated users": "S-1-5-11", "interactive": "S-1-5-4", "network": "S-1-5-2", "enterprise domain controllers": "S-1-5-9", "iusr": "S-1-5-17"}
 ADMINS = ("-512", "-519", "-518")                    # Domain Admins, Enterprise Admins, Schema Admins
 MACHINES = ("-516", "-521", "-498")                  # domain controllers
 HELPERS = {"548": "Account Operators", "549": "Server Operators", "550": "Print Operators", "551": "Backup Operators"}
@@ -313,8 +314,10 @@ def _in_domain(sid: str, ends: tuple[str, ...]) -> bool:
 
 
 def _foreign(dn: str) -> str:
+    """The SID of a member that has no entry of its own in this domain. The few that every Windows knows may stand there by name."""
     found = re.match(r"cn=(s-1-[0-9-]+),cn=foreignsecurityprincipals,", dn)
-    return found[1].upper() if found else ""
+    known = re.match(r"cn=([a-z ]+),cn=wellknown security principals,cn=configuration,", dn)
+    return found[1].upper() if found else BY_NAME.get(known[1], "") if known else ""
 
 
 @lru_cache(maxsize=2)
@@ -341,6 +344,9 @@ def people(see) -> People:
         for dn in _values(row, "memberof"):      # the other side of the same thing, for a group whose list is not shown
             if group := out.by_dn.get(_dn(dn)):
                 out.inside[group].add(sid)
+        for text in _values(row, "sidhistory"):      # an old SID counts at every sign-in as if the account still had it
+            if (old := sid_of(text)) in out.inside:
+                out.inside[old].add(sid)
     return out
 
 
@@ -368,10 +374,11 @@ def rulers(see) -> set[str]:
     return found
 
 
+@lru_cache(maxsize=2)
 def everyone_read(see) -> None:
     """Raises when a list is not complete: who is no administrator can only be said when all of them were seen."""
-    see.all("groups")
-    see.all("accounts")
+    if not see.all("groups") or not see.all("accounts"):
+        raise NotProved("no accounts or no groups were read")
     if people(see).hidden:
         raise NotProved(f"not every account and group shows who it is: {people(see).hidden[0]}")
 
@@ -399,10 +406,6 @@ def outsiders(row, see, kind: str, of: tuple[str, ...] = ()) -> list[str]:
 
 
 # ---- facts: accounts and groups
-
-
-def fact_host(row, see) -> dict:
-    return {"host": see.one("target")["name"], "names": [row["server"].lower()], "addresses": []}
 
 
 def fact_account(row, see) -> dict:
@@ -442,13 +445,6 @@ def fact_member(row, see) -> list[dict]:
     return out
 
 
-def fact_member_history(row, see) -> list[dict]:
-    """A SID from an earlier domain counts at every sign-in as if the account still had it."""
-    known = people(see).by_sid
-    old = [sid_of(text) for text in _values(row, "sidhistory")]
-    return [{"realm": _realm(row), "group": known[sid][0], "who": _name(row), "kind": "account"} for sid in old if known.get(sid, ("", ""))[1] == "group"]
-
-
 # ---- facts: who may change whom
 
 
@@ -469,6 +465,41 @@ def _nobody(see, sid: str) -> bool:
 
 
 @lru_cache(maxsize=2)
+def _false_names(see) -> tuple[dict[str, list[str]], int]:
+    """Template -> the SIDs that get a certificate in any name with it. And how many templates could not be read."""
+    out, odd = {}, 0
+    for row in see.some("templates"):
+        try:
+            if _is_offered(row, see) and _signs_in(row) and _names_others(row) and not _is_checked(row):
+                out[row["a.cn"][0]] = [sid for sid, good, _ in powers(_text(row, "ntsecuritydescriptor"), "pkicertificatetemplate") if good in ("all", ENROLL, AUTO_ENROLL)]
+        except NotProved:
+            odd += 1
+    return out, odd
+
+
+class Entry(NamedTuple):
+    dn: str
+    kind: str
+    name: str                                   # of an account or a group
+    closed: bool
+    powers: tuple[tuple[str, str, str], ...]
+
+
+@lru_cache(maxsize=2)
+def _entries(see) -> tuple[list[Entry], int]:
+    """All entries with their rights, computers left out, and how many could not be read. One odd entry does not hide the others."""
+    out, odd = [], 0
+    for row in see.some("rights"):
+        try:
+            if (kind := kind_of(row)) != "computer":
+                text = _text(row, "ntsecuritydescriptor")
+                out.append(Entry(_dn(row["dn"]), kind, _name(row) if kind in ("user", "group") else "", rights_of(text).closed, powers(text, kind)))
+        except NotProved:
+            odd += 1
+    return out, odd
+
+
+@lru_cache(maxsize=2)
 def masters(see) -> dict[str, str]:
     """SIDs that can make themselves administrators of the whole domain, and how."""
     out: dict[str, str] = {}
@@ -479,17 +510,15 @@ def masters(see) -> dict[str, str]:
             if good == "all":
                 out.setdefault(sid, f"{how} on the domain")
         out |= {sid: "copies all password hashes" for sid, good in copies.items() if {COPY, COPY_SECRETS} <= good and sid not in out}
-    for row in see.some("rights"):
-        if _dn(row["dn"]).startswith("cn=adminsdholder,cn=system,"):
-            for sid, good, how in powers(_text(row, "ntsecuritydescriptor"), "container"):
+    for entry in _entries(see)[0]:
+        if entry.dn.startswith("cn=adminsdholder,cn=system,"):
+            for sid, good, how in entry.powers:
                 if good == "all":
                     out.setdefault(sid, f"{how} on AdminSDHolder, which hands its rights to all administrators")
     out |= {sid: "administrators of the domain" for sid in _tops(see) if sid not in out}
-    for row in see.some("templates"):
-        if row.maybe("a.ntsecuritydescriptor") and _is_offered(row, see) and _signs_in(row) and _names_others(row) and not _is_checked(row):
-            for sid, good, _ in powers(_text(row, "ntsecuritydescriptor"), "pkicertificatetemplate"):
-                if good in ("all", ENROLL, AUTO_ENROLL):
-                    out.setdefault(sid, f"asks for a certificate in the name of anybody with the template {row['a.cn'][0]}")
+    for name, sids in _false_names(see)[0].items():
+        for sid in sids:
+            out.setdefault(sid, f"asks for a certificate in the name of anybody with the template {name}")
     return {sid: how for sid, how in out.items() if not _nobody(see, sid)}
 
 
@@ -498,44 +527,42 @@ MOST_NAMES = 100      # for one group and one kind of change; the rest is one ro
 
 def _below(see) -> dict[str, list[tuple[str, str]]]:
     """Entry -> the people and groups below it that take over its rights: (kind, name)."""
-    closed, things = set(), []
-    for row in see.some("rights"):
-        if text := (row.maybe("a.ntsecuritydescriptor") or [""])[0]:
-            dn, kind = _dn(row["dn"]), kind_of(row)
-            if rights_of(text).closed:
-                closed.add(dn)
-            if kind in ("user", "group"):
-                things.append((dn, kind, _name(row)))
+    entries_ = _entries(see)[0]
+    closed = {entry.dn for entry in entries_ if entry.closed}
     out: dict[str, list[tuple[str, str]]] = {}
-    for dn, kind, name in things:
-        if dn not in closed:
-            for above in _above(dn):
-                out.setdefault(above, []).append((kind, name))
+    for entry in entries_:
+        if entry.name and not entry.closed:
+            for above in _above(entry.dn):
+                out.setdefault(above, []).append((entry.kind, entry.name))
                 if above in closed:
                     break
     return out
 
 
+def _is_off(row, see) -> bool:
+    try:
+        return not _active(row, see)
+    except NotProved:
+        return False
+
+
 def _changes(see) -> dict[tuple[str, str], dict[tuple[str, str], str]]:
     """(who, kind) -> (what, name) -> how, for all who do not rule the domain anyway."""
     top, below = masters(see), _below(see)
-    asleep = {_name(row) for row in see.some("accounts") if row.maybe("a.useraccountcontrol") and row.maybe("a.samaccountname") and not _active(row, see)}
+    asleep = {_name(row) for row in see.some("accounts") if row.maybe("a.samaccountname") and _is_off(row, see)}
     out: dict[tuple[str, str], dict[tuple[str, str], str]] = {}
-    for row in see.some("rights"):
-        kind, text = kind_of(row), (row.maybe("a.ntsecuritydescriptor") or [""])[0]
-        if kind == "computer" or not text:
-            continue
-        for sid, good, how in powers(text, kind):
+    for entry in _entries(see)[0]:
+        for sid, good, how in entry.powers:
             if sid in top or sid != "S-1-5-10" and _nobody(see, sid):
                 continue
-            targets = [(kind, _name(row))] if kind in ("user", "group") else below.get(_dn(row["dn"]), []) if good == "all" else []
+            targets = [(entry.kind, entry.name)] if entry.name else below.get(entry.dn, []) if good == "all" else []
             for what, name in targets:
                 if name in asleep:
                     continue
                 who = (name, "account") if sid == "S-1-5-10" else _who(see, sid)
                 for change in ALL_OF[what] if good == "all" else (good,):
                     if change in ALL_OF[what] and (who[0] != name or change != "password"):
-                        out.setdefault(who, {}).setdefault((change, name), how if kind == what else f"{how} on {row['dn'][:60]}")
+                        out.setdefault(who, {}).setdefault((change, name), how if entry.name else f"{how} on {entry.dn[:60]}")
     return out
 
 
@@ -552,9 +579,8 @@ def fact_may_change(row, see) -> list[dict]:
             if count[what] <= MOST_NAMES:
                 out.append({"realm": realm, "who": who, "kind": kind, "what": what, "name": name, "how": how})
         out += [{"realm": realm, "who": who, "kind": kind, "what": what, "gap": f"{who} may change {what} of {number - MOST_NAMES} more, which are not listed one by one"} for what, number in count.items() if number > MOST_NAMES]
-    hidden = sum(1 for one in see.some("rights") if not one.maybe("a.ntsecuritydescriptor"))
-    if hidden:
-        out.append({"realm": realm, "gap": f"the rights on {hidden} entries are hidden from this account"})
+    for number, what in ((_entries(see)[1], "entries"), (_false_names(see)[1], "certificate templates")):
+        out += [{"realm": realm, "gap": f"the rights on {number} {what} are hidden from this account, or have an unknown form"}] if number else []
     try:
         for name in ("rights", "accounts", "groups", "templates", "authorities"):
             see.all(name)
@@ -572,6 +598,19 @@ def _windows(row) -> bool:
 
 def _host(row) -> str:
     return (_values(row, "dnshostname") or [_name(row).rstrip("$")])[0].lower()
+
+
+@lru_cache(maxsize=2)
+def _windows_computers(see) -> dict[str, str]:
+    """DN and name of all that are in use. An entry that hides one of these is left out here, `runs` says so."""
+    out = {}
+    for row in see.some("accounts"):
+        try:
+            if not _is_person(row) and _windows(row) and _active(row, see):
+                out[_dn(row["dn"])] = _host(row)
+        except NotProved:
+            continue
+    return out
 
 
 def fact_admin(row, see) -> list[dict]:
@@ -592,20 +631,20 @@ def fact_runs(row, see) -> dict:
 
 def fact_admin_computer(row, see) -> list[dict]:
     """Whoever may write the entry of a Windows computer lets an account of their own act there for an administrator."""
-    if kind_of(row) != "computer" or not (own := [one for one in see.some("accounts") if one["dn"] == row["dn"]]) or not _windows(own[0]):
+    if kind_of(row) != "computer" or not (host := _windows_computers(see).get(_dn(row["dn"]))):
         return []
     out = {}
     for sid, good, how in powers(_text(row, "ntsecuritydescriptor"), "computer"):
         if good in ("all", "computer") and sid not in masters(see) and not _nobody(see, sid):
             out.setdefault(_who(see, sid), how)
-    return [{"system": _host(own[0]), "who": who, "kind": kind, "how": f"{how} on its entry in the directory"} for (who, kind), how in out.items()]
+    return [{"system": host, "who": who, "kind": kind, "how": f"{how} on its entry in the directory"} for (who, kind), how in out.items()]
 
 
 def _linked(row, see) -> list[str]:
     """The Windows computers that follow this policy, through a link that is switched on. Links at sites are not read."""
     mark = re.compile(r"\[ldap://" + re.escape(_dn(row["dn"])) + r";[02]\]")
     places = {_dn(one["dn"]) for name in ("domain", "rights") for one in see.some(name) if any(mark.search(link.lower()) for link in _values(one, "gplink"))}
-    return sorted({_host(one) for one in see.some("accounts") if not _is_person(one) and _windows(one) and _active(one, see) and places & set(_above(_dn(one["dn"])))})
+    return sorted({host for dn, host in _windows_computers(see).items() if places & set(_above(dn))}) if places else []
 
 
 def _policy(row, see) -> tuple[str, list[str]] | None:
@@ -786,12 +825,18 @@ def ad_trust_sid(row, see) -> Judged | None:
 # ---- checks: rights
 
 
+@lru_cache(maxsize=2)
+def _servers(see) -> set[str]:
+    """SIDs of the domain controllers and their groups."""
+    return within(see, tuple(sid for sid in people(see).by_sid if _in_domain(sid, MACHINES)))
+
+
 def _controlled(row, see) -> tuple[str, bool]:
     """The kind of an entry, and whether the whole domain depends on it."""
     kind, dn = kind_of(row), _dn(row["dn"])
     if kind in ("user", "group", "computer"):
         sid = sid_of(_text(row, "objectsid"))
-        return kind, sid in rulers(see) or _in_domain(sid, MACHINES) or kind == "computer" and sid in within(see, tuple(s for s in people(see).by_sid if _in_domain(s, MACHINES)))
+        return kind, sid in rulers(see) or sid in _servers(see)
     return kind, dn.startswith(("cn=adminsdholder,cn=system,", "ou=domain controllers,"))
 
 
