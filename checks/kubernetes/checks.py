@@ -245,6 +245,12 @@ def _gives_out(rules: list[dict]) -> bool:
     return any(_may(rules, {"bind"}, RBAC, "clusterroles", name) for name in ("cluster-admin", "admin", "edit"))
 
 
+def _fills(rules: list[dict], resource: str) -> bool:
+    """May write rights into a role that it does not have itself: into every role, or into a named one."""
+    both = _names(rules, {"escalate"}, RBAC, resource) | _names(rules, CHANGE, RBAC, resource)
+    return any(_may(rules, {"escalate"}, RBAC, resource, name) and _may(rules, CHANGE, RBAC, resource, name) for name in (None, *both))
+
+
 def _starts(rules: list[dict], space: str) -> str:
     """May start a pod in this namespace, by one way or the other. Whoever may give out all rights of the namespace may too."""
     if _may(rules, {"create"}, "", "pods"):
@@ -252,7 +258,7 @@ def _starts(rules: list[dict], space: str) -> str:
     for group, kind in WORKLOADS:
         if _may(rules, {"create", *CHANGE}, group, kind) or kind != "jobs" and _names(rules, CHANGE, group, kind):      # the program of a job that is there cannot be changed
             return f"may start pods through {kind}"
-    if _may(rules, CHANGE, RBAC, "roles") and _may(rules, {"escalate"}, RBAC, "roles") or _may(rules, {"create", *CHANGE}, RBAC, "rolebindings") and (_gives_out(rules) or _may(rules, {"bind"}, RBAC, "roles")):
+    if _fills(rules, "roles") or _may(rules, {"create", *CHANGE}, RBAC, "rolebindings") and (_gives_out(rules) or _may(rules, {"bind"}, RBAC, "roles")):
         return "may give itself all rights there"
     return ""
 
@@ -277,8 +283,8 @@ def _rules_all(rules: list[dict], minor: int) -> str:
     """What makes somebody the administrator of the whole cluster, when it holds in the whole cluster. After the maker's list of rights that lead further."""
     if _may(rules, {"*"}, "*", "*"):
         return "may do everything"
-    if _may(rules, {"escalate"}, RBAC, "clusterroles") and _may(rules, CHANGE, RBAC, "clusterroles"):
-        return "may give its own role all rights"
+    if _fills(rules, "clusterroles"):
+        return "may write all rights into a role"
     if _gives_out(rules) and _may(rules, {"create", *CHANGE}, RBAC, "clusterrolebindings"):
         return "may give everybody every role"
     if _may(rules, {"impersonate"}, "", "users"):

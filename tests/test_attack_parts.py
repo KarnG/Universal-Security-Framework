@@ -48,6 +48,8 @@ def test_whoever_changes_one_deployment_starts_any_program_with_it(verbs):
     ('{"verbs":["impersonate"],"apiGroups":[""],"resources":["serviceaccounts"],"resourceNames":["clusterrole-aggregation-controller"]}', "kube1"),
     ('{"verbs":["impersonate"],"apiGroups":[""],"resources":["users"],"resourceNames":["kube-apiserver-kubelet-client"]}', "kube1"),
     ('{"verbs":["impersonate"],"apiGroups":[""],"resources":["users"],"resourceNames":["petra"]}', None),
+    ('{"verbs":["escalate","update"],"apiGroups":["rbac.authorization.k8s.io"],"resources":["clusterroles"],"resourceNames":["run-programs"]}', "kube1"),
+    ('{"verbs":["escalate"],"apiGroups":["rbac.authorization.k8s.io"],"resources":["clusterroles"],"resourceNames":["run-programs"]},{"verbs":["update"],"apiGroups":["rbac.authorization.k8s.io"],"resources":["clusterroles"],"resourceNames":["view"]}', None),
     ('{"verbs":["patch"],"apiGroups":["apps"],"resources":["statefulsets"],"resourceNames":["report-0"]}', "namespace beta of kube1"),
     ('{"verbs":["patch"],"apiGroups":["apps"],"resources":["statefulsets"],"resourceNames":["elsewhere"]}', None),
 ])
