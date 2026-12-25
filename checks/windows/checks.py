@@ -12,7 +12,7 @@ from usvaf.readers import Odd
 from usvaf.shared import directory, is_everybody, some
 from usvaf.truth import Judged, NotProved
 
-ADMINS, BACKUP, DESKTOP = "S-1-5-32-544", "S-1-5-32-551", "S-1-5-32-555"
+ADMINS, BACKUP, DESKTOP, REMOTE = "S-1-5-32-544", "S-1-5-32-551", "S-1-5-32-555", "S-1-5-32-580"       # REMOTE: Remote Management Users
 SIGNED_IN = {"S-1-5-4", "S-1-5-2", "DU", "DG", "DC"}        # whoever signed in at the screen or over the network, and the domain's own short names
 SHORT = {"WD": "S-1-1-0", "AU": "S-1-5-11", "BU": "S-1-5-32-545", "BG": "S-1-5-32-546", "AN": "S-1-5-7", "BA": ADMINS, "SY": "S-1-5-18", "LS": "S-1-5-19", "NS": "S-1-5-20", "IU": "S-1-5-4",
          "NU": "S-1-5-2", "CO": "S-1-3-0", "CG": "S-1-3-1", "BO": BACKUP, "RD": DESKTOP, "PU": "S-1-5-32-547", "SO": "S-1-5-32-549", "AO": "S-1-5-32-548", "PO": "S-1-5-32-550", "SU": "S-1-5-6"}
@@ -197,10 +197,15 @@ def _is_folder(share) -> bool:
 # ---- facts
 
 
-def _nobody_else_signs_in(see) -> bool:
-    """Only administrators may open a desktop here. Then whoever has no share has no way to the files."""
-    found, desktop = see.some("user_rights", right="SeRemoteInteractiveLogonRight"), see.some("members", group_sid=DESKTOP)
-    return len(found) == 1 and set(found[0]["who"]) <= {ADMINS, DESKTOP} and any(one["sid"] == DESKTOP for one in see.some("groups")) and not desktop and bool(see.some("members"))
+def _only_a_file_server(system, see) -> bool:
+    """A server with shares on which only administrators may open a desktop or a remote PowerShell. Whoever stands in front of its screen is left out."""
+    try:
+        found, groups, members = see.all("user_rights", right="SeRemoteInteractiveLogonRight"), {one["sid"] for one in see.all("groups")}, see.all("members")
+    except NotProved:
+        return False        # a list is missing, but the computer itself is known
+    inside = {one["group_sid"] for one in members}
+    return (system["role"] != "client" and any(_is_folder(share) for share in see.some("shares")) and len(found) == 1 and set(found[0]["who"]) <= {ADMINS, DESKTOP}
+            and ADMINS in inside and DESKTOP in groups and not inside & {DESKTOP, REMOTE})
 
 
 def fact_host(system, see) -> dict:
@@ -208,7 +213,7 @@ def fact_host(system, see) -> dict:
     addresses = [one for one in system["addresses"] if not one.lower().startswith(("fe80:", "127.", "::1", "169.254."))]
     names = {system["name"], system["dns_name"], *([f"{system['dns_name']}.{system['domain']}"] if joined else [])}
     return {"host": _host(see), "names": sorted({name.lower() for name in names} - {_host(see).lower()}), "addresses": addresses, "own_accounts_only": not joined, "two_lists": True, **({"asks": [directory(system["domain"])]} if joined else {}),
-            **({"serves_files": True} if _nobody_else_signs_in(see) else {})}
+            **({"serves_files": True} if _only_a_file_server(system, see) else {})}
 
 
 def fact_account(row, see) -> dict:

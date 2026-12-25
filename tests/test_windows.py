@@ -242,6 +242,21 @@ def test_whoever_may_open_a_desktop_on_the_server_is_a_question():
     assert said["people"] == [] and "jonas" in names(said["possible"]) and any("sign in" in q["question"] for q in said["questions"]), said
 
 
+def test_somebody_who_may_use_remote_powershell_is_a_question():
+    joined = MEMBER + ', "who": "WinNT://CORP/jonas", "sid": "S-1-5-21-700-800-900-2002", "kind": "User"},\n' + MEMBER
+    said = office({**CLOSED, "members": [(MEMBER, joined.replace("Users", "Remote Management Users", 1).replace("S-1-5-32-545", "S-1-5-32-580", 1))]})
+    assert said["people"] == [] and "jonas" in names(said["possible"]), said
+
+
+def test_a_missing_list_does_not_hide_the_computer():
+    answers = cases.answers_of(WINDOWS, FUNCTIONS, WINDOWS.cases["healthy"])
+    for name in ("user_rights", "members", "groups"):
+        answers[name] = {"state": "ended", "code": 1, "bodies": [""], "why": "needs administrator rights"}
+    facts = Bench(WINDOWS, FUNCTIONS, cases.target_of(WINDOWS), answers).judge()["facts"]
+    assert [row.get("serves_files") for table, row in facts if table == "host" and "gap" not in row] == [None]
+    assert [row["gap"] for table, row in facts if table == "admin"], "nobody says that the administrators are unknown"
+
+
 def test_shadow_copies_and_nfs_stay_questions():
     """Older states of the folder keep their old rights, and nobody asked the service for NFS whom it lets in."""
     said = office({**CLOSED, "shadows": [("[]", '[{"on": "2026-12-01", "over_smb": true}]')]})

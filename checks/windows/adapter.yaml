@@ -34,7 +34,7 @@ ask:
   shadows:      {ask: shadows, as: rows}
 
 facts:
-  host:         {each: system, from: [target, user_rights, groups, members]}
+  host:         {each: system, from: [target, user_rights, groups, members, shares]}
   account:      {each: accounts, from: [target]}
   group:        {each: groups, from: [target]}
   member:       {each: members, from: [target, system, accounts, groups]}
