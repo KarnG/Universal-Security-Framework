@@ -54,6 +54,18 @@ def leave(group: Group) -> str:
     return f"leave:{group[0]}/{group[1]}"
 
 
+def plain_address(name: str) -> str:
+    """One way to write a name or an address: 2001:DB8:0:0::5 and 2001:db8::5 are the same, and so are ::ffff:10.0.0.5 and 10.0.0.5."""
+    name = name.lower()
+    if ":" not in name:
+        return name
+    try:
+        address = ipaddress.IPv6Address(name.partition("%")[0].strip("[]"))
+    except ValueError:
+        return name
+    return str(address.ipv4_mapped or address)
+
+
 class Computers:
     """Every computer once, whatever name or address somebody used for it."""
 
@@ -70,8 +82,8 @@ class Computers:
         for row in told:
             self._add_told(row, told, tables)
         for row in tables.rows["mount"]:      # the name in a mount belongs to whoever has the address that it was mounted from
-            if row.get("address") in self.alias:
-                self.alias.setdefault(row["place"].partition(":")[0], self.alias[row["address"]])
+            if row.get("address") and plain_address(row["address"]) in self.alias:
+                self.alias.setdefault(row["place"].partition(":")[0], self.alias[plain_address(row["address"])])
         for row in tables.gaps["host"]:
             if row.get("host"):
                 self._add({"names": [], "addresses": [], **{k: v for k, v in row.items() if v is not None}}, tables)
@@ -103,7 +115,16 @@ class Computers:
     def _add_told(self, row: Row, told: list[Row], tables: Tables) -> None:
         """A cloud, a hypervisor or a cluster speaks about a computer that may have been read itself. An address that both know joins them,
         then a name. Two machines of one cloud may have the same address, and a name may be a mere label: then nothing is joined."""
-        met = {self.alias[a.lower()] for a in row["addresses"] if a.lower() in self.alias}
+        heard = [plain_address(a) for a in row["addresses"]]
+        met = {self.alias[a] for a in heard if a in self.alias}
+        if len(met) > 1:        # an address that moves between two servers, or one that both have for themselves: more addresses in common decide
+            shared = {host: sum(str(a) in heard for a in self.addresses[host]) for host in met}
+            best = [host for host in met if shared[host] == max(shared.values())]
+            if len(best) == 1:
+                met = set(best)
+            else:
+                tables.loose["addresses that two machines have"].add(f"{row['host']} may be {' or '.join(sorted(best))}")
+                self.doubtful |= {*best, row["host"].lower()}
         named = {self.alias[n.lower()] for n in (row["host"], *row["names"]) if n.lower() in self.alias}
         twice = {a for other in told if other["host"] != row["host"] and other.get("at") == row.get("at") for a in other["addresses"]} & set(row["addresses"])
         known = met or {host for host in named if not (self.addresses[host] and row["addresses"])}
@@ -116,7 +137,8 @@ class Computers:
         self._add(row, tables)      # nobody knows it, or two computers claim it, and that is told there
 
     def find(self, name: str) -> str:
-        return self.alias.get(name.lower(), name.lower())
+        name = plain_address(name)
+        return self.alias.get(name, name)
 
     def place(self, place: str) -> str:
         server, _, path = place.partition(":")
