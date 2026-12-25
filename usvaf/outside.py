@@ -84,7 +84,7 @@ def _ask(order: dict, locked: bool, stop: Callable[[], bool]) -> dict:
         raise UsvafError("asker_failed", f"the questions to open ports came to no end ({why or 'odd answer'})") from None
 
 
-def _without_lock(argv: list[str], text: bytes, seconds: float, stop: Callable[[], bool]) -> tuple[int, bytes, str]:
+def _without_lock(argv: list[str], text: bytes | None, seconds: float, stop: Callable[[], bool]) -> tuple[int, bytes, str]:
     end = time.monotonic() + seconds
     with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}) as process:
         while True:
@@ -92,6 +92,7 @@ def _without_lock(argv: list[str], text: bytes, seconds: float, stop: Callable[[
                 out = process.communicate(text, timeout=0.5)[0]
                 return process.returncode, out, ""
             except subprocess.TimeoutExpired:
+                text = None         # it has the order already, and a second one is an error
                 if why := "stopped" if stop() else "time" if time.monotonic() > end else "":
                     process.kill()
                     return 1, b"", why

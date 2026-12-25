@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from ..asking import web
-from ..asking.line import Line, Pace, Silent
+from ..asking.line import Line, Pace, Silent, Trouble
 from ..asking.registry import ODD
 from ..asking.udp import read_one
 
@@ -69,11 +69,13 @@ class Way(NamedTuple):
 
 
 def _line(address: str, at: str, spot: Spot) -> Line:
+    """The address that was approved. A name only goes into the request."""
     try:
-        name = "" if ipaddress.ip_address(at) else ""
+        ipaddress.ip_address(at)
+        at = ""
     except ValueError:
-        name = at
-    return Line(address, spot.port, Pace(5, SECONDS), name=name, tls=spot.tls)
+        pass
+    return Line(address, spot.port, Pace(5, SECONDS), name=at, tls=spot.tls)
 
 
 def _limit(page: web.Page) -> Answer | None:
@@ -128,8 +130,6 @@ NOT_CLOSED = "the session could not be closed and ends by its own time"
 
 
 def _quietly(end: Callable[[], bool]) -> bool:
-    from ..asking.line import Trouble
-
     try:
         return end()
     except (Trouble, *ODD):

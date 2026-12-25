@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, access, cage, config, engine, finding, imports, known_holes, policy, setup, tools
+from . import __version__, access, cage, config, engine, finding, imports, known_holes, passwords, policy, setup, tools
 from .config import MAY, Config, Target
 from .gateway import Gateway, port_of
 from .keys import open_log, signer
@@ -84,6 +84,7 @@ def _parser() -> argparse.ArgumentParser:
     approve.add_argument("--network", action="append", default=[], help="addresses that names may lead to")
     approve.add_argument("--reference", default="", help="ticket or contract")
     approve.add_argument("--by", default="", help="who allowed it")
+    approve.add_argument("--unattended", action="store_true", help="default-passwords also in runs without a person, for example every week")
     approve.add_argument("--end", metavar="ID", help="end this approval now")
     approve.add_argument("--list", action="store_true")
 
@@ -96,6 +97,8 @@ def _parser() -> argparse.ArgumentParser:
     new.add_argument("--user", default="")
     new.add_argument("--key-file", default="")
     new.add_argument("--secret-fd", type=int, help="read the secret from this open file, for a secret manager")
+    change = credential.add_parser("passphrase", help="change the passphrase. The old one opens nothing any more, except older copies of the file")
+    change.add_argument("--new-fd", type=int, help="read the new one from this open file, for a password manager")
     credential.add_parser("list")
     credential.add_parser("remove").add_argument("name")
     allow = credential.add_parser("allow")
@@ -203,15 +206,16 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     if given.mode == "outside":
         only &= {name for name, adapter in known.items() if adapter.over in engine.WITHOUT_LOGIN}
     log = open_log(home)
+    attended = given.passphrase_fd is None and sys.stdin.isatty()
     if given.dry_run:
-        for row in engine.Run(settings, log, known, depth=given.depth, only=only).plan(targets):
+        for row in engine.Run(settings, log, known, depth=given.depth, only=only, attended=attended).plan(targets):
             print(f"{row['target']}, {row['adapter']}: " + (f"refused, {row['refused']}" if row["refused"] else f"{len(row['questions'])} questions"))
-            print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] not in ("service", "places") else "", end="")
+            print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] not in ("service", "places", "passwords") else "", end="")
         print("Nothing was sent.")
         return 0
     imports.stored(home)        # a damaged one is named now, not after an hour of work
     needs = any(target.login for target in targets) and any(known[name].over not in engine.WITHOUT_LOGIN for name in only)
-    run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True))
+    run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True), attended=attended)
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
     result["homes"] = [row for row in homes.newest(home) if row["target"] in [target["name"] for target in result["targets"]]]
@@ -347,7 +351,9 @@ def _approve(given: argparse.Namespace, home: Path) -> int:
     may = given.may or ["services", "login"]
     if not given.targets and set(may) != {"find"}:
         raise UsvafError("nothing_to_do", "name the systems: usvaf approve NAME ...")
-    row = setup.approve(home, given.targets, may, given.days, given.depth, given.reference, given.network, given.by)
+    if passwords.ACTION in may and not given.by.strip():
+        raise UsvafError("no_name", "somebody has to answer for tries with a password: say who allowed it, with --by NAME")
+    row = setup.approve(home, given.targets, may, given.days, given.depth, given.reference, given.network, given.by, {"unattended": True} if given.unattended else None)
     open_log(home).write("approved", by=row["by"], approval=row["id"], detail=row)
     print(f"Approval {row['id']}, valid until {row['until']}: " + "; ".join(MAY[word] for word in row["may"]))
     return 0
@@ -360,6 +366,11 @@ def _credential(given: argparse.Namespace, home: Path) -> int:
         vault = Vault.create(home / "vault", ask_passphrase(given.passphrase_fd, new=True))
     else:
         vault = _vault(given, home)
+    if given.what == "passphrase":
+        vault.change_passphrase(ask_passphrase(given.new_fd, new=True))
+        open_log(home).write("passphrase changed", by=getpass.getuser())
+        print("The passphrase is changed. Copies of ~/.usvaf/vault that were made before still open with the old one, so delete them or make new ones. A file for weekly runs needs the new one too.")
+        return 0
     if given.what == "add":
         settings = config.load(home)
         if unknown := set(given.targets) - set(settings.targets):

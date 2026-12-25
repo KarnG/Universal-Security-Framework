@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import __version__, cage, known_holes, outside, policy, reach
+from . import __version__, cage, known_holes, outside, passwords, policy, reach
 from .audit import AuditLog
 from .config import DEPTHS, SETS, Approval, Config, Target, all_sets
 from .evidence import Evidence
@@ -27,7 +27,7 @@ from .util import Denied, UsvafError, iso, load_yaml, now, plain
 from .vault import Vault
 
 AT_ONCE = 4
-WITHOUT_LOGIN = {"service": 0, "tool": 1, "places": 2}       # and their order: a tool only gets ports that our own look found open
+WITHOUT_LOGIN = {"service": 0, "tool": 1, "places": 2, "passwords": 3}       # and their order: a tool only gets ports that our own look found open
 MOST_ROUNDS = 1000
 BUILT_IN = Path(__file__).resolve().parent.parent / "checks"
 Say = Callable[[str], None]
@@ -57,6 +57,7 @@ class Seen:
     open_ports: list[dict] = field(default_factory=list)        # for the tools
     answers: dict = field(default_factory=dict)                 # of the look from outside, for the look into open places
     places: list[dict] = field(default_factory=list)            # what was visited there, without anything private
+    first_passwords: list[dict] = field(default_factory=list)   # which accounts got the maker's first password, and what came of it
 
     @property
     def assessed(self) -> bool:
@@ -91,9 +92,10 @@ def _set_for(classes: Iterable[str]) -> str:
 
 
 class Run:
-    def __init__(self, config: Config, log: AuditLog, known: dict[str, Adapter], *, vault: Vault | None = None, depth: str = "standard", only: set[str] | None = None, say: Say = lambda text: None):
+    def __init__(self, config: Config, log: AuditLog, known: dict[str, Adapter], *, vault: Vault | None = None, depth: str = "standard", only: set[str] | None = None, say: Say = lambda text: None, attended: bool = False):
         self.config, self.log, self.known, self.depth, self.only, self.say = config, log, known, depth, only or set(), say
         self.name = f"{now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        self.attended = attended        # a person sits at the terminal. Nobody means: no first password is tried, unless the approval allows that
         self.whole_lists: dict[str, str] = {}        # all known holes of a target, as a file beside the report
         self.began = now()
         self.elsewhere = places_elsewhere(config)      # folders of important data on servers that live inside a storage system
@@ -107,13 +109,13 @@ class Run:
         out = []
         for target in targets:
             for adapter in self._adapters(target):
-                action = "file" if adapter.over == "file" else "open-places" if adapter.over == "places" else "services" if adapter.over in WITHOUT_LOGIN else "login"
+                action = "file" if adapter.over == "file" else "open-places" if adapter.over == "places" else passwords.ACTION if adapter.over == "passwords" else "services" if adapter.over in WITHOUT_LOGIN else "login"
                 row = {"target": target.name, "adapter": adapter.name, "over": adapter.over, "refused": "", "questions": []}
                 try:
                     if adapter.over == "file":
                         Evidence(target, adapter, self.depth, self.config.folder, self.began)
                     else:
-                        policy.address_of(target, policy.permit(self.config, target, action, self.depth))
+                        policy.address_of(target, passwords.allowed(self.config, target, self.attended) if adapter.over == "passwords" else policy.permit(self.config, target, action, self.depth))
                     if action == "login" and not target.login:
                         raise Denied("no_credential", "no credential is named for this target (`login`)")
                     row["questions"] = [q.line for q in adapter.questions.values() if not q.only or q.only & set(target.classes)]
@@ -125,7 +127,7 @@ class Run:
     def _adapters(self, target: Target) -> list[Adapter]:
         fits = [a for a in self.known.values() if "any" in a.serves or set(a.serves) & set(target.classes)]
         fits = [a for a in fits if (not self.only or a.name in self.only) and (a.over in WITHOUT_LOGIN) == ("any" in a.serves) and (target.file if a.over == "file" else target.at)]
-        return sorted(fits, key=lambda a: WITHOUT_LOGIN.get(a.over, 3))
+        return sorted(fits, key=lambda a: WITHOUT_LOGIN.get(a.over, 4))
 
     # ---- doing it ----
 
@@ -147,7 +149,7 @@ class Run:
             self.say(f"{target.name}: {adapter.title}")
             part = Part(adapter.name, adapter.title)
             try:
-                {"service": self._outside, "tool": self._tool, "places": self._places, "file": self._file}.get(adapter.over, self._inside)(seen, adapter, part)
+                {"service": self._outside, "tool": self._tool, "places": self._places, "passwords": self._first_passwords, "file": self._file}.get(adapter.over, self._inside)(seen, adapter, part)
             except UsvafError as error:
                 part.state, part.why = "not assessed", error.message
             except Exception as error:  # noqa: BLE001 - one target must not end the run
@@ -207,6 +209,27 @@ class Run:
             homes.store(self.config.folder, private, self._vault)
         seen.places = [{**row, "private": len(row["private"])} for row in rows]
         self._judge(target, adapter, part, open_places.raw_answers(rows), set())
+
+    def _first_passwords(self, seen: Seen, adapter: Adapter, part: Part) -> None:
+        """Tries what the maker published, when the owner allowed that for this very target. See usvaf/passwords."""
+        target = seen.target
+        try:
+            address = policy.address_of(target, passwords.allowed(self.config, target, self.attended))
+            if not seen.answers:
+                raise Denied("no_look", "it needs the look at the open ports first")
+            rows = passwords.look(self.config, target, address, seen.answers, self.log, self.name, self.attended)
+        except Denied as error:
+            if error.code == "stopped":
+                raise
+            part.state = "left out"
+            part.why = f"nobody allowed it yet: usvaf approve {target.name} --may default-passwords --by NAME" if error.code == "not_in_approval" else error.message
+            return
+        if not rows:
+            part.state, part.why = "left out", "the list has no published password for what was seen here. That says nothing about its passwords"
+            return
+        part.asked = sum(row["tried"] for row in rows)
+        seen.first_passwords = [{"label": row["label"], "over": row["over"], "says": passwords.told(row)} for row in rows]
+        self._judge(target, adapter, part, passwords.raw_answers(rows), set())
 
     def _tool(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         """A program of somebody else may add a finding "to confirm". It never says that something is fine."""
@@ -363,7 +386,7 @@ class Run:
             incomplete = [name for name, v in part.checks.items() if v.verdict == FAIL and v.open]
             parts.append({"adapter": part.adapter, "title": part.title, "state": part.state, "why": part.why, "asked": part.asked, "not_proved": open_, "passed": passed, "incomplete": incomplete, "quiet": len(part.quiet),
                           "counts": dict(Counter(v.verdict for v in part.checks.values()))})
-        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "places": one.places, "parts": parts}
+        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "places": one.places, "first_passwords": one.first_passwords, "parts": parts}
 
     def _reach(self, seen: list[Seen]) -> dict | None:
         if not self.config.data.get("data"):

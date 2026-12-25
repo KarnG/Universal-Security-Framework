@@ -178,7 +178,10 @@ def look(config: Config, target: Target, address: str, seen: dict, log: AuditLog
             if ended or not places:
                 row["note"] = ended or "none of its usual ports is open"
                 continue
-            ended = _account(config, target, address, places, product, pairs, row, ledger, attended)
+            try:
+                ended = _account(config, target, address, places, product, pairs, row, ledger, attended)
+            except Denied as error:         # stopped, or the approval ended in the middle. What was found before stays
+                ended = row["note"] = error.message
     for row in out:
         row["label"] = f"the account {row['account']} of {row['product'].replace('/', ' ')}/{row['port']}"
     return out

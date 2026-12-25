@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 import getpass
+import hmac
 import json
 import os
 import sys
@@ -27,6 +28,7 @@ from .signing import Signer
 from .util import Denied, UsvafError, canonical, now, parse_time, write_private
 
 SHORTEST = 12
+TOO_SHORT = f"use at least {SHORTEST} characters, for example four words that have nothing to do with each other"
 COST = {"n": 2 ** 17, "r": 8, "p": 1}
 # kind -> what has to be there. `pin`, `for` and `until` come on top.
 KINDS = {
@@ -67,7 +69,7 @@ class Vault:
         if path.exists():
             raise UsvafError("vault_exists", f"{path} is already there")
         if len(passphrase) < SHORTEST:
-            raise UsvafError("weak_passphrase", f"use at least {SHORTEST} characters, for example four words that have nothing to do with each other")
+            raise UsvafError("weak_passphrase", TOO_SHORT)
         salt = os.urandom(16)
         head = {"file": "usvaf vault", "format": 1, "salt": base64.b64encode(salt).decode(), "cost": COST}
         seal = X25519PrivateKey.generate()
@@ -100,6 +102,25 @@ class Vault:
         nonce = os.urandom(12)
         box = AESGCM(self._key).encrypt(nonce, canonical(self._content), canonical(self._head))
         write_private(self.path, json.dumps({"head": self._head, "nonce": base64.b64encode(nonce).decode(), "box": base64.b64encode(box).decode()}))
+
+    def change_passphrase(self, new: str) -> Vault:
+        """The same content under another passphrase. The new file is written beside the old one, opened again with the new passphrase and compared.
+        Only then it takes the old one's place, in one step: whenever this breaks off, one whole file is there."""
+        if len(new) < SHORTEST:
+            raise UsvafError("weak_passphrase", TOO_SHORT)
+        salt, beside = os.urandom(16), self.path.with_name(self.path.name + ".new")
+        head = {**self._head, "salt": base64.b64encode(salt).decode(), "cost": dict(COST)}
+        key = _key(new, salt, COST)
+        if hmac.compare_digest(_key(new, base64.b64decode(self._head["salt"]), self._head["cost"]), self._key):
+            raise UsvafError("same_passphrase", "that is the passphrase that it has already")
+        try:
+            Vault(beside, key, head, self._content).save()
+            if Vault.open(beside, new)._content != self._content:
+                raise UsvafError("vault_damaged", "the new file does not hold the same, so the old one stays")
+            os.replace(beside, self.path)
+        finally:
+            beside.unlink(missing_ok=True)
+        return Vault(self.path, key, head, self._content)
 
     # ---- credentials ----
 

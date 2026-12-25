@@ -155,6 +155,8 @@ def _targets(result: dict) -> str:
             out.append("<div class=wide><table><tr><th>Open port</th><th>What answers</th><th>It says</th></tr>" + "".join(f"<tr><td>{t(p['port'])}</td><td>{t(p['service'])}</td><td>{t(p['says'])}</td></tr>" for p in target["ports"]) + "</table></div>")
         if target.get("places"):
             out.append("<div class=wide><table><tr><th>Open place</th><th>Names</th><th>Opened</th><th>What we saw</th></tr>" + "".join(f"<tr><td>{t(p['label'])}</td><td>{t(p['names'])}{'+' if p['more_names'] else ''}</td><td>{t(p['opened'])}</td><td>{t(_visited(p))}</td></tr>" for p in target["places"]) + "</table></div>")
+        if target.get("first_passwords"):
+            out.append("<div class=wide><table><tr><th>First password of the maker</th><th>Tried over</th><th>What came of it</th></tr>" + "".join(f"<tr><td>{t(p['label'])}</td><td>{t(p['over'])}</td><td>{t(p['says'])}</td></tr>" for p in target["first_passwords"]) + "</table></div>")
         for part in target["parts"]:
             out.append(f"<p><b>{t(part['title'] or 'Nothing')}</b>: " + (f"{counted(part['asked'], 'question')} asked." if part["state"] == "assessed" else t(part["why"])) + "</p>")
             if part["quiet"]:
