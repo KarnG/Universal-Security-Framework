@@ -174,3 +174,41 @@ def test_vcenter_a_machine_without_tools_is_a_question():
     silent = {"guests": [("10.20.0.31", "127.0.0.1")], "cards": [("10.20.0.31", "127.0.0.1"), ("10.21.0.31", "127.0.0.1")]}
     said = office("vcenter", change=silent, administrators=VC[:1])
     assert said["people"] == [] and "dana" in " ".join(said["possible"]), said
+
+
+# ---- KVM with libvirt
+
+
+def kvm(members: tuple = (), **more) -> dict:
+    """The server kvm1, where Jonas and Dana may sign in like everybody else."""
+    here = {"at": "kvm1"}
+    group = [{**here, "realm": "host:kvm1", "name": "libvirt", "gid": 114}]
+    rows = {"host": [{**here, "host": "kvm1", "names": [], "addresses": ["10.20.0.12"]}], "ssh_rule": [{**here, "host": "kvm1", "password": True, "key": True, "root": "no"}], "group": group,
+            "member": [{**here, "realm": "host:kvm1", "group": "libvirt", "who": who, "kind": "account"} for who in members], "asked": [{"way": way, "about": "kvm1", "state": "asked"} for way in ("sudo_keys", "client_root")]}
+    return office("libvirt", **rows, **more)
+
+
+def test_libvirt_nobody_else_gets_in():
+    said = kvm()
+    assert said["people"] == [], said
+
+
+def test_libvirt_whoever_is_in_its_group_reads_every_machine():
+    assert names(kvm(("jonas",))) == ["jonas"]
+
+
+def test_libvirt_a_door_for_everybody():
+    assert names(kvm(change={"sockets": [("770 libvirt libvirt-sock", "777 root libvirt-sock")]})) == ["dana", "jonas"]
+
+
+def test_libvirt_polkit_lets_the_group_of_its_rule_in():
+    change = {"sockets": [("770 libvirt libvirt-sock", "777 root libvirt-sock")], "settings": [('auth_unix_rw = "none"', 'auth_unix_rw = "polkit"')]}
+    assert names(kvm(("jonas",), change=change)) == ["jonas"] and kvm(change=change)["people"] == []
+    said = kvm(change={**change, "rules": [('subject.isInGroup("libvirt")) {', "subject.active) {")]})
+    assert said["people"] == [] and "jonas" in " ".join(said["possible"]), said
+
+
+def test_libvirt_an_open_port_without_a_password_lets_the_whole_network_in():
+    port = [("127.16.0.20:5900", "10.20.0.12:16509")]
+    assert kvm(change={"listening": port})["people"] == []
+    assert names(kvm(change={"listening": port, "settings": [('auth_unix_rw = "none"', 'auth_unix_rw = "none"\n/etc/libvirt/libvirtd.conf:auth_tcp = "none"')]})) == ["dana", "jonas"]

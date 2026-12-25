@@ -236,9 +236,8 @@ class Sources:
         for row in self.gaps["becomes"]:
             for host in [self.computers.find(row["host"])] if row.get("host") else self.computers.order:
                 self._perhaps_root(host, row["gap"])
-        ruled = {self.computers.find(r["host"]) for n in ("rows", "gaps") for r in getattr(self.tables, n)["becomes"] if r.get("host")}
         for host in self.computers.order:
-            if host not in ruled and not self.was_asked("sudo_keys", host) and not self.was_asked("client_root", host):
+            if not self.was_asked("sudo_keys", host) and not self.was_asked("client_root", host):
                 self._perhaps_root(host, "The sudo rules were not read.")
 
     def _perhaps_root(self, host: str, why: str) -> None:
