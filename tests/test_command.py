@@ -36,7 +36,7 @@ def box(usvaf, tmp_path):
     """One system on the list, approved, with a key, and its host key compared."""
     folder = tmp_path / "server"
     folder.mkdir()
-    with real.sshd(folder) as (port, _, _):
+    with real.sshd(folder) as (port, _, _), real.open_store():
         _prepare(usvaf, port, folder / "user")
         yield usvaf
 

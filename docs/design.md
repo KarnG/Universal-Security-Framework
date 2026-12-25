@@ -114,6 +114,13 @@ number with which a command ends, or a text of its message. `opens` on a check o
 port (root, administration, commands, a desktop, data, files); a failed check then is a step for `reach` as well. `session` says how
 a product opens and closes a session of its own over HTTPS.
 
+A product that holds several servers inside (storage VMs) asks once for each important folder that lies on one of them: `at` names the
+field of the `each` rows that holds the names and addresses of the server, and the value `of: place` becomes the folder. In `cases.yaml`
+these folders are `target: {elsewhere: [{server:, path:, address:}]}`.
+
+`ways` says which questions show a kind of way: `nfs: [volumes, policies]`. An empty list means that the product has no such way at all
+(`sudo_keys: []`: nobody gets a shell there). A kind that is not named counts as not asked.
+
 ## Facts for `reach`
 
 The tables and their fields are in `usvaf/reach/facts.yaml`. A row that could not be read completely carries

@@ -6,6 +6,7 @@ import http.server
 import json
 import shutil
 import socket
+import socketserver
 import ssl
 import subprocess
 import threading
@@ -108,6 +109,31 @@ def https(folder, reply):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server.server_port, print_, seen
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@contextmanager
+def open_store():
+    """Answers like a Redis without a password at its usual port, so that a scan of this computer always has something to find."""
+    replies = {b"DBSIZE": b":3\r\n", b"INFO": b"$19\r\nredis_version:7.0.1\r\n"}
+
+    class Handler(socketserver.BaseRequestHandler):
+        def handle(self):
+            while data := self.request.recv(1000):
+                self.request.sendall(next((reply for word, reply in replies.items() if word in data), b"-ERR unknown command\r\n"))
+
+    class Server(socketserver.ThreadingTCPServer):
+        allow_reuse_address, daemon_threads = True, True
+    try:
+        server = Server(("127.0.0.1", 6379), Handler)
+    except OSError:
+        yield       # a real one is already there
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield
     finally:
         server.shutdown()
         server.server_close()
