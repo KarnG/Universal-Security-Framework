@@ -37,10 +37,10 @@ def test_no_question_can_write_or_ask_for_a_password(name):
         if words[0] == "psql":
             assert words[1] == "-XAtqw" and "options=-cdefault_transaction_read_only%3Don" in words[5] and words[-1].startswith("SELECT ")
         elif words[0] == "mysql":
-            assert words[1] == "--no-defaults" and "SET SESSION TRANSACTION READ ONLY; SELECT " in words[-1]
+            assert words[1] == "--no-defaults" and words[-1].startswith("SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT ")
         else:
             assert words[0] in ("ls", "getent")
-        assert not question.root and ";" not in words[-1].replace("READ ONLY; SELECT", "", 1).replace("ANSI; SET", "", 1)
+        assert not question.root and words[-1].count(";") == (2 if words[0] == "mysql" else 0)
 
 
 def test_the_administrator_reads_what_the_script_cannot_do():
@@ -110,3 +110,77 @@ def test_postgresql_ipv6_and_odd_networks():
     six = PG_NET.replace('"10.20.0.0", "netmask" : "255.255.255.0"', '"::", "netmask" : "::"').replace("reject", "scram-sha-256")
     assert verdict("postgresql", "PG-ANYWHERE", {"rules": (PG_NET, six)}) == "fail"
     assert verdict("postgresql", "PG-ANYWHERE", {"rules": (PG_NET, six.replace('"netmask" : "::"', '"netmask" : "?"'))}) == "not proved"
+
+
+# ---- MySQL and MariaDB: who reads the data without a password
+
+APP = '"host": "10.20.0.%", "kind": "set", "user": "app"'
+# What MariaDB 10.11.14 of Ubuntu 24.04 answered just after it was installed by hand, with one program and one administrator added
+MARIADB = {
+    "server": '{"version": "10.11.14-MariaDB-0ubuntu0.24.04.1", "comment": "Ubuntu 24.04", "me": "usvaf@localhost", "bind": "10.20.0.12", "port": 3306, "data": "/var/lib/mysql/", "name": "db2", "require_tls": "OFF", "local_infile": "ON", "tls": "DISABLED", "files": ""}\n',
+    "accounts": """{"user": "mariadb.sys", "host": "localhost", "plugin": "mysql_native_password", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "N", "role": "N", "more": []}
+{"user": "root", "host": "localhost", "plugin": "mysql_native_password", "all_tables": "Y", "changes_all": "Y", "files": "Y", "super": "Y", "makes_accounts": "Y", "role": "N", "more": []}
+{"user": "PUBLIC", "host": "", "plugin": "", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "N", "role": "Y", "more": []}
+{"user": "", "host": "localhost", "plugin": "", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "N", "role": "N", "more": []}
+{"user": "lead", "host": "", "plugin": "", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "Y", "role": "Y", "more": []}
+{"user": "helper", "host": "10.20.0.%", "plugin": "mysql_native_password", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "N", "role": "N", "more": []}
+{"end": 1}
+""",
+    "passwords": """{"user": "mariadb.sys", "host": "localhost", "kind": "none", "locked": "Y"}
+{"user": "root", "host": "localhost", "kind": "set", "locked": "N"}
+{"user": "PUBLIC", "host": "", "kind": "role", "locked": "N"}
+{"user": "", "host": "localhost", "kind": "none", "locked": "N"}
+{"user": "lead", "host": "", "kind": "role", "locked": "N"}
+{"user": "helper", "host": "10.20.0.%", "kind": "set", "locked": "N"}
+{"end": 1}
+""",
+    "databases": """{"user": "PUBLIC", "host": "", "database": "test", "changes": true, "holds_accounts": false}
+{"user": "PUBLIC", "host": "", "database": "test\\\\_%", "changes": true, "holds_accounts": false}
+{"end": 1}
+""",
+    "roles": '{"user": "helper", "host": "10.20.0.%", "role": "lead", "role_host": ""}\n{"end": 1}\n',
+    "rules": '{"end": 1}\n',
+}
+
+
+def test_mariadb_as_it_comes():
+    adapter = load(CHECKS / "mysql")
+    functions = functions_of(adapter.source)
+    said = {check: cases.verdict(adapter, functions, check, cases.answers_of(adapter, functions, MARIADB)) for check in adapter.checks}
+    fine = {"MY-NO-LIST", "MY-NO-PASSWORD", "MY-ANY-HOST", "MY-OLD-PLUGIN", "MY-OLD"}
+    assert {check for check, verdict in said.items() if verdict == "pass"} == fine, said
+    assert {verdict for check, verdict in said.items() if check not in fine} == {"fail"}, said
+
+
+def opened(change: dict) -> list[tuple]:
+    facts, _ = facts_of("mysql", change)
+    assert not Tables(facts).loose
+    return [(row["port"], row["seen"], row.get("places")) for row in facts["open"]]
+
+
+def test_mysql_nobody_else_gets_in():
+    assert opened({}) == []
+
+
+def test_mysql_an_account_without_a_password_is_an_open_service():
+    empty = (APP, APP.replace('"set"', '"none"'))
+    assert opened({"passwords": [empty]}) == [(3306, "the account app@10.20.0.% has no password", None)]
+    all_tables = ('"user": "app", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "N"', '"user": "app", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "Y"')
+    assert opened({"passwords": [empty], "accounts": [all_tables]})[0][2] == ["/var/lib/mysql"]
+
+
+@pytest.mark.parametrize("closed", [{"passwords": [(APP, APP.replace('"set"', '"none"')), ('"user": "app", "locked": "N"', '"user": "app", "locked": "Y"')]},
+                                    {"passwords": [(APP, APP.replace('"set"', '"none"'))], "server": [('"bind": "10.20.0.12"', '"bind": "127.0.0.1"')]}], ids=["locked", "only from here"])
+def test_mysql_the_way_is_closed(closed):
+    assert opened(closed) == []
+
+
+def test_mysql_without_its_list_everybody_reads_everything():
+    assert opened({"server": [('"me": "usvaf@localhost"', '"me": "@"')]}) == [(3306, "started with skip-grant-tables", ["/var/lib/mysql"])]
+
+
+def test_mysql_a_list_without_its_end_proves_nothing():
+    adapter = load(CHECKS / "mysql")
+    functions = functions_of(adapter.source)
+    texts = {**adapter.cases["healthy"], "passwords": adapter.cases["healthy"]["passwords"].replace('{"end": 1}\n', "")}
+    assert cases.verdict(adapter, functions, "MY-NO-PASSWORD", cases.answers_of(adapter, functions, texts)) == "not proved"

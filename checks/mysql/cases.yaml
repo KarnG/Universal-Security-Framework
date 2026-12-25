@@ -1,0 +1,36 @@
+# A healthy server: what MySQL 8.4.2 answered to these questions, with invented names and addresses.
+target:
+  name: db2
+healthy:
+  server: |
+    {"me": "usvaf@localhost", "tls": "YES", "bind": "10.20.0.12", "data": "/var/lib/mysql/", "name": "db2", "port": 3306, "files": "NULL", "comment": "MySQL Community Server - GPL", "version": "8.4.2", "require_tls": "ON", "local_infile": "OFF"}
+  accounts: |
+    {"host": "%", "more": [], "role": "N", "user": "reader", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}
+    {"host": "10.20.0.%", "more": [], "role": "N", "user": "app", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}
+    {"host": "localhost", "more": [], "role": "N", "user": "usvaf", "files": "N", "super": "N", "plugin": "auth_socket", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}
+    {"host": "localhost", "more": ["AUDIT_ABORT_EXEMPT", "FIREWALL_EXEMPT", "SYSTEM_USER"], "role": "N", "user": "mysql.infoschema", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "Y", "changes_all": "N", "makes_accounts": "N"}
+    {"host": "localhost", "more": ["AUDIT_ABORT_EXEMPT", "AUTHENTICATION_POLICY_ADMIN", "BACKUP_ADMIN", "CLONE_ADMIN", "CONNECTION_ADMIN", "FIREWALL_EXEMPT", "PERSIST_RO_VARIABLES_ADMIN", "SESSION_VARIABLES_ADMIN", "SYSTEM_USER", "SYSTEM_VARIABLES_ADMIN"], "role": "N", "user": "mysql.session", "files": "N", "super": "Y", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}
+    {"host": "localhost", "more": ["AUDIT_ABORT_EXEMPT", "FIREWALL_EXEMPT", "SYSTEM_USER"], "role": "N", "user": "mysql.sys", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}
+    {"host": "localhost", "more": ["ALLOW_NONEXISTENT_DEFINER", "APPLICATION_PASSWORD_ADMIN", "AUDIT_ABORT_EXEMPT", "AUDIT_ADMIN", "AUTHENTICATION_POLICY_ADMIN", "BACKUP_ADMIN", "BINLOG_ADMIN", "BINLOG_ENCRYPTION_ADMIN", "CLONE_ADMIN", "CONNECTION_ADMIN", "ENCRYPTION_KEY_ADMIN", "FIREWALL_EXEMPT", "FLUSH_OPTIMIZER_COSTS", "FLUSH_PRIVILEGES", "FLUSH_STATUS", "FLUSH_TABLES", "FLUSH_USER_RESOURCES", "GROUP_REPLICATION_ADMIN", "GROUP_REPLICATION_STREAM", "INNODB_REDO_LOG_ARCHIVE", "INNODB_REDO_LOG_ENABLE", "OPTIMIZE_LOCAL_TABLE", "PASSWORDLESS_USER_ADMIN", "PERSIST_RO_VARIABLES_ADMIN", "REPLICATION_APPLIER", "REPLICATION_SLAVE_ADMIN", "RESOURCE_GROUP_ADMIN", "RESOURCE_GROUP_USER", "ROLE_ADMIN", "SENSITIVE_VARIABLES_OBSERVER", "SERVICE_CONNECTION_ADMIN", "SESSION_VARIABLES_ADMIN", "SET_ANY_DEFINER", "SHOW_ROUTINE", "SYSTEM_USER", "SYSTEM_VARIABLES_ADMIN", "TABLE_ENCRYPTION_ADMIN", "TELEMETRY_LOG_ADMIN", "TRANSACTION_GTID_TAG", "XA_RECOVER_ADMIN"], "role": "N", "user": "root", "files": "Y", "super": "Y", "plugin": "auth_socket", "all_tables": "Y", "changes_all": "Y", "makes_accounts": "Y"}
+    {"end": 1}
+  passwords: |
+    {"host": "%", "kind": "none", "user": "reader", "locked": "Y"}
+    {"host": "10.20.0.%", "kind": "set", "user": "app", "locked": "N"}
+    {"host": "localhost", "kind": "socket", "user": "usvaf", "locked": "N"}
+    {"host": "localhost", "kind": "set", "user": "mysql.infoschema", "locked": "Y"}
+    {"host": "localhost", "kind": "set", "user": "mysql.session", "locked": "Y"}
+    {"host": "localhost", "kind": "set", "user": "mysql.sys", "locked": "Y"}
+    {"host": "localhost", "kind": "socket", "user": "root", "locked": "N"}
+    {"end": 1}
+  databases: |
+    {"host": "%", "user": "reader", "changes": false, "database": "projects", "holds_accounts": false}
+    {"host": "10.20.0.%", "user": "app", "changes": true, "database": "projects", "holds_accounts": false}
+    {"host": "localhost", "user": "mysql.session", "changes": false, "database": "performance_schema", "holds_accounts": false}
+    {"host": "localhost", "user": "mysql.sys", "changes": false, "database": "sys", "holds_accounts": false}
+    {"end": 1}
+  roles: |
+    {"host": "10.20.0.%", "role": "reader", "user": "app", "role_host": "%"}
+    {"end": 1}
+  rules: |
+    {"name": "file://component_validate_password"}
+    {"end": 1}
