@@ -1,0 +1,859 @@
+# What open ports give to a stranger. The questions are those of `usvaf/asking`, by name. The raw answer to one of them is
+# the JSON list of its rows, as the asker writes them: {port, service, state, fields, sent, note}.
+adapter: services
+title: Open ports, asked without a login
+for: [any]
+over: service
+sign_in: []
+pages: none
+
+ask:
+  amqp:          {ask: amqp, as: json}
+  consul:        {ask: consul, as: json}
+  docker:        {ask: docker, as: json}
+  elasticsearch: {ask: elasticsearch, as: json}
+  etcd:          {ask: etcd, as: json}
+  ftp:           {ask: ftp, as: json}
+  grafana:       {ask: grafana, as: json}
+  imap:          {ask: imap, as: json}
+  ipmi:          {ask: ipmi, as: json}
+  jdwp:          {ask: jdwp, as: json}
+  jupyter:       {ask: jupyter, as: json}
+  kafka:         {ask: kafka, as: json}
+  kubelet:       {ask: kubelet, as: json}
+  kubernetes:    {ask: kubernetes, as: json}
+  ldap:          {ask: ldap, as: json}
+  memcached:     {ask: memcached, as: json}
+  mongodb:       {ask: mongodb, as: json}
+  mountd:        {ask: mountd, as: json}
+  mqtt:          {ask: mqtt, as: json}
+  mysql:         {ask: mysql, as: json}
+  node_debug:    {ask: node_debug, as: json}
+  ntp:           {ask: ntp, as: json}
+  pop3:          {ask: pop3, as: json}
+  postgresql:    {ask: postgresql, as: json}
+  prometheus:    {ask: prometheus, as: json}
+  rdp:           {ask: rdp, as: json}
+  redis:         {ask: redis, as: json}
+  registry:      {ask: registry, as: json}
+  rmi:           {ask: rmi, as: json}
+  rpcbind:       {ask: rpcbind, as: json}
+  rsync:         {ask: rsync, as: json}
+  smb:           {ask: smb, as: json}
+  smtp:          {ask: smtp, as: json}
+  snmp:          {ask: snmp, as: json}
+  ssh:           {ask: ssh, as: json}
+  telnet:        {ask: telnet, as: json}
+  tls:           {ask: tls, as: json}
+  tomcat:        {ask: tomcat, as: json}
+  vault:         {ask: vault, as: json}
+  vnc:           {ask: vnc, as: json}
+  web:           {ask: web, as: json}
+  winrm:         {ask: winrm, as: json}
+  x11:           {ask: x11, as: json}
+  zookeeper:     {ask: zookeeper, as: json}
+
+tables:
+  exports:        {each: rpcbind}
+  exports_direct: {each: mountd}
+
+checks:
+  # ---- databases
+  SVC-REDIS-OPEN:
+    each: redis
+    object: "tcp/{port}"
+    class: redis.open
+    weight: critical
+    says: anyone on the network can read and change this Redis, and often take over the server through it
+    want: Redis refuses DBSIZE without a password
+    fix: Set requirepass or an ACL and bind to the addresses that need it, then restart Redis and give its clients the password.
+    breaks: Every client that signs in without a password.
+    confirm: redis-cli -h HOST -p PORT DBSIZE
+    empty: na
+    tried: {on: Redis 7.0.15, grade: real, date: 2026-12-25}
+    broken_by: {redis: ['"answers_without_login": false', '"answers_without_login": "DBSIZE :2"']}
+    also:
+      - what: a Redis that allows strangers to send PING and nothing else
+        change: {redis: ['"answers_without_login": false', '"limited_without_login": "a stranger is signed in, but may not count the keys"']}
+        want: not proved
+  SVC-POSTGRES-OPEN:
+    each: postgresql
+    object: "tcp/{port}"
+    class: postgres.open
+    weight: critical
+    says: anyone on the network is the administrator of this PostgreSQL without a password
+    want: a password (scram-sha-256) or a certificate for every address
+    fix: Replace trust by scram-sha-256 in pg_hba.conf, check that the users have passwords, then reload PostgreSQL.
+    breaks: Programs that connect without a password.
+    confirm: psql -w -h HOST -p PORT -U postgres -c 'select 1'
+    empty: na
+    tried: {on: PostgreSQL 16, grade: real, date: 2026-12-25}
+    broken_by: {postgresql: ['"answers_without_login": false', '"answers_without_login": "signed in as postgres without a password"']}
+  SVC-POSTGRES-CLEARTEXT:
+    each: postgresql
+    object: "tcp/{port}"
+    class: postgres.cleartext
+    weight: high
+    says: PostgreSQL asks for the password itself on a connection without encryption
+    want: scram-sha-256, and hostssl lines only
+    fix: Replace password by scram-sha-256 and host by hostssl in pg_hba.conf, then reload PostgreSQL.
+    breaks: Clients that are too old for SCRAM or that do not speak TLS.
+    confirm: PGSSLMODE=disable PGREQUIREAUTH=password psql -w -h HOST -p PORT -U postgres
+    empty: na
+    tried: {on: PostgreSQL 16, grade: real, date: 2026-12-25}
+    broken_by: {postgresql: ['"method_without_tls": "refused"', '"method_without_tls": "password"']}
+    also:
+      - {what: a scrambled password, change: {postgresql: ['"method_without_tls": "refused"', '"method_without_tls": "scram"']}, want: pass}
+  SVC-MYSQL-CLEARTEXT:
+    each: mysql
+    object: "tcp/{port}"
+    class: mysql.cleartext
+    weight: low
+    says: this MySQL or MariaDB has no TLS, so everybody on the way can read the data
+    want: TLS is offered, and required for users who come over the network
+    fix: Give the server a certificate (ssl_cert, ssl_key) and set require_secure_transport.
+    breaks: With require_secure_transport, clients that do not speak TLS.
+    confirm: mysql -h HOST -P PORT --ssl-mode=REQUIRED -u USER -p
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {mysql: ['"tls": true', '"tls": false']}
+  SVC-MONGODB-OPEN:
+    each: mongodb
+    object: "tcp/{port}"
+    class: mongodb.open
+    weight: critical
+    says: anyone on the network can list the databases of this MongoDB, and then read and change them
+    want: listDatabases needs a sign-in
+    fix: Create an administrator, set security.authorization to enabled, limit net.bindIp, then restart MongoDB.
+    breaks: Every client that connects without a user.
+    confirm: mongosh mongodb://HOST:PORT --eval 'db.adminCommand({listDatabases:1})'
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {mongodb: ['"answers_without_login": false', '"answers_without_login": "names of 2 databases"']}
+  SVC-ELASTICSEARCH-OPEN:
+    each: elasticsearch
+    object: "tcp/{port}"
+    class: elasticsearch.open
+    weight: critical
+    says: anyone on the network can read this Elasticsearch or OpenSearch
+    want: a user and a password for every request
+    fix: Switch the security part on (xpack.security.enabled, or the security plugin of OpenSearch) and set passwords.
+    breaks: Every program that writes or searches without a user.
+    confirm: curl http://HOST:PORT/_cat/indices
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {elasticsearch: ['"answers_without_login": false', '"answers_without_login": "the names of 2 indices"']}
+  SVC-MEMCACHED-OPEN:
+    each: memcached
+    object: "tcp/{port}"
+    class: memcached.open
+    weight: high
+    says: anyone on the network can read, change and empty this cache, sessions of users among it
+    want: memcached listens only where its program runs
+    fix: Start memcached with -l 127.0.0.1 or behind a firewall rule, and with -U 0.
+    breaks: Programs on other computers that use the cache.
+    confirm: printf 'stats\r\nquit\r\n' | nc HOST PORT
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {memcached: ['"answers_without_login": false', '"answers_without_login": "stats: 3 items"']}
+
+  # ---- containers and clusters
+  SVC-DOCKER-OPEN:
+    each: docker
+    object: "tcp/{port}"
+    class: docker.open
+    weight: critical
+    says: anyone on the network controls Docker on this computer, which is the same as being root
+    want: Docker listens on its local socket only, or wants a client certificate
+    fix: Remove the tcp:// address from the settings of dockerd, or set tlsverify with your own authority, then restart Docker.
+    breaks: Tools that steer Docker over the network.
+    confirm: docker -H tcp://HOST:PORT info
+    empty: na
+    tried: {on: Docker 29.10, grade: real, date: 2026-12-25}
+    broken_by: {docker: ['"answers_without_login": false', '"answers_without_login": "its settings, with 0 containers"']}
+  SVC-ETCD-OPEN:
+    each: etcd
+    object: "tcp/{port}"
+    class: etcd.open
+    weight: critical
+    says: anyone on the network can read etcd, where a Kubernetes cluster keeps all its secrets
+    want: a client certificate for every request
+    fix: Set client-cert-auth and trusted-ca-file, and let only the control plane reach the port.
+    breaks: Clients without a certificate.
+    confirm: etcdctl --endpoints http://HOST:PORT endpoint status
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {etcd: ['"answers_without_login": false', '"answers_without_login": "the number of its keys: 7"']}
+  SVC-KUBERNETES-OPEN:
+    each: kubernetes
+    object: "tcp/{port}"
+    class: kubernetes.open
+    weight: critical
+    says: the user system:anonymous may read this cluster
+    want: strangers get the version at most
+    fix: Remove the role bindings of system:anonymous and system:unauthenticated that you find with kubectl get clusterrolebindings -o wide.
+    breaks: Whatever reads the cluster without signing in, for example an old dashboard.
+    confirm: curl -k https://HOST:PORT/api/v1/namespaces
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {kubernetes: ['"answers_without_login": false', '"answers_without_login": "the names of the namespaces"']}
+  SVC-KUBELET-OPEN:
+    each: kubelet
+    object: "tcp/{port}"
+    class: kubelet.open
+    weight: critical
+    says: anyone on the network can ask this node for its pods, and on the port 10250 also run commands in them
+    want: 401 or 403 for strangers
+    fix: Set authentication.anonymous.enabled to false, authorization.mode to Webhook and readOnlyPort to 0, then restart the kubelet.
+    breaks: Monitoring that reads the kubelet without signing in.
+    confirm: curl -k https://HOST:PORT/pods
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {kubelet: ['"answers_without_login": false', '"answers_without_login": "the list of pods with their settings"']}
+  SVC-REGISTRY-OPEN:
+    each: registry
+    object: "tcp/{port}"
+    class: registry.open
+    weight: high
+    says: anyone on the network can fetch the images of this registry, and images often hold passwords
+    want: 401 for strangers
+    fix: Put a sign-in in front of it (auth.htpasswd or auth.token in the settings of the registry).
+    breaks: Computers that fetch images without signing in.
+    confirm: curl http://HOST:PORT/v2/_catalog
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {registry: ['"answers_without_login": false', '"answers_without_login": "the names of 2 images"']}
+  SVC-CONSUL-OPEN:
+    each: consul
+    object: "tcp/{port}"
+    class: consul.open
+    weight: high
+    says: anyone on the network can read the settings of this Consul agent, and usually change them
+    want: access rules that refuse strangers
+    fix: Set acl.enabled to true and acl.default_policy to deny, and give each service its token.
+    breaks: Services without a token.
+    confirm: curl http://HOST:PORT/v1/agent/self
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {consul: ['"answers_without_login": false', '"answers_without_login": "the settings of the agent"']}
+  SVC-VAULT-SETUP:
+    each: vault
+    object: "tcp/{port}"
+    class: vault.setup
+    weight: high
+    says: this Vault was never set up, so whoever comes first becomes its administrator
+    want: initialized is true
+    fix: Set it up now (vault operator init) and keep the keys apart, or stop it.
+    breaks: Nothing.
+    confirm: curl http://HOST:PORT/v1/sys/init
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {vault: ['"answers_without_login": false', '"answers_without_login": "the setup, which makes the first administrator"']}
+
+  # ---- message brokers
+  SVC-KAFKA-OPEN:
+    each: kafka
+    object: "tcp/{port}"
+    class: kafka.open
+    weight: high
+    says: this Kafka broker names its topics to strangers, who can then usually read and write them
+    want: a sign-in (SASL or a client certificate) on every listener
+    fix: Use SASL_SSL or SSL in listeners, and switch the authorizer on.
+    breaks: Clients that connect with PLAINTEXT.
+    confirm: kafka-topics.sh --bootstrap-server HOST:PORT --list
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {kafka: ['"answers_without_login": false', '"answers_without_login": "the names of 2 topics"']}
+  SVC-MQTT-OPEN:
+    each: mqtt
+    object: "tcp/{port}"
+    class: mqtt.open
+    weight: high
+    says: this MQTT broker lets anyone in, to read messages and to send some to machines
+    want: a connect without a user is refused
+    fix: Set allow_anonymous false and a password file, or the same in the settings of your broker.
+    breaks: Devices that connect without a user.
+    confirm: mosquitto_sub -h HOST -p PORT -t '#' -C 1
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {mqtt: ['"answers_without_login": false', '"answers_without_login": "connected without a name"']}
+  SVC-AMQP-OPEN:
+    each: amqp
+    object: "tcp/{port}"
+    class: amqp.open
+    weight: medium
+    says: this message broker lets anyone in as a guest
+    want: no way to sign in that is called ANONYMOUS
+    fix: Take ANONYMOUS out of auth_mechanisms, and set anonymous_login_user to none in RabbitMQ.
+    breaks: Clients that connect without a user.
+    confirm: nmap -p PORT --script amqp-info HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {amqp: ['"answers_without_login": false', '"answers_without_login": "signed in as ANONYMOUS"']}
+  SVC-ZOOKEEPER-OPEN:
+    each: zookeeper
+    object: "tcp/{port}"
+    class: zookeeper.open
+    weight: low
+    says: ZooKeeper tells strangers its state. Whether they can read its data depends on the rights of each node
+    want: only the cluster reaches this port
+    fix: Let only the servers of the cluster reach the port, and set enforce.auth.enabled to true.
+    breaks: Clients outside of the cluster.
+    confirm: echo srvr | nc HOST PORT
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {zookeeper: ['"answers_without_login": false', '"answers_without_login": "its state, with 5 nodes"']}
+
+  # ---- monitoring, notebooks, web servers
+  SVC-PROMETHEUS-OPEN:
+    each: prometheus
+    object: "tcp/{port}"
+    class: prometheus.open
+    weight: low
+    says: Prometheus shows strangers the names and the load of all computers that it watches
+    want: a sign-in in front of it
+    fix: Use basic_auth_users in its web settings, or a proxy with a sign-in.
+    breaks: Grafana and other readers, until they get the password.
+    confirm: curl http://HOST:PORT/api/v1/label/job/values
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by:
+      prometheus: ['"state": "other", "fields": {}', '"state": "answered", "fields": {"answers_without_login": "the names of 2 watched jobs"}']
+  SVC-GRAFANA-OPEN:
+    each: grafana
+    object: "tcp/{port}"
+    class: grafana.open
+    weight: medium
+    says: Grafana shows its panels to strangers, as a guest
+    want: 401 for strangers
+    fix: Set enabled = false under [auth.anonymous], then restart Grafana.
+    breaks: Screens on the wall that show a panel without signing in.
+    confirm: curl http://HOST:PORT/api/org
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {grafana: ['"answers_without_login": false', '"answers_without_login": "its panels, as a guest"']}
+  SVC-JUPYTER-OPEN:
+    each: jupyter
+    object: "tcp/{port}"
+    class: jupyter.open
+    weight: critical
+    says: anyone on the network can run programs here through Jupyter
+    want: a token or a password
+    fix: Start Jupyter without an empty token or password, and on 127.0.0.1.
+    breaks: Bookmarks without a token.
+    confirm: curl http://HOST:PORT/api/kernels
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {jupyter: ['"answers_without_login": false', '"answers_without_login": "its 1 running kernels"']}
+  SVC-TOMCAT-OPEN:
+    each: tomcat
+    object: "tcp/{port}"
+    class: tomcat.open
+    weight: critical
+    says: anyone on the network can install programs in this Tomcat through its manager
+    want: the manager asks for a password, or is not there
+    fix: Remove the manager, or restore its security settings in web.xml and its limit to local addresses in context.xml.
+    breaks: Tools that install programs through the manager.
+    confirm: curl http://HOST:PORT/manager/html
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {tomcat: ['"answers_without_login": false', '"answers_without_login": "the manager, which installs programs"']}
+  SVC-WEB-LISTING:
+    each: web
+    may_miss: [web.fields.client_certificate]
+    object: "tcp/{port}"
+    class: web.listing
+    weight: medium
+    says: this web server shows a list of the files in its folder to everybody
+    want: a page, or a refusal
+    fix: Switch the listing off (Options -Indexes, autoindex off), or stop the server when nobody needs it.
+    breaks: People who fetch files from that list.
+    confirm: curl http://HOST:PORT/
+    empty: na
+    tried: {on: "Python 3.12 http.server, Java 21 jwebserver", grade: real, date: 2026-12-25}
+    broken_by: {web: ['"lists_files": false', '"lists_files": 2']}
+    also:
+      - what: a server that wants a certificate from us
+        change:
+          web: ['"password_in_clear_text": false, "lists_files": false, "forgotten_pages": []', '"client_certificate": "needed"']
+        want: does not apply
+  SVC-WEB-FORGOTTEN:
+    each: web
+    may_miss: [web.fields.client_certificate]
+    object: "tcp/{port}"
+    class: web.phpinfo
+    weight: medium
+    says: a forgotten page shows strangers the inside of this web server
+    want: no phpinfo page and no server-status
+    fix: Delete the page, or let only administrators see it.
+    breaks: Nothing.
+    confirm: open the path that is named here in a browser
+    empty: na
+    tried: {on: PHP 8.3, grade: real, date: 2026-12-25}
+    broken_by: {web: ['"forgotten_pages": []', '"forgotten_pages": ["/info.php"]']}
+  SVC-WEB-CLEARTEXT:
+    each: web
+    may_miss: [web.fields.client_certificate]
+    object: "tcp/{port}"
+    class: web.cleartext
+    weight: medium
+    says: this page takes passwords without encryption
+    want: the sign-in is inside TLS
+    fix: Give the server a certificate and send http requests to https.
+    breaks: Programs that use the http address and do not follow to https.
+    confirm: open the page in a browser, which says that it is not secure
+    empty: na
+    tried: {on: Python 3.12 http.server, grade: real, date: 2026-12-25}
+    broken_by: {web: ['"password_in_clear_text": false', '"password_in_clear_text": true']}
+
+  # ---- directory and files
+  SVC-LDAP-PEOPLE:
+    each: ldap
+    object: "tcp/{port}"
+    class: ldap.people
+    weight: medium
+    says: anyone on the network can read the entries of people in this directory
+    want: a sign-in before the directory shows people
+    fix: Give read rights to signed-in users only (in OpenLDAP, by users read and by * none), and test it with your servers first.
+    breaks: Servers and printers that look up people without signing in.
+    confirm: ldapsearch -x -H ldap://HOST:PORT -b SUFFIX -z 1 '(objectClass=person)' mail
+    empty: na
+    tried: {on: OpenLDAP 2.6, grade: real, date: 2026-12-25}
+    broken_by: {ldap: ['"answers_without_login": false', '"answers_without_login": "entries of people"']}
+  SVC-LDAP-HASHES:
+    each: ldap
+    object: "tcp/{port}"
+    class: ldap.hashes
+    weight: critical
+    says: anyone on the network can read password hashes in this directory, and guess the passwords at home
+    want: nobody reads userPassword, sambaNTPassword or krbPrincipalKey
+    fix: Put the rule for these attributes in front of all others (by self write, by anonymous auth, by * none). Then change the passwords.
+    breaks: Programs that compare hashes themselves instead of signing in as the user.
+    confirm: ldapsearch -x -H ldap://HOST:PORT -b SUFFIX -z 1 '(userPassword=*)' userPassword
+    empty: na
+    tried: {on: OpenLDAP 2.6, grade: real, date: 2026-12-25}
+    broken_by: {ldap: ['"password_hashes_readable": false', '"password_hashes_readable": true']}
+  SVC-SMB-OPEN:
+    each: smb
+    object: "tcp/{port}"
+    class: smb.open
+    weight: medium
+    says: this file server names its shares to people without an account
+    want: the list of shares needs an account
+    fix: Forbid the anonymous listing of accounts and shares in the policy of Windows, or set restrict anonymous = 2 in Samba.
+    breaks: Old devices that look for shares without an account.
+    confirm: smbclient -N -L //HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {smb: ['"answers_without_login": false', '"answers_without_login": "the names of 3 shares"']}
+  SVC-SMB-SIGNING:
+    each: smb
+    object: "tcp/{port}"
+    class: smb.signing
+    weight: medium
+    says: this file server takes messages without a signature, so somebody on the network can sign in to it in the name of others
+    want: signing is required
+    fix: Set RequireSecuritySignature in the policy of Windows, or server signing = mandatory in Samba.
+    breaks: Devices that cannot sign, for example old scanners.
+    confirm: nmap -p 445 --script smb2-security-mode HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {smb: ['"signing_required": true', '"signing_required": false']}
+  SVC-SMB-OLD:
+    each: smb
+    object: "tcp/{port}"
+    class: smb.old
+    weight: high
+    says: this file server still takes release 1 of SMB, the way of WannaCry
+    want: release 2 or newer only
+    fix: Remove the feature SMB1Protocol in Windows, or set server min protocol = SMB2 in Samba.
+    breaks: Windows XP, and old scanners and copiers.
+    confirm: nmap -p 445 --script smb-protocols HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {smb: ['"smb1": false', '"smb1": true']}
+  SVC-NFS-EVERYONE:
+    each: exports
+    object: "{path}"
+    class: nfs.everyone
+    weight: high
+    says: every computer on the network may mount this folder
+    want: named computers or a small network
+    fix: Name the clients in /etc/exports or in the export rules of the storage, then load them again (exportfs -ra).
+    breaks: Computers that use the folder and were forgotten in the list.
+    confirm: showmount -e HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {rpcbind: ['"exports_to_everyone": []', '"exports_to_everyone": ["/srv/projects"]']}
+    also:
+      - what: a file server without the old mount service
+        change: {rpcbind: ['["mountd", "nfs", "portmapper"]', '["nfs", "portmapper"]']}
+        want: not proved
+  SVC-NFS-EVERYONE-DIRECT:
+    each: exports_direct
+    object: "{path}"
+    class: nfs.everyone
+    weight: high
+    says: every computer on the network may mount this folder
+    want: named computers or a small network
+    fix: Name the clients in /etc/exports or in the export rules of the storage, then load them again (exportfs -ra).
+    breaks: Computers that use the folder and were forgotten in the list.
+    confirm: showmount -e HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {mountd: ['"exports_to_everyone": []', '"exports_to_everyone": ["/srv/projects"]']}
+  SVC-RSYNC-OPEN:
+    each: rsync
+    object: "tcp/{port}"
+    class: rsync.open
+    weight: high
+    says: anyone on the network can fetch files from this rsync server
+    want: a password for each module
+    fix: Set auth users, secrets file and hosts allow for each module in rsyncd.conf.
+    breaks: Copy jobs without a password.
+    confirm: rsync rsync://HOST:PORT/MODULE
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {rsync: ['"answers_without_login": false', '"answers_without_login": "the module backup"']}
+  SVC-FTP-OPEN:
+    each: ftp
+    object: "tcp/{port}"
+    class: ftp.open
+    weight: medium
+    says: this FTP server lets anyone in as a guest
+    want: a user and a password
+    fix: Switch the guest off (anonymous_enable=NO in vsftpd), or keep only public files there.
+    breaks: People who fetch files as a guest.
+    confirm: curl ftp://HOST:PORT/
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {ftp: ['"answers_without_login": false', '"answers_without_login": "signed in as the guest"']}
+  SVC-FTP-CLEARTEXT:
+    each: ftp
+    object: "tcp/{port}"
+    class: ftp.cleartext
+    weight: medium
+    says: this FTP server has no TLS, so passwords and files travel in clear text
+    want: SFTP, or FTP with TLS
+    fix: Use SFTP, which comes with every SSH server, and stop FTP.
+    breaks: Programs that speak only FTP.
+    confirm: curl --ssl-reqd ftp://HOST:PORT/
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {ftp: ['"tls": true', '"tls": false']}
+
+  # ---- remote access
+  SVC-SSH-ALGORITHMS:
+    each: ssh
+    object: "tcp/{port}"
+    class: ssh.algorithms
+    weight: medium
+    says: SSH still accepts broken encryption
+    want: no 3DES, RC4, Blowfish, MD5, DSS, and no key exchange with 1024 bits
+    fix: Name only modern algorithms in Ciphers, MACs and KexAlgorithms in sshd_config, then reload sshd.
+    breaks: Very old clients, for example on switches.
+    confirm: nmap -p PORT --script ssh2-enum-algos HOST
+    empty: na
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {ssh: ['"aes256-gcm@openssh.com"', '"3des-cbc"']}
+    also:
+      - {what: a key exchange with 1024 bits, change: {ssh: ['"curve25519-sha256"', '"diffie-hellman-group1-sha1"']}, want: fail}
+      - {what: MD5, change: {ssh: ['"hmac-sha2-512-etm@openssh.com"', '"hmac-md5-etm@openssh.com"']}, want: fail}
+      - {what: release 1 of the protocol, change: {ssh: ['"protocol": "2.0"', '"protocol": "1.99"']}, want: fail}
+      - {what: SHA-1 inside HMAC, change: {ssh: ['"hmac-sha2-512-etm@openssh.com"', '"hmac-sha1"']}, want: pass}
+  SVC-SSH-PASSWORD:
+    each: ssh
+    object: "tcp/{port}"
+    class: ssh.password
+    weight: low
+    says: SSH takes passwords, which can be guessed
+    want: keys only
+    fix: PasswordAuthentication no in the first file that sshd reads, then reload sshd. Check that every administrator has a key first.
+    breaks: Everybody who signs in with a password.
+    confirm: ssh -o PreferredAuthentications=none nobody@HOST -p PORT
+    empty: na
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {ssh: ['"sign_in_with": ["publickey"]', '"sign_in_with": ["publickey", "password"]']}
+  SVC-TELNET-CLEARTEXT:
+    each: telnet
+    object: "tcp/{port}"
+    class: telnet.cleartext
+    weight: high
+    says: Telnet sends every password in clear text
+    want: SSH
+    fix: Switch SSH on and Telnet off.
+    breaks: Whoever still uses Telnet.
+    confirm: nc HOST PORT
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {telnet: ['"clear_text": false', '"clear_text": true']}
+  SVC-TELNET-OPEN:
+    each: telnet
+    object: "tcp/{port}"
+    class: telnet.open
+    weight: critical
+    says: anyone on the network gets a prompt for commands here, without a password
+    want: a sign-in
+    fix: Switch Telnet off, or set a password for its lines.
+    breaks: Whoever uses this prompt.
+    confirm: nc HOST PORT
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {telnet: ['"answers_without_login": false', '"answers_without_login": "a prompt for commands"']}
+  SVC-RDP-SIGN-IN-FIRST:
+    each: rdp
+    object: "tcp/{port}"
+    class: rdp.sign_in_first
+    weight: medium
+    says: this remote desktop opens a session before anybody has signed in
+    want: network level authentication
+    fix: Tick "allow connections only from computers with Network Level Authentication", or set UserAuthentication to 1.
+    breaks: Very old clients.
+    confirm: nmap -p PORT --script rdp-enum-encryption HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {rdp: ['"sign_in_first": true', '"sign_in_first": false']}
+  SVC-RDP-OLD-ENCRYPTION:
+    each: rdp
+    object: "tcp/{port}"
+    class: rdp.old_encryption
+    weight: medium
+    says: this remote desktop still takes its old encryption, which somebody on the way can read
+    want: TLS only
+    fix: Set SecurityLayer to 2 (TLS) in the policy for remote desktops.
+    breaks: Clients older than Windows 7.
+    confirm: nmap -p PORT --script rdp-enum-encryption HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {rdp: ['"old_encryption": false', '"old_encryption": true']}
+  SVC-WINRM-CLEARTEXT:
+    each: winrm
+    object: "tcp/{port}"
+    class: winrm.cleartext
+    weight: medium
+    says: the remote management of Windows takes passwords without encryption
+    want: Kerberos or Negotiate, or port 5986 with TLS
+    fix: winrm set winrm/config/service/auth @{Basic="false"}
+    breaks: Tools that sign in with Basic.
+    confirm: curl -X POST -i http://HOST:PORT/wsman
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {winrm: ['"password_in_clear_text": false', '"password_in_clear_text": true']}
+  SVC-VNC-OPEN:
+    each: vnc
+    object: "tcp/{port}"
+    class: vnc.open
+    weight: critical
+    says: anyone on the network can watch and use this desktop
+    want: a password at least, better only through SSH
+    fix: Set a password, start VNC with -localhost, and reach it through SSH.
+    breaks: Viewers without a password.
+    confirm: vncviewer HOST::PORT
+    empty: na
+    tried: {on: TigerVNC 1.13, grade: real, date: 2026-12-25}
+    broken_by: {vnc: ['"answers_without_login": false', '"answers_without_login": "a desktop"']}
+  SVC-X11-OPEN:
+    each: x11
+    object: "tcp/{port}"
+    class: x11.open
+    weight: critical
+    says: anyone on the network can watch this display and read every key
+    want: the display does not listen on the network, and wants a cookie
+    fix: Start the server with -nolisten tcp and never use xhost +. Use ssh -X for programs on other computers.
+    breaks: Programs on other computers that draw here without SSH.
+    confirm: DISPLAY=HOST:0 xdpyinfo
+    empty: na
+    tried: {on: Xvfb 21.1, grade: real, date: 2026-12-25}
+    broken_by: {x11: ['"answers_without_login": false', '"answers_without_login": "a display"']}
+
+  # ---- debugging and management of programs
+  SVC-NODE-DEBUG:
+    each: node_debug
+    object: "tcp/{port}"
+    class: debug.node
+    weight: critical
+    says: anyone on the network can run code here through the debugger of Node.js
+    want: the debugger is off, or listens on 127.0.0.1
+    fix: Start the program without --inspect, or with --inspect=127.0.0.1.
+    breaks: Nothing in everyday use.
+    confirm: curl http://HOST:PORT/json/version
+    empty: na
+    tried: {on: Node 22, grade: real, date: 2026-12-25}
+    broken_by: {node_debug: ['"state": "closed", "fields": {}', '"state": "answered", "fields": {"answers_without_login": "the debugger"}']}
+  SVC-JAVA-DEBUG:
+    each: jdwp
+    object: "tcp/{port}"
+    class: debug.java
+    weight: critical
+    says: anyone on the network can run code here through the debugger of Java
+    want: the debugger is off, or listens on 127.0.0.1
+    fix: Start the program without -agentlib:jdwp, or with address=127.0.0.1:5005.
+    breaks: Nothing in everyday use.
+    confirm: jdb -attach HOST:PORT
+    empty: na
+    tried: {on: OpenJDK 21, grade: real, date: 2026-12-25}
+    broken_by: {jdwp: ['"state": "closed", "fields": {}', '"state": "answered", "fields": {"answers_without_login": "the debugger"}']}
+  SVC-JMX-OPEN:
+    each: rmi
+    object: "tcp/{port}"
+    class: debug.jmx
+    weight: critical
+    says: anyone on the network can manage this Java program, and usually run code in it
+    want: a user and a password, or a client certificate
+    fix: Set com.sun.management.jmxremote.authenticate to true with a password file, or take the port away.
+    breaks: Monitoring that connects without a user.
+    confirm: jconsole HOST:PORT
+    empty: na
+    tried: {on: OpenJDK 21, grade: real, date: 2026-12-25}
+    broken_by: {rmi: ['"answers_without_login": false', '"answers_without_login": "the management of the program"']}
+    also:
+      - what: a registry with objects of an unknown kind
+        change: {rmi: ['"answers_without_login": false', '"limited_without_login": "the names of 1 objects"']}
+        want: not proved
+  SVC-SNMP-PUBLIC:
+    each: snmp
+    object: "udp/{port}"
+    class: snmp.public
+    weight: medium
+    says: this device answers everybody who says "public", with its settings and its neighbours
+    want: SNMP version 3 with a user, or no SNMP
+    fix: Remove the community public, use version 3 with authPriv, and let only the monitoring ask.
+    breaks: Monitoring that uses public.
+    confirm: snmpget -v2c -c public HOST 1.3.6.1.2.1.1.1.0
+    empty: na
+    tried: {on: Net-SNMP 5.9.4, grade: real, date: 2026-12-25}
+    broken_by: {snmp: ['"answers_without_login": false', '"answers_without_login": "its description"']}
+  SVC-NTP-OPEN:
+    each: ntp
+    object: "udp/{port}"
+    class: ntp.open
+    weight: low
+    says: this time server tells strangers its settings, and can be used to flood others
+    want: the time and nothing else
+    fix: Add noquery to the restrict lines in ntp.conf, or use chrony.
+    breaks: Monitoring that asks with ntpq from other computers.
+    confirm: ntpq -c rv HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {ntp: ['"answers_without_login": false', '"answers_without_login": "its settings"']}
+  SVC-IPMI-CIPHER-ZERO:
+    each: ipmi
+    object: "udp/{port}"
+    class: ipmi.cipher_zero
+    weight: critical
+    says: this management controller takes any password when a client asks for cipher 0, and it controls the whole server
+    want: cipher 0 is refused
+    fix: Switch cipher suite 0 off (ipmitool lan set 1 cipher_privs XXXaXXXXXXXXXXX), and move the controller into its own network.
+    breaks: Nothing in everyday use.
+    confirm: ipmitool -I lanplus -C 0 -H HOST -U USER -P wrong chassis status
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {ipmi: ['"cipher_zero": false', '"cipher_zero": true']}
+  SVC-IPMI-NAMELESS:
+    each: ipmi
+    object: "udp/{port}"
+    class: ipmi.nameless
+    weight: high
+    says: this management controller has a user without a name and without a password
+    want: every user has a name and a password
+    fix: Switch the user without a name off (ipmitool user disable 1), then look at the list of users.
+    breaks: Old tools that sign in without a name.
+    confirm: nmap -sU -p 623 --script ipmi-version HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {ipmi: ['"anonymous_user": false', '"anonymous_user": true']}
+
+  # ---- TLS and mail
+  SVC-TLS-OLD:
+    each: tls
+    object: "tcp/{port}"
+    class: tls.old
+    weight: medium
+    says: this server still accepts SSL 3.0, TLS 1.0 or TLS 1.1
+    want: TLS 1.2 and 1.3 only
+    fix: Allow only TLS 1.2 and 1.3 in the settings of the server, then load them again.
+    breaks: Clients from before 2014.
+    confirm: nmap -p PORT --script ssl-enum-ciphers HOST
+    empty: na
+    tried: {on: OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {tls: ['"old_versions": []', '"old_versions": ["TLS 1.0"]']}
+  SVC-TLS-WEAK:
+    each: tls
+    object: "tcp/{port}"
+    class: tls.weak
+    weight: medium
+    says: this server accepts broken ciphers
+    want: no cipher without a certificate or without encryption, no RC4, no DES, no 3DES
+    fix: Name only modern ciphers in the settings of the server, then load them again.
+    breaks: Clients from before 2014.
+    confirm: nmap -p PORT --script ssl-enum-ciphers HOST
+    empty: na
+    tried: {on: OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {tls: ['"weak_ciphers": []', '"weak_ciphers": ["3DES"]']}
+  SVC-TLS-EXPIRED:
+    each: tls
+    object: "tcp/{port}"
+    class: tls.expired
+    weight: medium
+    says: the certificate has ended, so people learn to click warnings away
+    want: a valid certificate
+    fix: Renew the certificate, and let a program do it from now on.
+    breaks: Nothing.
+    confirm: echo | openssl s_client -connect HOST:PORT | openssl x509 -noout -enddate
+    empty: na
+    tried: {on: OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {tls: ['"days_left": 199', '"days_left": -10']}
+  SVC-TLS-CERTIFICATE:
+    each: tls
+    object: "tcp/{port}"
+    class: tls.certificate
+    weight: medium
+    says: the certificate has a key or a signature that can be forged
+    want: RSA with 2048 bits or a curve, signed with SHA-256
+    fix: Make a new key with 2048 bits or more and let your authority sign it again.
+    breaks: Clients that have stored the old certificate.
+    confirm: echo | openssl s_client -connect HOST:PORT | openssl x509 -noout -text
+    empty: na
+    tried: {on: OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {tls: ['"key_bits": 256', '"key_bits": 160']}
+    also:
+      - {what: a signature with SHA-1, change: {tls: ['"signature": "sha256"', '"signature": "sha1"']}, want: fail}
+  SVC-SMTP-CLEARTEXT:
+    each: smtp
+    object: "tcp/{port}"
+    class: smtp.cleartext
+    weight: medium
+    says: this mail server takes passwords without encryption
+    want: a sign-in only after STARTTLS
+    fix: Offer STARTTLS, and AUTH only behind it (smtpd_tls_auth_only = yes in Postfix).
+    breaks: Mail programs without TLS.
+    confirm: curl -v smtp://HOST:PORT
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {smtp: ['"password_in_clear_text": false', '"password_in_clear_text": true']}
+  SVC-IMAP-CLEARTEXT:
+    each: imap
+    object: "tcp/{port}"
+    class: imap.cleartext
+    weight: medium
+    says: this mailbox server takes passwords without encryption
+    want: LOGINDISABLED until STARTTLS, or only port 993
+    fix: Set disable_plaintext_auth to yes in Dovecot, or the same in your server.
+    breaks: Mail programs without TLS.
+    confirm: nmap -p PORT --script imap-capabilities HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {imap: ['"password_in_clear_text": false', '"password_in_clear_text": true']}
+  SVC-POP3-CLEARTEXT:
+    each: pop3
+    object: "tcp/{port}"
+    class: pop3.cleartext
+    weight: medium
+    says: this mailbox server takes passwords without encryption
+    want: a sign-in only after STLS, or only port 995
+    fix: Set disable_plaintext_auth to yes in Dovecot, or the same in your server.
+    breaks: Mail programs without TLS.
+    confirm: nmap -p PORT --script pop3-capabilities HOST
+    empty: na
+    tried: {on: a stand-in from the published protocol, grade: example, date: 2026-12-25}
+    broken_by: {pop3: ['"password_in_clear_text": false', '"password_in_clear_text": true']}

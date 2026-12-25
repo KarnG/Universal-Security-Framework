@@ -1,0 +1,92 @@
+# The only tables that an adapter may hand to `reach`. The core refuses a row with a field that is not listed here,
+# or without a `must` field. Any row may carry  gap: "why it is not complete"  in place of missing fields.
+#
+# Names    `who` names an account or a group the way the deciding program writes it. `kind` says which: account, group,
+#          number (a uid or gid that nobody could turn into a name), everyone.
+# realm    where a name is valid: `dir:NAME` for a directory, `host:NAME` for what one computer knows (getent passwd).
+#          The same name with the same number in both is the same account.
+# place    `SERVER:/path`. SERVER is the target, the storage VM or the file system's own server name; `host` rows list
+#          every other name and address of it.
+# sec      how NFS knows the user: sys (the client machine says so), krb5, krb5i, krb5p.
+
+host:        # a computer or a storage server
+  must: {host: text, names: list, addresses: list}
+  may: {zone: text, serves_files: yesno}
+account:
+  must: {realm: text, name: text}
+  may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}
+group:
+  must: {realm: text, name: text}
+  may: {gid: number, sid: text}
+member:      # one row per member; groups in groups are rows with kind: group
+  must: {realm: text, group: text, who: text, kind: text}
+netgroup:    # one row per computer or inner netgroup
+  must: {realm: text, netgroup: text}
+  may: {host: text, inner: text}
+
+ssh_rule:    # what sshd itself decides, for one address of origin. Lists are null when the setting is absent
+  must: {host: text, password: yesno, key: yesno, root: text}
+  may: {allow_users: list, deny_users: list, allow_groups: list, deny_groups: list}
+gate:        # other rules before a login (pam_access, sssd, a scheduler that lets only job owners in). First match decides
+  must: {host: text, order: number, allow: yesno}
+  may: {who: list, groups: list, everyone: yesno}
+key_login:   # a key that opens an account, by the fingerprint of its public half
+  must: {host: text, account: text, fingerprint: text}
+  may: {only_from: list, only_command: text}
+becomes:     # sudo, doas, a set-user-ID shell: `full` when any command may be run
+  must: {host: text, who: text, kind: text, as: text, password: yesno, full: yesno, rule: text}
+job:         # a batch system starts programs as the person, without passing ssh_rule and gate
+  must: {scheduler: text, queue: text, everyone: yesno, hosts: list}
+  may: {who: list, groups: list}
+
+volume:      # what a server exports or shares as one piece; `export` names its list of rules
+  must: {place: text}
+  may: {export: text, snapshots_visible: yesno, encrypted: yesno}
+export:      # one rule. First match decides, so `order` follows the product's own order
+  must: {server: text, export: text, order: number, clients: list, read: list, write: list, root: yesno}
+  may: {anonymous_uid: number}
+mount:       # `always` for a fixed mount, `on use` for the automounter
+  must: {host: text, at: text, place: text, how: text}
+rights:      # owner, group and mode of one directory, and its ACL, as numbers
+  must: {place: text, uid: number, gid: number, mode: number}
+  may: {users: list, groups: list, group_obj: number, mask: number}
+share:       # one entry of an SMB share's list
+  must: {server: text, share: text, place: text, who: text, kind: text, allow: yesno, may: text}
+copy:        # snapshot, mirror, clone, backup
+  must: {place: text, copy: text, kind: text}
+
+secret:      # found by `leaks`: where it lies and what it is, never the value
+  must: {place: text, kind: text, locked: yesno}
+  may: {fingerprint: text, opens: text}
+open:        # a service that answered somebody without a login, or with a published default password
+  must: {host: text, port: number, service: text, gives: text, seen: text}
+  may: {places: list}
+admin:       # who administers a system
+  must: {system: text, who: text, kind: text, how: text}
+  may: {second_factor: yesno}
+runs:        # what a system holds in its hands: storage, hypervisor, backup, configuration, management_controller, scheduler
+  must: {system: text, kind: text}
+  may: {hosts: list, places: list, everything: yesno}
+may_change:  # somebody who can change an account, a password, a group, a number, a home or a mount map
+  must: {realm: text, who: text, kind: text, what: text, name: text, how: text}
+
+asked:       # which kinds of ways were looked at. state: asked, none (the owner or the product says there is none), no
+  must: {way: text, about: text, state: text}
+  may: {why: text}
+
+# The fourteen kinds of ways to a data set. A kind without an `asked` row counts as not asked.
+ways:
+  nfs: file access over NFS
+  smb: file access over SMB
+  snapshot: snapshots, which keep old rights
+  copy: mirrors, clones and other copies
+  backup: backup servers and what they hold
+  storage_admin: administrators of the storage
+  client_root: root on a computer that the storage trusts
+  sudo_keys: sudo rules and SSH keys
+  job: jobs of a batch system
+  open_service: services that answer without a login
+  account_change: people who may change accounts, groups and numbers
+  hypervisor: administrators of the machines below the machines
+  management_controller: management controllers of servers
+  config_server: servers that configure other servers

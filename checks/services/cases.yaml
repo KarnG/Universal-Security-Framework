@@ -1,0 +1,126 @@
+# A healthy answer to each question, as the asker writes it. Only "sent", the record of what went out, was emptied.
+# They come from the harmless twins of `proving/services.py`: real programs where the manifest says `grade: real`, else the
+# stand-ins in their closed state. For the debuggers the healthy answer is that nobody is there.
+healthy:
+  amqp: |
+    [{"port": 5672, "service": "amqp", "state": "answered", "fields": {"sign_in_with": ["PLAIN", "AMQPLAIN"], "product": "RabbitMQ",
+     "version": "3.13.7", "answers_without_login": false}, "sent": [], "note": ""}]
+  consul: |
+    [{"port": 8500, "service": "consul", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  docker: |
+    [{"port": 2376, "service": "docker", "state": "answered", "fields": {"client_certificate": "needed", "answers_without_login": false},
+     "sent": [], "note": "wants a certificate from us before it says anything"}]
+  elasticsearch: |
+    [{"port": 9200, "service": "elasticsearch", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  etcd: |
+    [{"port": 2379, "service": "etcd", "state": "answered", "fields": {"version": "3.5.16", "answers_without_login": false}, "sent": [],
+     "note": ""}]
+  ftp: |
+    [{"port": 21, "service": "ftp", "state": "answered", "fields": {"banner": "Practice FTP server ready.", "tls": true,
+     "answers_without_login": false}, "sent": [], "note": ""}]
+  grafana: |
+    [{"port": 3000, "service": "grafana", "state": "answered", "fields": {"version": "11.3.0", "answers_without_login": false}, "sent": [],
+     "note": ""}]
+  imap: |
+    [{"port": 143, "service": "imap", "state": "answered",
+     "fields": {"banner": "[CAPABILITY IMAP4rev1 LITERAL+ STARTTLS LOGINDISABLED] Practice mail ready.", "starttls": true, "sign_in_with": [],
+     "password_in_clear_text": false}, "sent": [], "note": ""}]
+  ipmi: |
+    [{"port": 623, "service": "ipmi", "state": "answered", "fields": {"version": "2.0", "anonymous_user": false,
+     "sign_in_without_password": false, "cipher_zero": false}, "sent": [], "note": ""}]
+  jdwp: |
+    [{"port": 5005, "service": "jdwp", "state": "closed", "fields": {}, "sent": [], "note": "the connection was refused"}]
+  jupyter: |
+    [{"port": 8888, "service": "jupyter", "state": "answered", "fields": {"version": "2.14.2", "answers_without_login": false}, "sent": [],
+     "note": ""}]
+  kafka: |
+    [{"port": 9092, "service": "kafka", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  kubelet: |
+    [{"port": 10255, "service": "kubelet", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  kubernetes: |
+    [{"port": 6443, "service": "kubernetes", "state": "answered", "fields": {"answers_without_login": false, "version": "v1.31.2"}, "sent": [],
+     "note": ""}]
+  ldap: |
+    [{"port": 389, "service": "ldap", "state": "answered", "fields": {"suffixes": ["dc=example,dc=com"], "starttls": true, "mechanisms": [],
+     "product": "OpenLDAP", "readable": [], "answers_without_login": false, "password_hashes_readable": false}, "sent": [], "note": ""}]
+  memcached: |
+    [{"port": 11211, "service": "memcached", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  mongodb: |
+    [{"port": 27017, "service": "mongodb", "state": "answered", "fields": {"answers_without_login": false, "version": "5.0.29"}, "sent": [],
+     "note": ""}]
+  mountd: |
+    [{"port": 20048, "service": "mountd", "state": "answered", "fields": {"exports": [{"path": "/srv/projects", "clients": ["10.77.0.0/24",
+     "build-a"]}], "exports_to_everyone": []}, "sent": [], "note": ""}]
+  mqtt: |
+    [{"port": 1883, "service": "mqtt", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  mysql: |
+    [{"port": 3306, "service": "mysql", "state": "answered", "fields": {"version": "10.11.6-MariaDB", "tls": true}, "sent": [], "note": ""}]
+  node_debug: |
+    [{"port": 9222, "service": "node_debug", "state": "closed", "fields": {}, "sent": [], "note": "the connection was refused"}]
+  ntp: |
+    [{"port": 123, "service": "ntp", "state": "answered", "fields": {"stratum": 2, "answers_without_login": false}, "sent": [], "note": ""}]
+  pop3: |
+    [{"port": 110, "service": "pop3", "state": "answered", "fields": {"banner": "Practice mail ready.", "starttls": true, "sign_in_with": [],
+     "password_in_clear_text": false}, "sent": [], "note": ""}]
+  postgresql: |
+    [{"port": 5432, "service": "postgresql", "state": "answered", "fields": {"tls": true, "method_with_tls": "scram",
+     "method_without_tls": "refused", "answers_without_login": false}, "sent": [], "note": ""}]
+  prometheus: |
+    [{"port": 9090, "service": "prometheus", "state": "other", "fields": {}, "sent": [], "note": "another status than this service gives"}]
+  rdp: |
+    [{"port": 3389, "service": "rdp", "state": "answered", "fields": {"old_encryption": false, "sign_in_first": true}, "sent": [], "note": ""}]
+  redis: |
+    [{"port": 6379, "service": "redis", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  registry: |
+    [{"port": 5000, "service": "registry", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  rmi: |
+    [{"port": 1099, "service": "rmi", "state": "answered", "fields": {"names": ["jmxrmi"], "answers_without_login": false}, "sent": [],
+     "note": ""}]
+  rpcbind: |
+    [{"port": 111, "service": "rpcbind", "state": "answered", "fields": {"programs": ["mountd", "nfs", "portmapper"], "mountd_port": 20048,
+     "exports": [{"path": "/srv/projects", "clients": ["10.77.0.0/24", "build-a"]}], "exports_to_everyone": []}, "sent": [], "note": ""}]
+  rsync: |
+    [{"port": 873, "service": "rsync", "state": "answered", "fields": {"version": "31.0", "modules": ["backup", "tools"],
+     "answers_without_login": false}, "sent": [], "note": ""}]
+  smb: |
+    [{"port": 445, "service": "smb", "state": "answered", "fields": {"version": "3.1.1", "signing_required": true, "smb1": false,
+     "answers_without_login": false, "build": "10.0.20348", "domain": "PRACTICE", "computer": "FILES-C", "dns_domain": "example.com",
+     "full_name": "files-c.example.com", "let_in_as": "nobody"}, "sent": [], "note": ""}]
+  smtp: |
+    [{"port": 25, "service": "smtp", "state": "answered", "fields": {"banner": "mail.example.com ESMTP Postfix", "starttls": true,
+     "sign_in_with": [], "password_in_clear_text": false}, "sent": [], "note": ""}]
+  snmp: |
+    [{"port": 161, "service": "snmp", "state": "answered", "fields": {"answers_without_login": false, "version": "3"}, "sent": [], "note": ""}]
+  ssh: |
+    [{"port": 22, "service": "ssh", "state": "answered", "fields": {"version": "OpenSSH_9.6p1 Ubuntu-3ubuntu13.20", "protocol": "2.0",
+     "exchanges": ["sntrup761x25519-sha512@openssh.com", "curve25519-sha256", "ext-info-s", "kex-strict-s-v00@openssh.com"],
+     "host_keys": ["ssh-ed25519"], "ciphers": ["aes256-gcm@openssh.com", "chacha20-poly1305@openssh.com"],
+     "macs": ["hmac-sha2-512-etm@openssh.com"], "host_key": "SHA256:9irVWpOXfjrDE3QL5P3gbld/LLaXeZU1C0/cG9o/GuE",
+     "sign_in_with": ["publickey"]}, "sent": [], "note": ""}]
+  telnet: |
+    [{"port": 992, "service": "telnet", "state": "answered", "fields": {"clear_text": false, "banner": "Practice switch 2.1    login:",
+     "answers_without_login": false}, "sent": [], "note": ""}]
+  tls: |
+    [{"port": 443, "service": "tls", "state": "answered", "fields": {"versions": ["TLS 1.2", "TLS 1.3"], "old_versions": [], "weak_ciphers": [],
+     "subject": "CN=web-b", "issuer": "CN=Practice Ground CA", "until": "2027-07-13", "days_left": 199, "self_signed": false,
+     "fingerprint": "5f58f1e8792c6fce0fdfc348d6fcc159d6fac85f626ff1cd32aad695b561f6fb", "key": "EC", "key_bits": 256, "signature": "sha256",
+     "chain": [], "names": ["web-b", "10.77.0.12"], "fits_name": true}, "sent": [], "note": ""}]
+  tomcat: |
+    [{"port": 8080, "service": "tomcat", "state": "answered", "fields": {"version": "10.1.30", "manager": "asks for a password",
+     "answers_without_login": false}, "sent": [], "note": ""}]
+  vault: |
+    [{"port": 8200, "service": "vault", "state": "answered", "fields": {"version": "1.17.5", "initialized": true, "sealed": false,
+     "answers_without_login": false}, "sent": [], "note": ""}]
+  vnc: |
+    [{"port": 5900, "service": "vnc", "state": "answered", "fields": {"version": "3.8", "sign_in_with": ["password"],
+     "answers_without_login": false}, "sent": [], "note": ""}]
+  web: |
+    [{"port": 443, "service": "web", "state": "answered", "fields": {"status": 200, "title": "Staff portal", "server": "", "redirect": "",
+     "tls": true, "sign_in": true, "password_in_clear_text": false, "lists_files": false, "forgotten_pages": []}, "sent": [], "note": ""}]
+  winrm: |
+    [{"port": 5985, "service": "winrm", "state": "answered", "fields": {"sign_in_with": ["Kerberos", "Negotiate"],
+     "password_in_clear_text": false, "answers_without_login": false}, "sent": [], "note": ""}]
+  x11: |
+    [{"port": 6000, "service": "x11", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]
+  zookeeper: |
+    [{"port": 2181, "service": "zookeeper", "state": "answered", "fields": {"answers_without_login": false}, "sent": [], "note": ""}]

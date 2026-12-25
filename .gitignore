@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# never belongs here: the owner's own folder with systems, approvals, credentials and results
+.usvaf/
+vault
+*.pem
+*.key

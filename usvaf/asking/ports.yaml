@@ -1,0 +1,144 @@
+# The TCP ports that a look from outside, without a login, knows by number.
+#
+# The numbers are from memory and from Nmap's list of services. A number is a guess, not a proof: a question says what
+# really answered. Whoever adds a port here changes what is sent to every address, so think of the weakest device first.
+version: 1
+
+# What usually answers on a port. When the name is a question of usvaf/asking, that question is asked first. All other
+# names are only opened and listened to: we know what is there, and we have nothing harmless to ask it.
+# One port may stand under several names.
+standard:
+  # remote access
+  ssh: [22, 830, 2222]
+  telnet: [23]
+  ftp: [21]
+  rdp: [3389]
+  winrm: [5985, 5986]
+  vnc: [5900, 5901]
+  x11: [6000, 6001]
+  finger: [79]
+  rexec: [512]
+  rlogin: [513]
+  rsh: [514]
+  cisco smart install: [4786]
+  # directory and files
+  dns: [53]
+  ldap: [389, 636, 3268, 3269]
+  smb: [445]
+  rpcbind: [111]
+  mountd: [20048]
+  nfs: [2049]
+  rsync: [873]
+  kerberos: [88, 464, 749]
+  windows rpc: [135]
+  netbios: [139]
+  afp: [548]
+  iscsi: [3205, 3260]
+  # mail
+  smtp: [25, 465, 587]
+  pop3: [110, 995]
+  imap: [143, 993]
+  # web pages, and products that speak HTTP
+  web: [80, 443, 3000, 3900, 3901, 3902, 3903, 4443, 4848, 5000, 5001, 5480, 5601, 5800, 5984, 6006, 7474, 7860, 8000, 8001, 8007, 8008,
+        8080, 8081, 8082, 8086, 8088, 8123, 8161, 8181, 8222, 8265, 8443, 8834, 8888, 8983, 9000, 9001, 9090, 9091, 9093, 9392, 9440,
+        9443, 9990, 10000, 10443, 11434, 15672]
+  console: [1311, 2381, 5988, 5989, 8006, 17988]
+  tomcat: [8080, 8443]
+  jupyter: [8888]
+  prometheus: [9090]
+  grafana: [3000]
+  node_debug: [9222, 9229]
+  # containers and clusters
+  docker: [2375, 2376]
+  registry: [5000, 5001]
+  etcd: [2379, 2380]
+  kubernetes: [6443, 8443]
+  kubelet: [10250, 10255]
+  consul: [8500, 8501]
+  vault: [8200]
+  docker swarm: [2377]
+  kubernetes parts: [4194, 10257, 10259]
+  nomad: [4646]
+  # databases
+  redis: [6379, 6380, 26379]
+  postgresql: [5432, 5433, 6432]
+  mysql: [3306]
+  mongodb: [27017, 27018]
+  elasticsearch: [9200]
+  memcached: [11211]
+  mysql x: [33060]
+  sql server: [1433]
+  oracle: [1521, 2484]
+  db2: [50000]
+  cassandra: [7000, 9042]
+  neo4j: [7687]
+  elasticsearch nodes: [9300]
+  # message brokers
+  mqtt: [1883, 8883]
+  amqp: [5671, 5672]
+  kafka: [9092, 9094]
+  zookeeper: [2181]
+  ibm mq: [1414]
+  nats: [4222]
+  erlang: [4369, 25672]
+  pulsar: [6650]
+  stomp: [61613]
+  activemq: [61616]
+  # ports for debugging, open by mistake
+  jdwp: [5005, 8000]
+  rmi: [1099]
+  # storage, hypervisors and management software
+  vmware: [902]
+  hyper-v: [2179]
+  libvirt: [16509, 16514]
+  ilo virtual media: [17990]
+  ceph: [3300, 6789]
+  netapp intercluster: [11104, 11105]
+  gluster: [24007]
+  storage protect: [1500]
+  squid: [3128]
+  salt: [4505, 4506]
+  data protector: [5555]
+  nrpe: [5666]
+  backup exec: [6106]
+  ajp: [8009]
+  puppet: [8140]
+  commvault: [8400]
+  veeam: [9401]
+  zabbix: [10050, 10051]
+  # cameras and voice
+  rtsp: [554, 8554]
+  sip: [5060, 5061]
+  camera: [34567, 37777]
+  # connect only, see `calm`
+  printer: [515, 631, 9100]
+  licence server: [1055, 8090, 27000, 27001]
+  scheduler: [6817, 6818, 6819, 6820, 6878, 6881, 6882, 7869, 8649, 15001]
+  serial console or weblogic: [7001]
+  industrial: [102, 104, 502, 789, 1911, 1962, 2404, 4840, 4911, 5006, 5007, 5094, 9600, 11112, 18245, 20000, 20547, 44818]
+
+# UDP. Only asked when the order names the question, because the relay of the cage does not carry UDP.
+udp:
+  dns_udp: [53]
+  tftp: [69]
+  ntp: [123]
+  snmp: [161]
+  ipmi: [623]
+
+# Ports that usually speak TLS from the first byte.
+tls_first: [443, 465, 636, 993, 995, 2376, 2484, 3269, 4443, 5061, 5480, 5671, 5986, 5989, 6443, 8006, 8007, 8443, 8501, 8834, 8883, 9440, 9443,
+            10250, 10443, 16514]
+
+# Ports that get a connect and nothing else, also when somebody names them. The program has no way round this list.
+calm:
+  # One open port of this kind, and the whole address gets nothing more, not even a connect.
+  industrial: [102, 104, 502, 789, 1089-1091, 1911, 1962, 2404, 2455, 4840, 4911, 5006-5007, 5094, 9600, 11112, 18245-18246, 20000, 20547,
+               34962-34964, 44818]
+  # A stopped licence server stops the company. Its vendor daemons listen on free numbers: see `questions.py`.
+  licence server: [1055, 1717, 1947, 2325, 5053-5054, 5280, 8090, 27000-27009, 27020]
+  scheduler: [6444-6445, 6817-6820, 6878-6882, 7869, 8649, 9618, 15001-15004, 17001]
+  # A printer prints what it hears.
+  printer: [515, 631, 9100-9107]
+  # Whatever is sent here is typed on the console of the machine behind it.
+  serial console: [771, 782, 950-981, 2001-2048, 3109, 4001-4032, 7001-7048, 10001-10032, 30718]
+  remote desktop: [300, 4000, 4172]

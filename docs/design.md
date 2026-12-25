@@ -1,0 +1,130 @@
+# How the program is built
+
+For people who change it. Users need `README.md` and `docs/use.md`.
+
+## The way of one answer
+
+```
+approval + target ──> engine ──> gateway ──> target          the only process with credentials and a network
+                                   │ raw answer
+                                   v
+                      judge process: reader -> rows -> tables -> one row judged      no network, no credentials
+                                   │ judged rows, facts
+                                   v
+                      core: verdict, finding key ──> reach ──> report
+```
+
+1. A **question** is one line of text in `checks/NAME/adapter.yaml`: a command, a path with its query, an LDAP URL.
+   The gateway refuses every line that does not match one of these questions word for word.
+2. The **gateway** checks the approval, asks, and returns raw bytes with a state. It never looks into them.
+3. The **judge process** turns bytes into rows, rows into tables, and lets a check look at one row at a time.
+4. The **core** alone turns judged rows into a verdict.
+5. Some tables are **facts**. `reach` joins the facts of all systems and answers who can reach the important data.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `usvaf/truth.py` | strict rows, one judged row, the verdict, the key of a finding, closed list of problem classes |
+| `usvaf/manifest.py` | loads and checks `adapter.yaml`: values, questions, tables, checks |
+| `usvaf/readers.py` | raw answer to rows: `text`, `lines`, `keys`, `table`, `json`, `ldif` ... |
+| `usvaf/judging.py` | what runs in the judge process, and the side that talks to it |
+| `usvaf/cases.py` | derives test cases from one healthy example, self-test at every start |
+| `usvaf/cage.py` | runs a program with one address and one folder (or with nothing) |
+| `usvaf/access.py` | the smallest account for a product, made from the questions |
+| `usvaf/config.py`, `policy.py`, `vault.py` | the owner's files in `~/.usvaf`, who allowed what, encrypted credentials |
+| `usvaf/gateway.py`, `usvaf/transports/` | the only code that signs in and asks |
+| `usvaf/asking/` | own questions to open ports without a login |
+| `usvaf/engine.py` | plan and run |
+| `usvaf/tools/` | Nmap, testssl.sh, ssh-audit, Trivy: fetched by checksum, run in the cage, results read |
+| `usvaf/reach/` | who can reach the important data |
+| `usvaf/leaks/` | what lies open, and what private data it is |
+| `usvaf/report/` | findings, pages, comparison, accepted risks |
+| `usvaf/changes/` | optional and off by default: approved changes with a way back |
+| `checks/`, `sets/` | one folder per product; optional additions |
+| `proving/` | practice targets with planted faults and harmless twins |
+
+## Rows and verdicts (`truth.py`)
+
+```python
+row["a.b"]          # the value; raises NotProved when it is missing or null. There is no get() and no default
+row.maybe("a.b")    # None when it is missing. The manifest must list the field under `may_miss`
+Judged(good, seen)  # what a check returns for ONE row. None: this row is not of its concern
+see.one(name, **match)   # exactly one row of another table or question; raises NotProved when it is not there
+see.all(name, **match)   # all that match; raises NotProved when that list is not complete
+see.some(name, **match)  # those that were seen, complete or not. A hit proves something, silence does not
+```
+
+Verdicts: `fail`, `pass`, `not proved`, `does not apply`. Rules, in this order:
+
+1. one row judged bad: **fail** (`to confirm` when the check was only tried on a maker's example);
+2. a row that could not be judged, a list that is not complete, a question without an answer: **not proved**;
+3. no rows at all: what the manifest says under `empty`. `na` is "does not apply". `{pass_if: question}` passes when that
+   question was answered. Nothing said: **not proved**;
+4. every row good, tried on the real product: **pass**. Tried on an example only: **not proved**.
+
+Key of a finding: `sha256(asset | class | object)`, first 12 hex digits. `object` names what the repair changes
+(`svm1/default/3`, `tcp/6379`, a package). Two sources that see the same fault get the same key and become one finding.
+
+## A product (`checks/NAME/adapter.yaml` and `checks.py`)
+
+```yaml
+adapter: linux
+title: Linux
+for: [rhel, sles, ubuntu, debian]   # classes of targets; every adapter that serves one of a target's classes runs
+over: ssh                           # ssh, rest, ldap, aws, cloudstack, sql, snmp, service, file
+sign_in: [key]                      # kinds of credentials that work
+pages: none                         # how a list ends must be said: {rows:, next:, count:} or none
+values:                             # what may fill a <name>: letters, length, nothing else
+  user: {of: name, first: a-z_, chars: a-z0-9_-, most: 32}
+ask:
+  accounts: {ask: getent passwd, as: passwd}
+  sshd:     {ask: "sshd -T -C user=<user>,host=probe,addr=192.0.2.1", as: keys, root: true, each: accounts, where: login, most: 200}
+tables:                             # rows made from rows: function NAME(row, see) in checks.py yields them
+  root_login: {each: sshd}
+facts:                              # the same, but the table is one of usvaf/reach/facts.yaml
+  account: {each: accounts}        # function fact_account(row, see). A second source is `account.local:` with fact_account_local
+checks:
+  LNX-ROOT-PASSWORD:                # function lnx_root_password(row, see) returns Judged or None
+    each: sshd                      # the table or question whose rows are judged, one by one
+    from: []                        # what else the function looks up
+    object: "root"                  # names the row; "{field}" is filled from it
+    class: ssh.root_password
+    weight: high
+    says: root may sign in over SSH with a password
+    want: PermitRootLogin no or prohibit-password
+    fix: PermitRootLogin prohibit-password, or no; then reload sshd.
+    breaks: Scripts that sign in as root with a password.
+    confirm: sshd -T -C user=root,host=probe,addr=192.0.2.1
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {sshd: ["permitrootlogin without-password", "permitrootlogin yes"]}
+    also:                           # further pairs, each differs from the healthy example in one place
+      - {what: a match block, change: {sshd: ["...", "..."]}, want: fail}
+```
+
+`checks/NAME/cases.yaml` holds one healthy example: `healthy: {question: raw text}`, for a question with `each` a mapping
+from value to raw text. `usvaf/cases.py` derives the rest and `tests/test_cases.py` runs them for every adapter.
+
+## Facts for `reach`
+
+The tables and their fields are in `usvaf/reach/facts.yaml`. A row that could not be read completely carries
+`gap: "why"`. Which of the fourteen kinds of ways were asked is a table too (`asked`), so silence shows itself.
+
+## Processes
+
+| Process | Has | Has not |
+|---|---|---|
+| gateway (main) | credentials, network, the audit key | foreign programs, parsers of long answers |
+| judge | the program's own code, answers of one target | network, credentials, other files, other processes |
+| asker (own questions) | one address | credentials |
+| scanner | one address through a relay, one folder | credentials, other addresses, the owner's files |
+
+`cage.probe()` tries the lock at every start. Without it no foreign program starts, and the report says so.
+
+## House rules for code
+
+Python 3.10 or newer, standard library plus PyYAML, cryptography, jsonschema, ldap3, botocore. Linux.
+Short functions, plain names, type hints, one-line docstrings that say why. No option that nobody asked for.
+Messages in plain English for an administrator: what happened, what to do. No secret and no answer text in a log.
+Untrusted: every byte from a target, a scanner, an imported file. Untrusted text never becomes a path, a command, a format string
+or HTML without the one function that makes it safe. A test shows the fault first, then its absence.
