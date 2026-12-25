@@ -161,7 +161,8 @@ checks:
     also:
       - {what: a service of the owner with the port of SSH, change: {config: ["set tcp-portrange 8443", "set tcp-portrange 8443 2222 22"]}, want: fail}
       - {what: a service that nobody describes, change: {config: ["        set service \"portal\"", "        set service \"thing\""]}, want: not proved}
-      - {what: named senders, change: {config: ["        set srcaddr \"all\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"portal\"", "        set srcaddr \"partner\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"RDP\""]}, want: pass}
+      - {what: named senders, change: {config: ["        set srcaddr \"all\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"portal\"", "        set srcaddr \"partner\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"RDP\"\n        next\n    end\n    config firewall address\n        edit \"partner\"\n            set subnet 192.0.2.64 255.255.255.192"]}, want: pass}
+      - {what: senders that the text does not explain, change: {config: ["        set srcaddr \"all\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"portal\"", "        set srcaddr \"partner\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"RDP\""]}, want: not proved}
   FG-ANY-ANY:
     each: config
     empty: na

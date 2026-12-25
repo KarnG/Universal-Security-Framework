@@ -273,7 +273,7 @@ def _policies(scopes, outside: set[str]) -> list[dict]:
             source, target, services = _side(at, "src", objects), _side(at, "dst", objects), {value.lower() for value in at.sets.get("service", ())}
             from_all = True if True in source.values() else None if None in source.values() else False
             start = set(at.sets.get("srcintf", ()))
-            out.append({"kind": "policy", "number": f"{scope.vdom}{number}", "on": at.one("status") != "disable" and at.one("action") == "accept", "any_source": from_all, "any_target": any(source[six] is not False and target[six] for six in target) and at.one("internet-service") != "enable",
+            out.append({"kind": "policy", "number": f"{scope.vdom}{number}", "on": at.one("status") != "disable" and at.one("action") == "accept", "any_source": from_all is True, "unread_source": from_all is None, "any_target": any(source[six] is not False and target[six] is True for six in target) and at.one("internet-service") != "enable",
                         "any_service": "all" in services and at.one("internet-service") != "enable", "outside": True if start & (outside | {"any"}) else False if outside else None,
                         "dangerous": _dangerous(at.sets.get("service", []), own, groups)})
     return out
@@ -366,6 +366,8 @@ def fg_snmp_open(row, see) -> Judged | None:
 def fg_any_any(row, see) -> Judged | None:
     if row["kind"] != "policy" or not row["on"]:
         return None
+    if row["unread_source"] and row["any_target"] and row["any_service"]:
+        raise NotProved("an address object was not in the text")
     wide = row["any_source"] and row["any_target"] and row["any_service"]
     return Judged(not wide, f"policy {row['number']} lets {'everything through' if wide else 'named things through'}")
 
@@ -373,11 +375,11 @@ def fg_any_any(row, see) -> Judged | None:
 def fg_open_inside(row, see) -> Judged | None:
     if row["kind"] != "policy" or not row["on"]:
         return None
-    if row.maybe("any_source") is False:
+    if not row["any_source"] and not row["unread_source"]:
         return Judged(True, f"policy {row['number']} names its sources")
     if not row["dangerous"]:
         return Judged(True, f"policy {row['number']} opens no administration, files or databases")
-    if not row["any_source"]:
+    if row["unread_source"]:
         raise NotProved("an address object was not in the text")
     return Judged(not row["outside"], f"policy {row['number']} lets {'the whole internet' if row['outside'] else 'an inner network'} reach {some(row['dangerous'])}")
 

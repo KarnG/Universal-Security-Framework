@@ -17,17 +17,22 @@ SHELLS = {"TSM": "ESXi Shell", "TSM-SSH": "SSH"}
 # One of these is enough to read what is on the disks, or to give oneself the right to do it.
 ALONE = {"Authorization.ModifyPermissions": "may give rights", "Authorization.ModifyRoles": "may change what a role allows", "VirtualMachine.Provisioning.GetVmFiles": "may download the disks",
          "VirtualMachine.Provisioning.DiskRandomRead": "may read the disks", "VirtualMachine.Provisioning.DiskRandomAccess": "may read the disks", "VirtualMachine.Provisioning.Clone": "may copy the machine",
-         "VApp.Export": "may export the machine with its disks", "Datastore.FileManagement": "may download files of the storage, and the disks lie there",
+         "VApp.Export": "may export the machine with its disks",
          "VirtualMachine.Config.AddExistingDisk": "may attach disks to another machine"}
+ON_STORAGE = "Datastore.FileManagement"      # counts on the datastore, where the disks lie as files, and says nothing on a machine or its folder
 TOGETHER = {"VirtualMachine.Interact.ConsoleInteract", "VirtualMachine.Interact.SetCDMedia"}        # with a restart: another system starts and reads the disk
 RESTART = {"VirtualMachine.Interact.Reset", "VirtualMachine.Interact.PowerOff", "VirtualMachine.Interact.PowerOn"}
-PLACES = (("on_datacenter", "datacenter"), ("on_folder", "folder"), ("on_cluster", "cluster"), ("on_host", "host"), ("on_vm", "vm"))
+PLACES = (("on_datacenter", "datacenter"), ("on_folder", "folder"), ("on_cluster", "cluster"), ("on_host", "host"), ("on_vm", "vm"), ("on_datastore", "datastore"))
 
 
 def _holds(role) -> str:
     rights = set(role.maybe("privilege") or ())
     words = next((text for right, text in ALONE.items() if right in rights), "") or ("may start it from another disk" if TOGETHER <= rights and rights & RESTART else "")
     return f"role {role['name']}: {words}" if words else ""
+
+
+def _holds_storage(role) -> str:
+    return f"role {role['name']}: may download files of the storage, and the disks lie there" if ON_STORAGE in (role.maybe("privilege") or ()) else ""
 
 
 def _name(principal: str) -> tuple[str, bool]:
@@ -52,27 +57,53 @@ def permissions(content, see) -> list[dict]:
             if role is None:
                 raise NotProved(f"the role with the number {row['roleId']} was not read")
             out.append({"table": table, "place": place, "called": row["asked_for.name"] if field else "the whole vCenter", "principal": row["principal"], "group": row["group"], "role_id": row["roleId"], "role": role["name"],
-                        "holds": _holds(role), "down": row["propagate"]})
+                        "holds": _holds(role), "holds_storage": _holds_storage(role), "down": row["propagate"]})
     return out
 
 
 def _tree(see) -> dict[str, list[list[str]]]:
     """vm -> the ways up to the top. Rights come down from the folders and from the hosts, and the nearest entry on a way decides."""
-    above = {row["folder"]: row["asked_for.folder"] for row in see.all("below_folder")}
+    above = _above(see)
     folder_of = {row["vm"]: row["asked_for.folder"] for row in see.all("in_folder")}
     center_of = {row["vm"]: row["asked_for.datacenter"] for row in see.all("in_datacenter")}
     cluster_of = {row["vm"]: row["asked_for.cluster"] for row in see.all("in_cluster")}
     host_of = {row["vm"]: row["asked_for.host"] for row in see.all("in_host")}
     out = {}
     for row in see.all("vms"):
-        vm, folders = row["vm"], []
-        step = folder_of.get(vm)
-        while step and step not in folders:
-            folders.append(step)
-            step = above.get(step)
+        vm = row["vm"]
+        folders = _upward(folder_of.get(vm), above)
         center = [center_of[vm]] if vm in center_of else []
         out[vm] = [[vm, *folders, *center], [vm, *(place[vm] for place in (host_of, cluster_of) if vm in place), *center]]
     return out
+
+
+def _above(see) -> dict[str, str]:
+    return {row["folder"]: row["asked_for.folder"] for row in see.all("below_folder")}
+
+
+def _upward(step: str | None, above: dict[str, str]) -> list[str]:
+    folders: list[str] = []
+    while step and step not in folders:
+        folders.append(step)
+        step = above.get(step)
+    return folders
+
+
+def _stores(see) -> dict[str, list[list[str]]]:
+    """vm -> the ways up from each datastore that holds its disks. A right on the storage reaches the disks without any right on the machine."""
+    above = _above(see)
+    folder_of = {row["datastore"]: row["asked_for.folder"] for row in see.all("store_in_folder")}
+    center_of = {row["datastore"]: row["asked_for.datacenter"] for row in see.all("store_in_datacenter")}
+    out: dict[str, list[list[str]]] = {}
+    for row in see.all("disks_on"):
+        store = row["value"]
+        out.setdefault(row["asked_for.vm"], []).append([store, *_upward(folder_of.get(store), above), *([center_of[store]] if store in center_of else [])])
+    return out
+
+
+def _near(own: dict, way: list[str], root: str):
+    """The entry that decides on this way: the nearest one. An entry that is not handed down counts only where it stands."""
+    return next((own[place] for place in (*way, root) if place in own and (own[place]["down"] or place == way[0])), None)
 
 
 def leaders(content, see) -> list[dict]:
@@ -80,17 +111,21 @@ def leaders(content, see) -> list[dict]:
     root, entries = content["rootFolder.value"], {}
     for row in see.all("permissions"):
         entries.setdefault((row["principal"], row["group"]), {})[row["place"]] = row
-    tree, out = _tree(see), []
+    tree, stores, out = _tree(see), _stores(see), []
     for (principal, group), own in entries.items():
         if SERVICE.search(principal):
             continue
         held = {}
         for vm, ways in tree.items():
             for way in ways:
-                near = next((own[place] for place in (*way, root) if place in own and (own[place]["down"] or place == vm)), None)
+                near = _near(own, way, root)
                 if near is not None and near["holds"]:
                     held.setdefault(vm, near["holds"])
-        top = own[root]["holds"] if root in own and own[root]["down"] else ""
+            for way in stores.get(vm, ()):
+                near = _near(own, way, root)
+                if near is not None and near["holds_storage"]:
+                    held.setdefault(vm, near["holds_storage"])
+        top = (own[root]["holds"] or own[root]["holds_storage"]) if root in own and own[root]["down"] else ""
         if held or top:
             who, local = _name(principal)
             out.append({"who": who, "principal": principal, "group": group, "local": local, "all": len(held) == len(tree), "vms": sorted(held), "how": next(iter(held.values()), top)})
@@ -154,8 +189,11 @@ def fact_admin(leader, see) -> dict:
     return {"system": _part(leader, see), "who": leader["who"], "kind": "group" if leader["group"] else "account", "how": leader["how"], **({"second_factor": second} if second is not None else {})}
 
 
-def fact_admin_rest(content, see) -> dict:
-    return {"system": _here(see), "gap": "Global permissions are not shown through this interface. Look in Administration, Access Control, Global Permissions"}
+def fact_admin_rest(content, see) -> list[dict]:
+    known = {row["datastore"] for row in see.all("store_in_folder")}
+    lost = [row["name"] for row in see.all("datastores") if row["datastore"] not in known]
+    more = [{"system": _here(see), "gap": f"The storage {some(lost)} stands in no folder that was shown, perhaps in a datastore cluster. Look there at the tab Permissions for the right Low level file operations"}] if lost else []
+    return [*more, {"system": _here(see), "gap": "Global permissions are not shown through this interface. Look in Administration, Access Control, Global Permissions"}]
 
 
 @lru_cache(maxsize=2)

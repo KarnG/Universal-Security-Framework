@@ -18,6 +18,7 @@ values:
   cluster:    {of: cluster, first: a-z, chars: A-Za-z0-9-, most: 80}
   folder:     {of: folder, first: a-z, chars: A-Za-z0-9-, most: 80}
   datacenter: {of: datacenter, first: a-z, chars: A-Za-z0-9-, most: 80}
+  datastore:  {of: datastore, first: a-z, chars: A-Za-z0-9-, most: 80}
   services:   {of: serviceSystem.value, first: a-z, chars: A-Za-z0-9-, most: 80}
   access:     {of: hostAccessManager.value, first: a-z, chars: A-Za-z0-9-, most: 80}
 
@@ -27,6 +28,7 @@ ask:
   clusters:      /api/vcenter/cluster
   datacenters:   /api/vcenter/datacenter
   folders:       /api/vcenter/folder
+  datastores:    /api/vcenter/datastore
   providers:     /api/vcenter/identity/providers
   content:       /sdk/vim25/8.0.1.0/ServiceInstance/ServiceInstance/content
   roles:         /sdk/vim25/8.0.1.0/AuthorizationManager/AuthorizationManager/roleList
@@ -36,6 +38,10 @@ ask:
   on_cluster:    {ask: "/sdk/vim25/8.0.1.0/ClusterComputeResource/<cluster>/permission", each: clusters, most: 200}
   on_host:       {ask: "/sdk/vim25/8.0.1.0/HostSystem/<host>/permission", each: hosts, most: 1000}
   on_vm:         {ask: "/sdk/vim25/8.0.1.0/VirtualMachine/<vm>/permission", each: vms, most: 4000}
+  on_datastore:  {ask: "/sdk/vim25/8.0.1.0/Datastore/<datastore>/permission", each: datastores, most: 2500}
+  disks_on:      {ask: "/sdk/vim25/8.0.1.0/VirtualMachine/<vm>/datastore", each: vms, most: 4000}
+  store_in_datacenter: {ask: "/api/vcenter/datastore?datacenters=<datacenter>", each: datacenters, most: 200}
+  store_in_folder:     {ask: "/api/vcenter/datastore?folders=<folder>", each: folders, most: 2000}
   in_datacenter: {ask: "/api/vcenter/vm?datacenters=<datacenter>", each: datacenters, most: 200}
   in_folder:     {ask: "/api/vcenter/vm?folders=<folder>", each: folders, most: 2000}
   below_folder:  {ask: "/api/vcenter/folder?parent_folders=<folder>", each: folders, most: 2000}
@@ -52,8 +58,8 @@ ask:
   log_goes_to:   /api/appliance/logging/forwarding
 
 tables:
-  permissions: {each: content, from: [on_root, on_datacenter, on_folder, on_cluster, on_host, on_vm, roles]}
-  leaders:     {each: content, from: [permissions, vms, datacenters, folders, clusters, hosts, in_datacenter, in_folder, below_folder, in_cluster, in_host]}
+  permissions: {each: content, from: [on_root, on_datacenter, on_folder, on_cluster, on_host, on_vm, on_datastore, roles]}
+  leaders:     {each: content, from: [permissions, vms, datacenters, folders, clusters, hosts, in_datacenter, in_folder, below_folder, in_cluster, in_host, disks_on, store_in_datacenter, store_in_folder]}
   shells:      {each: services}
 
 facts:
@@ -62,12 +68,12 @@ facts:
   group:          {each: leaders}
   member:         {each: leaders}
   admin:          {each: leaders, from: [providers]}
-  admin.rest:     {each: content}
+  admin.rest:     {each: content, from: [datastores, store_in_folder]}
   runs:           {each: content, from: [vms, guests, cards]}
   runs.part:      {each: leaders, from: [vms, guests, cards]}
 
 ways:
-  hypervisor: [vms, roles, on_root, on_datacenter, on_folder, on_cluster, on_host, on_vm]
+  hypervisor: [vms, roles, on_root, on_datacenter, on_folder, on_cluster, on_host, on_vm, on_datastore, disks_on]
 
 checks:
   VC-EVERYBODY:

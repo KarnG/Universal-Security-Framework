@@ -171,9 +171,9 @@ def test_a_second_cluster_with_the_same_name_for_a_node_changes_nothing_that_was
 # ---- vCenter, and the two files that somebody else writes
 
 
-@pytest.mark.parametrize("right", ["VApp.Export", "Datastore.FileManagement"])
+@pytest.mark.parametrize("right", ["VApp.Export", "VirtualMachine.Provisioning.GetVmFiles"])
 def test_vcenter_rights_that_hand_out_the_disks(right):
-    """Exporting a machine, and downloading files of the storage, are rights of their own."""
+    """Exporting a machine, and downloading its files, are rights of their own. What counts on the storage is in test_weak_points."""
     weak = {"on_folder": [("CORP\\\\developers", "CORP\\\\everybody")], "in_folder": [('"vm": "vm-32", "name": "wiki"', '"vm": "vm-31", "name": "files1"')]}
     given = {**weak, "roles": [('"System.View", "VirtualMachine.Interact.PowerOn", "VirtualMachine.Interact.Reset"]', f'"System.View", "{right}"]')]}
     assert "jonas" not in hypervisor.names(hypervisor.office("vcenter", change=weak, administrators=hypervisor.VC))

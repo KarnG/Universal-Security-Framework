@@ -346,3 +346,45 @@ def test_everybody_over_ipv6_and_everybody_but_a_few():
     (["permit tcp any any eq 179 log", "permit tcp host 10.9.0.4 any"], False), (["permit tcp any any eq 179"], None)])
 def test_bgp_for_everybody_is_no_sign_in_for_everybody(entries, open_):
     assert lets_everybody(entries) is open_
+
+
+# ---- the storage below the machines
+
+
+import test_hypervisor as hypervisor  # noqa: E402
+
+FILES = {"roles": [('"System.View", "VirtualMachine.Interact.PowerOn", "VirtualMachine.Interact.Reset"]', '"System.View", "Datastore.FileManagement"]')]}
+
+
+def rule(place, who="CORP\\\\everybody", role=501, down="true"):
+    return {place: [("[]", '[{"entity": {"type": "x", "value": "x"}, "principal": "%s", "group": true, "roleId": %d, "propagate": %s}]' % (who, role, down))]}
+
+
+def machine(change):
+    return hypervisor.office("vcenter", change={**FILES, **change}, administrators=hypervisor.VC)
+
+
+@pytest.mark.parametrize("place", ["on_datastore", "on_datacenter"])
+def test_whoever_may_download_from_the_storage_reads_the_disks(place):
+    said = machine(rule(place))
+    assert hypervisor.names(said) == ["jonas"] and "storage" in str(said["ways"]), said
+
+
+def test_the_same_right_on_a_folder_of_machines_opens_nothing():
+    """The maker asks for this right on the datastore. On a folder of machines it reaches no file."""
+    everybody = {"on_folder": [("CORP\\\\developers", "CORP\\\\everybody")], "in_folder": [('"vm": "vm-32", "name": "wiki"', '"vm": "vm-31", "name": "files1"')]}
+    assert machine(everybody)["people"] == []
+
+
+def test_storage_that_holds_other_machines_opens_nothing():
+    assert machine({**rule("on_datastore"), "disks_on": [("datastore-11", "datastore-13")]})["people"] == []
+
+
+def test_the_nearest_entry_on_the_storage_decides():
+    assert machine({**rule("on_datacenter"), **rule("on_datastore", role=-5)})["people"] == []
+    assert machine(rule("on_datacenter", down="false"))["people"] == []
+
+
+def test_storage_in_no_folder_is_a_question():
+    said = machine({"store_in_folder": [('"datastore": "datastore-11"', '"datastore": "datastore-99"')]})
+    assert said["people"] == [] and any("datastore cluster" in q["question"] for q in said["questions"]), said["questions"]
