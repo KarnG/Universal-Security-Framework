@@ -577,13 +577,33 @@ def _days(text: str, see) -> int:
 
 def reach_of_group(row, see) -> list[dict]:
     """One row for each rule of a security group and each port that matters, when the rule lets the whole world in."""
-    out = []
+    out, region = [], _region(row)
     for rule in row["IpPermissions"]:
         wide = [one["CidrIp"] for one in rule["IpRanges"] if one["CidrIp"] != "0.0.0.0/0" and is_wide(one["CidrIp"]) or one["CidrIp"] in WORLD] + [one["CidrIpv6"] for one in rule["Ipv6Ranges"] if is_wide(one["CidrIpv6"])]
-        ports = _ports(rule)
-        found = sorted(ports[1][port] for port in ports[1]) if wide else []
-        out.append({"region": row["asked_for.RegionName"], "group": row["GroupId"], "name": row["GroupName"], "from": wide, "ports": found})
+        ports = _ports(rule)[1]
+        listed, why = _listed(rule, region, see) if ports else ([], "")
+        wide += [net for net in listed if is_wide(net) or net in WORLD]
+        out.append({"region": region, "group": row["GroupId"], "name": row["GroupName"], "from": wide, "ports": sorted(ports.values()) if wide or why else [], "unread": why})
     return out
+
+
+def _listed(rule, region: str, see) -> tuple[list[str], str]:
+    """The networks behind the prefix lists that a rule names, and why these may not be all. A list that nobody could read may hold the whole internet."""
+    out, why = [], ""
+    for name in [one["PrefixListId"] for one in rule["PrefixListIds"]]:
+        try:
+            known = any(one["PrefixListId"] == name for one in _regional(see, "prefix_lists", region))
+            out += [one["Cidr"] for one in see.part("prefix_entries", name, **{"asked_for.PrefixListId": name})] if known else []
+        except NotProved:
+            known = False
+        why = why if known else f"the prefix list {name} was not read"
+    return out, why
+
+
+def _in_the_open(card) -> list[str]:
+    """Every address of a network card that the internet can reach. A card may hold more than one, each behind a private address of its own."""
+    behind = [card.maybe("Association.PublicIp"), *(one.maybe("Association.PublicIp") for one in card["PrivateIpAddresses"]), *(one["Ipv6Address"] for one in card.maybe("Ipv6Addresses") or ())]
+    return list(dict.fromkeys(address for address in behind if address))
 
 
 SENSITIVE = {22: "SSH", 23: "Telnet", 111: "NFS", 135: "Windows administration", 139: "SMB", 389: "LDAP", 445: "SMB", 873: "rsync", 1433: "SQL Server", 1521: "Oracle", 2049: "NFS", 2375: "Docker", 2379: "etcd", 3306: "MySQL",
@@ -869,8 +889,8 @@ def _clients(group_ids: list[str], region: str, see) -> tuple[list[str], str]:
             if 2049 not in _ports(rule)[1]:
                 continue
             out += [one["CidrIp"] for one in rule["IpRanges"]] + [one["CidrIpv6"] for one in rule["Ipv6Ranges"]]
-            if rule["PrefixListIds"]:
-                why = "a rule names a list of networks that was not read"
+            listed, unread = _listed(rule, region, see)
+            out, why = out + listed, unread or why
             for pair in rule["UserIdGroupPairs"]:
                 cards = [card for card in _regional(see, "cards", region) if any(one["GroupId"] == pair["GroupId"] for one in card["Groups"])]
                 out += [private["PrivateIpAddress"] for card in cards for private in card["PrivateIpAddresses"]]
@@ -1109,11 +1129,13 @@ def aws_db_cluster_snapshot_public(row, see) -> Judged:
 
 
 def aws_port_open(row, see) -> Judged:
-    if not row["from"] or not row["ports"]:
+    if not row["ports"]:
         return Judged(True, "no port that matters is open to the world")
     cards = [card for card in _regional(see, "cards", row["region"]) if any(one["GroupId"] == row["group"] for one in card["Groups"])]
-    public = [card.maybe("Association.PublicIp") or card["Ipv6Addresses"][0]["Ipv6Address"] for card in cards if card.maybe("Association.PublicIp") or card.maybe("Ipv6Addresses")]
-    what = f"{some(sorted(set(row['ports'])))} from {some(row['from'])}"
+    public = [address for card in cards for address in _in_the_open(card)]
+    if public and not row["from"]:
+        raise NotProved(row["unread"])
+    what = f"{some(sorted(set(row['ports'])))} from {some(row['from']) or 'a list that was not read'}"
     return Judged(not public, f"{what} at {some(public)}" if public else f"{what}, but nothing with a public address uses it")
 
 
@@ -1121,11 +1143,18 @@ def aws_db_public(row, see) -> Judged:
     if not row["PubliclyAccessible"]:
         return Judged(True, "no public address")
     port, groups = row["Endpoint.Port"], [one["VpcSecurityGroupId"] for one in row["VpcSecurityGroups"]]
+    unread = ""
     for group in _regional(see, "security_groups", _region(row)):
         for rule in group["IpPermissions"] if group["GroupId"] in groups else ():
             if rule["IpProtocol"] == "-1" or rule["IpProtocol"] == "tcp" and rule["FromPort"] <= port <= rule["ToPort"]:
                 if any(is_wide(one["CidrIp"]) for one in rule["IpRanges"]) or any(is_wide(one["CidrIpv6"]) for one in rule["Ipv6Ranges"]):
                     return Judged(False, f"port {port} is open to the internet")
+                listed, why = _listed(rule, _region(row), see)
+                if any(is_wide(net) for net in listed):
+                    return Judged(False, f"port {port} is open to the internet")
+                unread = unread or why
+    if unread:
+        raise NotProved(unread)
     return Judged(True, "a public address, open to named networks only")
 
 

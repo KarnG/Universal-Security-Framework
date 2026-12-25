@@ -227,11 +227,25 @@ def _filter(tree: Words, family: str) -> tuple[bool | None, str]:
         used = _at(unit, "family", family, "filter", "input") or _at(unit, "family", family, "filter", "input-list")
         if used:
             name = next(iter(used))
-            out = _lets_everybody(_at(tree, "firewall", "family", family, "filter", name) or (_at(tree, "firewall", "filter", name) if family == "inet" else None)), name
+            out = _lets_everybody(_at(tree, "firewall", "family", family, "filter", name) or (_at(tree, "firewall", "filter", name) if family == "inet" else None), _at(tree, "policy-options", "prefix-list") or {}), name
     return out
 
 
-def _lets_everybody(rules: Words | None) -> bool | None:
+def _listed(names: Words, known: Words) -> bool | None:
+    """Do these prefix lists together hold everybody? None: a list that is not in the text, or that the device fills itself (apply-path)."""
+    out: bool | None = False
+    for name, more in names.items():
+        if "except" in more:        # all but these: a wide door, unless the list itself is everybody
+            return None
+        held = known.get(name)
+        if held and any(is_wide(net) for net in held):
+            return True
+        if held is None or "apply-path" in held:
+            out = None
+    return out
+
+
+def _lets_everybody(rules: Words | None, known: Words) -> bool | None:
     """Walks through the terms as the device does, with a new SSH connection from any address. None: a condition that this program does not know."""
     if rules is None or not rules.get("term"):
         return None
@@ -247,9 +261,10 @@ def _lets_everybody(rules: Words | None) -> bool | None:
         ports = given.pop("destination-port", None) or given.pop("port", None)
         if protocols and not set(protocols) & {"tcp", "6"} or ports and not any(_has_ssh(port) for port in ports):
             continue
-        if sources and not any(is_wide(source) for source in sources) or lists and not sources:
+        listed = _listed(lists, known)
+        if (sources or lists) and not any(is_wide(source) for source in sources) and listed is False:
             continue
-        if given:
+        if given or listed is None and not any(is_wide(source) for source in sources):
             return None
         then = set(term.get("then") or ())
         if "next" in then:
@@ -279,14 +294,15 @@ def _accounts(system: Words) -> list[dict]:
 
 def _communities(tree: Words) -> list[dict]:
     snmp = tree.get("snmp") or {}
-    return [{"kind": "community", "number": number, "factory": name in ("public", "private"), "write": "read-write" in (said.get("authorization") or ()), "everybody": _clients(said), "limited": bool(said.get("clients") or said.get("client-list-name"))}
+    return [{"kind": "community", "number": number, "factory": name in ("public", "private"), "write": "read-write" in (said.get("authorization") or ()), "everybody": _clients(said, {**(_at(tree, "policy-options", "prefix-list") or {}), **(snmp.get("client-list") or {})}), "limited": bool(said.get("clients") or said.get("client-list-name"))}
             for number, (name, said) in enumerate((snmp.get("community") or {}).items(), 1)]
 
 
-def _clients(said: Words) -> bool | None:
+def _clients(said: Words, lists: Words) -> bool | None:
     """Without a list everybody may ask. A list closes the door for all others for certain when it says `default restrict`."""
     if not said.get("clients"):
-        return None if said.get("client-list-name") else True
+        named = said.get("client-list-name")
+        return None if named and not any(is_wide(net) for name in named for net in lists.get(name) or ()) else True
     refused = {client for client, more in said["clients"].items() if "restrict" in more}
     if any(is_wide(client) or client == "default" for client in set(said["clients"]) - refused):
         return True

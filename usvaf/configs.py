@@ -154,6 +154,9 @@ def last_word(lines: list[str]) -> str:
 
 NO_SIGN_IN = {"icmp", "icmp6", "icmpv6", "igmp", "pim", "ospf", "eigrp", "vrrp", "gre", "ahp", "esp", "1", "58"}      # nobody signs in with these, and SNMP does not use them
 
+SIGN_IN_WORDS = {"22", "ssh", "23", "telnet", "80", "www", "http", "443", "https", "830", "161", "snmp"}
+OTHER_PORTS = {"179", "bgp", "49", "tacacs", "53", "domain", "123", "ntp", "646", "ldp", "639", "msdp", "67", "bootps", "68", "bootpc", "319", "320", "514", "syslog", "520", "rip", "1812", "1813", "1985", "3784", "3785"}     # nor at these
+
 
 def lets_everybody(entries: Iterable[str]) -> bool | None:
     """Does a list let everybody in? Entries are read in their order, until one refuses all the rest. None: an entry that cannot be read.
@@ -174,6 +177,8 @@ def lets_everybody(entries: Iterable[str]) -> bool | None:
         if protocol in NO_SIGN_IN or words[0] == "permit" and "established" in rest:
             continue
         wide = _wide(rest)
+        if words[0] == "permit" and wide and _only_other_ports(rest):
+            continue
         if words[0] == "permit":
             permits += 1
             if wide:
@@ -186,6 +191,31 @@ def lets_everybody(entries: Iterable[str]) -> bool | None:
 
 def _begins_address(word: str) -> bool:
     return word in ("any", "host", "any4", "any6", "addrgroup", "object-group") or bool(re.match(r"[0-9a-fA-F]*[.:]", word))
+
+
+def _only_other_ports(rest: list[str]) -> bool:
+    """Is the entry for services where nobody signs in, such as BGP? The port of the target counts. Anybody can choose the port that he comes from."""
+    after = _past_address(rest)
+    if after and after[0] in ("eq", "neq", "gt", "lt", "range"):       # the port of the sender
+        after = after[1:]
+        while after and not _begins_address(after[0]):
+            after = after[1:]
+    after = _past_address(after)
+    ports = []
+    if after and after[0] == "eq":
+        for word in after[1:]:
+            if not (word.isdigit() or word in OTHER_PORTS):
+                break
+            ports.append(word)
+    return bool(ports) and set(ports) <= OTHER_PORTS and not SIGN_IN_WORDS & set(after)
+
+
+def _past_address(rest: list[str]) -> list[str]:
+    """What stands behind an address of an entry: `any`, one word with a mask, or two words."""
+    if not rest or not _begins_address(rest[0]):
+        return []
+    two = rest[0] in ("host", "addrgroup", "object-group") or len(rest) > 1 and "/" not in rest[0] and not rest[0].startswith("any") and re.fullmatch(r"[\d.]+", rest[1])
+    return rest[2:] if two else rest[1:]
 
 
 def _wide(rest: list[str]) -> bool | None:

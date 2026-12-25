@@ -43,6 +43,12 @@ healthy:
   security_groups:
     'eu-central-1': '{"SecurityGroups": [{"GroupId": "sg-0web", "GroupName": "web", "OwnerId": "111122223333", "VpcId": "vpc-0a", "IpPermissions": [{"IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": []}], "IpPermissionsEgress": []}, {"GroupId": "sg-0files", "GroupName": "files", "OwnerId": "111122223333", "VpcId": "vpc-0a", "IpPermissions": [{"IpProtocol": "tcp", "FromPort": 2049, "ToPort": 2049, "UserIdGroupPairs": [{"GroupId": "sg-0web", "UserId": "111122223333"}], "IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": []}], "IpPermissionsEgress": []}, {"GroupId": "sg-0db", "GroupName": "db", "OwnerId": "111122223333", "VpcId": "vpc-0a", "IpPermissions": [{"IpProtocol": "tcp", "FromPort": 5432, "ToPort": 5432, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "10.20.0.0/16"}], "Ipv6Ranges": [], "PrefixListIds": []}], "IpPermissionsEgress": []}]}'
     'eu-west-1': '{"SecurityGroups": []}'
+  prefix_lists:
+    'eu-central-1': '{"PrefixLists": [{"PrefixListId": "pl-0office", "AddressFamily": "IPv4", "State": "create-complete", "PrefixListName": "offices", "MaxEntries": 5, "Version": 1, "OwnerId": "111122223333"}, {"PrefixListId": "pl-0s3", "AddressFamily": "IPv4", "PrefixListName": "com.amazonaws.eu-central-1.s3", "OwnerId": "AWS"}]}'
+    'eu-west-1': '{"PrefixLists": []}'
+  prefix_entries:
+    'pl-0office': '{"Entries": [{"Cidr": "10.30.0.0/16", "Description": "second office"}]}'
+    'pl-0s3': '{"Entries": [{"Cidr": "192.0.2.128/25"}]}'
   public_snapshots:
     'eu-central-1': '{"Snapshots": []}'
     'eu-west-1': '{"Snapshots": []}'

@@ -292,3 +292,57 @@ def test_a_windows_list_of_ontap_is_followed():
         return [(row.get("sid"), row.get("allow"), row.get("read"), row.get("gap")) for row in facts["access"]]
     assert said("CORP\\\\alpha") == [("CORP\\alpha", True, True, None)] and said("S-1-5-21-7-8-9-2001", "access_deny") == [("S-1-5-21-7-8-9-2001", False, True, None)]
     assert said("Everyone", "access_allowed_callback")[0][3]
+
+
+# ---- lists that hold everybody
+
+
+from test_network import JUNOS_SET, healthy, verdict  # noqa: E402
+
+from usvaf.configs import lets_everybody  # noqa: E402
+
+LIST = "set firewall family inet filter PROTECT term a from source-prefix-list ADMINS"
+
+
+@pytest.mark.parametrize("held, said", [
+    ("set policy-options prefix-list ADMINS 0.0.0.0/0", "fail"), ("set policy-options prefix-list ADMINS 10.99.0.0/24", "pass"), ("set policy-options prefix-list OTHERS 10.99.0.0/24", "not proved"),
+    ("set policy-options prefix-list ADMINS 10.99.0.0/24\nset policy-options prefix-list ADMINS 0.0.0.0/1", "fail"),
+    ('set policy-options prefix-list ADMINS apply-path "system radius-server <*>"', "not proved")])
+def test_a_prefix_list_of_junos_is_opened(held, said):
+    text = JUNOS_SET.replace("set firewall family inet filter PROTECT term a from source-address 10.99.0.0/24", f"{LIST}\n{held}")
+    assert verdict("junos", "JUN-FROM-EVERYWHERE", text) == said
+
+
+def fortios(objects, source='set srcaddr "partners"', check="FG-OPEN-INSIDE"):
+    text = healthy("fortios")
+    old = '        set srcaddr "all"\n        set dstaddr "vip-portal"'
+    assert old in text
+    text = text.replace(old, f'        {source}\n        set dstaddr "vip-portal"').replace('set service "portal"', 'set service "RDP"')
+    return verdict("fortios", check, text.replace("config firewall policy\n", f"{objects}config firewall policy\n", 1))
+
+
+def block(kind, name, *lines):
+    return f"config firewall {kind}\n    edit \"{name}\"\n" + "".join(f"        {line}\n" for line in lines) + "    next\nend\n"
+
+
+@pytest.mark.parametrize("objects, said", [
+    (block("address", "partners", "set subnet 0.0.0.0 0.0.0.0"), "fail"), (block("address", "partners", "set uuid 1b2c3d4e-0000-51ee-0000-000000000000"), "fail"),
+    (block("address", "partners", "set subnet 192.0.2.0 255.255.255.0"), "pass"), (block("address", "partners", "set type fqdn", 'set fqdn "vpn.partner.example"'), "pass"),
+    (block("address", "partners", "set type iprange", "set start-ip 0.0.0.1", "set end-ip 255.255.255.254"), "fail"), (block("address", "partners", "set type iprange", "set start-ip 192.0.2.1", "set end-ip 192.0.2.9"), "pass"),
+    (block("address", "world", "set subnet 128.0.0.0 128.0.0.0") + block("addrgrp", "partners", 'set member "world"'), "fail"), ("", "not proved")])
+def test_an_address_object_of_fortios_is_opened(objects, said):
+    assert fortios(objects) == said
+
+
+def test_everybody_over_ipv6_and_everybody_but_a_few():
+    assert fortios(block("address6", "six", "set ip6 ::/0"), 'set srcaddr6 "six"') == "fail"
+    assert fortios(block("address6", "six", "set ip6 2001:db8::/32"), 'set srcaddr6 "six"') == "pass"
+    assert fortios(block("address", "bad", "set subnet 192.0.2.0 255.255.255.0"), 'set srcaddr "bad"\n        set srcaddr-negate enable') == "fail"
+
+
+@pytest.mark.parametrize("entries, open_", [
+    (["permit tcp any any eq 179", "permit tcp 10.9.0.0/24 any eq 22"], False), (["permit tcp any any eq bgp", "permit tcp any any eq ssh"], True), (["permit tcp any any eq 179 22"], True), (["permit tcp any eq 179 any"], True),
+    (["permit tcp any eq bgp any eq bgp", "permit ip 10.9.0.0 0.0.0.255 any"], False), (["permit udp any host 10.0.0.1 eq ntp", "permit tcp 10.9.0.0/24 any eq 22"], False), (["permit tcp any any eq 2022"], True), (["permit tcp any any range 1 179"], True),
+    (["permit tcp any any eq 179 log", "permit tcp host 10.9.0.4 any"], False), (["permit tcp any any eq 179"], None)])
+def test_bgp_for_everybody_is_no_sign_in_for_everybody(entries, open_):
+    assert lets_everybody(entries) is open_
