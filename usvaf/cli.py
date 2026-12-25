@@ -285,6 +285,13 @@ def _older(home: Path, result: dict) -> list[Path]:
 
 def _report(given: argparse.Namespace, home: Path) -> int:
     config.guard(home)
+    try:
+        return _show(given, home)
+    except KeyError as error:       # the form of a result can change from release to release
+        raise UsvafError("other_release", f"one of these results was written by another release and has no {error}. Scan once more, and compare from then on") from None
+
+
+def _show(given: argparse.Namespace, home: Path) -> int:
     result = _read(home, given.run)
     folder = home / "results" / result["run"]
     if given.metrics:
