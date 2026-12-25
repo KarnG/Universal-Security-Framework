@@ -153,6 +153,9 @@ def _parser() -> argparse.ArgumentParser:
     small.add_argument("--account", default="usvaf")
     small.add_argument("--from", dest="source", default="", metavar="ADDRESS", help="the key only works from here")
     admin.add_parser("lists", help="get today's lists of known holes. Nothing about your systems is sent")
+    groups = admin.add_parser("sets", help="optional groups of products, off until you switch them on")
+    groups.add_argument("--on", action="append", default=[], metavar="NAME")
+    groups.add_argument("--off", action="append", default=[], metavar="NAME")
     admin.add_parser("questions", help="every line that this program may send").add_argument("product", nargs="?")
     return top
 
@@ -191,7 +194,7 @@ def _chosen(settings: Config, names: list[str]) -> list[Target]:
 
 def _scan(given: argparse.Namespace, home: Path) -> int:
     settings = config.load(home)
-    targets, known = _chosen(settings, given.targets), engine.adapters()
+    targets, known = _chosen(settings, given.targets), engine.in_use(settings)
     if not targets:
         raise UsvafError("nothing_to_do", "no system is approved. Begin with: usvaf target add, then usvaf approve")
     if unknown := set(given.only) - set(known):
@@ -461,7 +464,7 @@ def _doctor(given: argparse.Namespace, home: Path) -> int:
     for tool in tools.all_tools(home):
         print(f"{tool.title}: {tool.why or 'here'}")
     print(known_holes.old_lists(home) or "The lists of known holes are fresh")
-    known = engine.adapters()
+    known = engine.in_use(settings)
     print(f"{len(known)} products with {sum(len(a.checks) for a in known.values())} checks")
     vault = _vault(given, home) if any(t.login for t in settings.targets.values()) and (home / "vault").exists() else None
     for target in settings.targets.values():
@@ -480,6 +483,26 @@ def _doctor(given: argparse.Namespace, home: Path) -> int:
                 fine &= "stored" in said and "NOT" not in said
                 print(f"{target.name}: {over}, {said}")
     return 0 if fine and lock.ok else 1
+
+
+def _products(home: Path) -> dict:
+    """With the sets that are switched on, when there is a folder of the owner already."""
+    return engine.in_use(config.load(home)) if home.exists() else engine.adapters()
+
+
+def _sets(given: argparse.Namespace, home: Path) -> None:
+    config.make(home)
+    before = config.load(home).sets
+    if given.on or given.off:
+        after = [name for name in dict.fromkeys([*before, *given.on]) if name not in given.off]
+        if unknown := set(given.off) - set(config.all_sets()):
+            raise UsvafError("unknown_set", f"{sorted(unknown)[0]} is no set of this program. There is: {', '.join(config.all_sets())}")
+        setup.store(home, "sets", "sets", after)
+        open_log(home).write("sets changed", by=getpass.getuser(), detail={"before": list(before), "after": after})
+    now_on = config.load(home).sets
+    for name in config.all_sets():
+        about = engine.about_set(name)
+        print(f"{name:12} {'on ' if name in now_on else 'off'}  {about['title']}. For targets of the class {' or '.join(about['class'])}")
 
 
 def _admin(given: argparse.Namespace, home: Path) -> int:
@@ -504,7 +527,7 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
         for tool in tools.all_tools(home):
             print(tools.fetch(tool.name, home) if given.fetch else f"{tool.title}: {tool.why or 'version ' + tool.version}")
     elif given.what == "access":
-        fits = [a for a in engine.adapters().values() if set(a.serves) & set(given.classes)]
+        fits = [a for a in _products(home).values() if set(a.serves) & set(given.classes)]
         if not fits:
             raise UsvafError("unknown_class", f"no product serves {', '.join(given.classes)}")
         for title, account in access.others(fits):
@@ -521,12 +544,14 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
         known_holes.refresh(home)
         for what, made in known_holes.ages(home):
             print(f"{what}: of {made:%Y-%m-%d %H:%M} UTC")
+    elif given.what == "sets":
+        _sets(given, home)
     elif given.what == "coverage":
-        for adapter in engine.adapters().values():
+        for adapter in _products(home).values():
             real = sum(check["tried"]["grade"] == "real" for check in adapter.checks.values())
             print(f"{adapter.name:12} {adapter.title:45} {len(adapter.checks):3} checks, {real} tried on the real product, {len(adapter.checks) - real} on a maker's example")
     else:
-        for adapter in engine.adapters().values():
+        for adapter in _products(home).values():
             if given.product in (None, adapter.name):
                 print(f"{adapter.name}: {adapter.title}")
                 print("".join(f"    {'(root) ' if q.root else ''}{q.line}{f'   for each of {q.each}, at most {q.most}' if q.each else ''}\n" for q in adapter.questions.values()), end="")

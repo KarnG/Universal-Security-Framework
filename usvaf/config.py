@@ -3,6 +3,7 @@
     ~/.usvaf/targets.yaml     systems
     ~/.usvaf/approvals.yaml   who allowed what, on which systems and addresses, until when
     ~/.usvaf/data.yaml        the data that matters and who may reach it
+    ~/.usvaf/sets.yaml        optional groups of products that are switched on, see sets/
     ~/.usvaf/accepted.yaml    risks that the owner accepted, with a reason and an end
     ~/.usvaf/vault            credentials, encrypted
     ~/.usvaf/keys/            the key that signs the log, and the public half of the key that seals private results
@@ -37,6 +38,7 @@ MAY = {
 }
 DEPTHS = ("fast", "standard", "deep")
 SENSITIVE = {"ot", "semi"}  # a machine that makes or moves things: it gets a connect and nothing else
+SETS = Path(__file__).resolve().parent.parent / "sets"
 LONGEST = dt.timedelta(days=370)
 MOST_PRIVATE, MOST_PUBLIC = 2 ** 16, 2 ** 8  # addresses in one network of an approval
 
@@ -166,6 +168,7 @@ class Config:
     approvals: tuple[Approval, ...]
     data: dict
     accepted: tuple[dict, ...]
+    sets: tuple[str, ...] = ()
 
 
 def folder(given: str | None = None) -> Path:
@@ -248,6 +251,16 @@ def _data(place: Path) -> dict:
     return got
 
 
+def all_sets() -> list[str]:
+    return sorted(path.parent.name for path in SETS.glob("*/set.yaml"))
+
+
+def _set(where: str, name: Any) -> str:
+    if name not in (known := all_sets()):
+        raise Wrong(where, f"{str(name)[:60]!r} is no set of this program. There is: {', '.join(known) or 'none'}")
+    return name
+
+
 def _once(names: list[str], what: str) -> None:
     if twice := {name for name in names if names.count(name) > 1}:
         raise Wrong(what, f"{sorted(twice)[0]} stands there twice")
@@ -266,7 +279,9 @@ def load(place: Path) -> Config:
     for approval in approvals:
         if unknown := set(approval.targets) - set(known):
             raise Wrong("approvals.yaml", f"{approval.id} names {sorted(unknown)[0]}, which is not in targets.yaml")
-    return Config(place, known, tuple(approvals), _data(place), tuple(_entries(place, "accepted.yaml", "accepted", _risk)))
+    sets = _entries(place, "sets.yaml", "sets", _set)
+    _once(sets, "sets.yaml")
+    return Config(place, known, tuple(approvals), _data(place), tuple(_entries(place, "accepted.yaml", "accepted", _risk)), tuple(sets))
 
 
 def due(accepted: dict, moment: dt.datetime | None = None) -> bool:

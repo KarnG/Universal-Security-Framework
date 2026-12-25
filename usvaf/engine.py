@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__, cage, known_holes, outside, policy, reach
 from .audit import AuditLog
-from .config import DEPTHS, Config, Target
+from .config import DEPTHS, SETS, Config, Target, all_sets
 from .evidence import Evidence
 from .gateway import Gateway, Session
 from .judging import Judge, about
@@ -23,7 +23,7 @@ from .leaks import homes, open_places
 from .manifest import Adapter, load
 from .transports import NotReached
 from .truth import FAIL, NOT_APPLICABLE, NOT_PROVED, PASS, TO_CONFIRM, Verdict, decide, finding_key
-from .util import Denied, UsvafError, iso, now, plain
+from .util import Denied, UsvafError, iso, load_yaml, now, plain
 from .vault import Vault
 
 AT_ONCE = 4
@@ -68,8 +68,26 @@ def adapters(folders: Iterable[Path] = (BUILT_IN,)) -> dict[str, Adapter]:
     for folder in folders:
         for path in sorted(folder.glob("*/adapter.yaml")):
             adapter = load(path.parent)
+            if adapter.name in found:
+                raise UsvafError("two_products", f"{path.parent} calls itself {adapter.name}, and there is one of that name already. A set adds, it never replaces")
             found[adapter.name] = adapter
     return found
+
+
+def in_use(config: Config) -> dict[str, Adapter]:
+    """Our own products, and those of the sets that the owner switched on. Nothing of the other sets is even loaded."""
+    return adapters((BUILT_IN, *(SETS / name for name in config.sets)))
+
+
+def about_set(name: str) -> dict:
+    """What a set says about itself: title, says, class."""
+    return load_yaml(SETS / name / "set.yaml")
+
+
+def _set_for(classes: Iterable[str]) -> str:
+    """A hint for a target whose class belongs to a set."""
+    names = [name for name in all_sets() if set(classes) & set(about_set(name)["class"])]
+    return f". The set {names[0]} does, switch it on with: usvaf admin sets --on {names[0]}" if names else ""
 
 
 class Run:
@@ -136,7 +154,7 @@ class Run:
                 part.state, part.why = "not assessed", f"the program stumbled ({type(error).__name__}); please report this"
             seen.parts.append(part)
         if not seen.parts:
-            seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, and nothing else was asked"))
+            seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, and nothing else was asked{_set_for(target.classes)}"))
         return seen
 
     def _about(self, target: Target, ports: Iterable[dict] = ()) -> dict:
