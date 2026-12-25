@@ -388,3 +388,13 @@ def test_the_nearest_entry_on_the_storage_decides():
 def test_storage_in_no_folder_is_a_question():
     said = machine({"store_in_folder": [('"datastore": "datastore-11"', '"datastore": "datastore-99"')]})
     assert said["people"] == [] and any("datastore cluster" in q["question"] for q in said["questions"]), said["questions"]
+
+
+def test_a_prefix_list_opens_the_files_of_amazon_efs():
+    from test_aws import facts_of
+    listed = {"security_groups": [('"UserIdGroupPairs": [{"GroupId": "sg-0web", "UserId": "111122223333"}], "IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": []', '"UserIdGroupPairs": [], "IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": [{"PrefixListId": "%s"}]')]}
+    def rows(name):
+        old, new = listed["security_groups"][0]
+        return [row for row in facts_of({"security_groups": [(old, new % name)]}, False)["export"] if row["export"] == "mount"]
+    assert rows("pl-0office")[0]["clients"] == ["10.30.0.0/16"] and not any("gap" in row for row in rows("pl-0office"))
+    assert any("pl-0lost" in row.get("gap", "") for row in rows("pl-0lost"))
