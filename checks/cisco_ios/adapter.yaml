@@ -1,0 +1,305 @@
+# Cisco IOS and IOS XE, from a saved `show running-config`. Nothing is sent to the device.
+# The reader hides every secret first and hands on rows without a line of the configuration, see usvaf/configs.py.
+# `show running-config` leaves out what stands as it was delivered. Where the delivered state differs between releases, the answer is "not proved".
+adapter: cisco_ios
+title: Cisco IOS and IOS XE
+for: [cisco-ios, cisco-ios-xe]
+over: file
+sign_in: []
+pages: none
+notes: |
+  Save the configuration with `terminal length 0` and `show running-config` in a session that is logged to a file, from an account with privilege 15.
+  Everything from the first line down to `end` has to be there. Copies that a tool such as Oxidized or RANCID keeps are fine when nothing was taken out of them.
+
+ask:
+  config: {ask: all, as: config}
+
+facts:
+  host:    {each: config}
+  account: {each: config}
+  admin:   {each: config}
+
+ways:
+  nfs: []
+  smb: []
+  job: []
+  sudo_keys: []
+  client_root: []
+
+checks:
+  IOS-LOGIN-NONE:
+    each: config
+    object: "{name}"
+    class: remote_admin.no_login
+    weight: critical
+    opens: administration
+    says: whoever reaches the device may give it commands without a password
+    want: a login on every line and a password for every account
+    fix: Set `login authentication default` (or `login local`) on the lines, and give the account a secret or delete it.
+    breaks: Scripts that sign in without a password.
+    confirm: show running-config | section line vty
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["aaa authentication login default group tacacs+ local", "aaa authentication login default none"]}
+    also:
+      - {what: an account without a password, change: {config: ["username rescue privilege 15 secret 9 $9$Yw1cV7bN4mQe2r$T8yU6iO0pLkJhGfDsAzXcVbNmQwErTyUiOpAsDfGhJk", "username rescue privilege 15 nopassword"]}, want: fail}
+      - {what: the old way without a login, change: {config: ["aaa new-model", "no aaa new-model"]}, want: pass}
+      - {what: a list of methods that is not there, change: {config: [" exec-timeout 10 0\n transport input ssh", " login authentication LOST\n transport input ssh"]}, want: not proved}
+  IOS-TELNET:
+    each: config
+    object: "line {name}"
+    class: remote_admin.telnet
+    weight: high
+    says: the device can be administered over Telnet, so anybody on the way reads the password
+    want: transport input ssh
+    fix: Set `transport input ssh` on every `line vty`, after a sign-in over SSH was tried.
+    breaks: People and scripts that still use Telnet.
+    confirm: show running-config | section line vty
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["vrf-also\n transport input ssh", "vrf-also\n transport input telnet ssh"]}
+    also:
+      - {what: every protocol, change: {config: ["vrf-also\n transport input ssh", "vrf-also\n transport input all"]}, want: fail}
+      - {what: a line that says nothing, change: {config: ["vrf-also\n transport input ssh", "vrf-also"]}, want: not proved}
+      - {what: a line that is closed, change: {config: ["vrf-also\n transport input ssh", "vrf-also\n transport input none"]}, want: pass}
+      - {what: Telnet in a banner, change: {config: ["This text is only for people.", "transport input telnet"]}, want: pass}
+      - {what: a file that was cut off, change: {config: ["ntp server 10.99.1.10\n!\nend\n", "ntp ser"]}, want: not proved}
+  IOS-HTTP:
+    each: config
+    object: "{name}"
+    class: remote_admin.http
+    weight: high
+    says: the device can be administered over HTTP without encryption
+    want: no ip http server
+    fix: Set `no ip http server`. When nobody uses the web pages at all, set `no ip http secure-server` too.
+    breaks: Bookmarks with http://, and sign-in pages for guests that the switch itself shows.
+    confirm: show ip http server status
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["no ip http server", "ip http server"]}
+    also:
+      - {what: a file that says nothing about it, change: {config: ["no ip http server\n", ""]}, want: not proved}
+  IOS-FROM-EVERYWHERE:
+    each: config
+    object: "{name}"
+    class: remote_admin.everywhere
+    weight: high
+    says: the sign-in of the device answers every address that reaches it
+    want: a list with the addresses of the administrators on every line and on the web server
+    fix: Write an access list with the networks of the administrators, then `access-class NAME in vrf-also` on every `line vty` and `ip http access-class ipv4 NAME`. Keep a session open while you try it.
+    breaks: Administrators and tools that come from an address outside the list.
+    confirm: show running-config | include access-class
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: [" access-class MANAGE in vrf-also\n exec-timeout 10 0\n", " exec-timeout 10 0\n"]}
+    also:
+      - {what: a list that lets everybody in, change: {config: ["10 permit 10.99.0.0 0.0.0.255", "10 permit any"]}, want: fail}
+      - {what: a list with half of the internet, change: {config: ["10 permit 10.99.0.0 0.0.0.255", "10 permit 128.0.0.0 127.255.255.255"]}, want: fail}
+      - {what: a list that first refuses the rest, change: {config: ["10 permit 10.99.0.0 0.0.0.255", "10 permit 10.99.0.0 0.0.0.255\n 20 deny any\n 30 permit any"]}, want: pass}
+      - {what: a list that is not there, change: {config: ["standard MANAGE", "standard OTHER"]}, want: not proved}
+      - {what: the web server without a list, change: {config: ["ip http access-class ipv4 MANAGE\n", ""]}, want: fail}
+      - {what: IPv6 without a list, change: {config: [" ip address 10.99.0.12 255.255.255.0", " ip address 10.99.0.12 255.255.255.0\n ipv6 enable"]}, want: fail}
+  IOS-OWN-ACCOUNTS:
+    each: config
+    object: "line {name}"
+    class: accounts.not_central
+    weight: medium
+    says: administrators sign in with accounts that exist on this device only, so nobody notices when one should be gone
+    want: a central server is asked first, and one local account is kept for emergencies
+    fix: Set up TACACS+ or RADIUS, then `aaa new-model` and `aaa authentication login default group tacacs+ local`. Keep a session open while you try it.
+    breaks: Nothing when a local account stays as the second way. Without it, a dead server locks everybody out.
+    confirm: show running-config | section aaa
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["aaa authentication login default group tacacs+ local", "aaa authentication login default local"]}
+    also:
+      - {what: a device without aaa, change: {config: ["aaa new-model", "no aaa new-model"]}, want: fail}
+      - {what: no list of methods, change: {config: ["aaa authentication login default group tacacs+ local\n", ""]}, want: fail}
+  IOS-PASSWORD-READABLE:
+    each: config
+    empty: na
+    object: "{name}"
+    class: passwords.readable
+    weight: high
+    says: a password can be read out of the configuration, because type 0 is plain text and type 7 can be turned back
+    want: type 8 or 9
+    fix: Give the account a new password with `algorithm-type scrypt secret`. Treat the old one as known, and change it wherever else it is used.
+    breaks: Nothing on releases that know type 9 (15.3(3)M and later). Older ones need `secret` with type 5.
+    confirm: show running-config | include username|enable|password
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["username rescue privilege 15 secret 9 $9$Yw1cV7bN4mQe2r$T8yU6iO0pLkJhGfDsAzXcVbNmQwErTyUiOpAsDfGhJk", "username rescue privilege 15 password 7 0822455D0A16"]}
+    also:
+      - {what: plain text, change: {config: ["secret 9 $9$Yw1cV7bN4mQe2r$T8yU6iO0pLkJhGfDsAzXcVbNmQwErTyUiOpAsDfGhJk", "password 0 planted"]}, want: fail}
+      - {what: a password on a line, change: {config: [" stopbits 1", " password 7 0822455D0A16"]}, want: fail}
+      - {what: a form that nobody knows, change: {config: ["privilege 15 secret 9 $9$", "privilege 15 secret 12 $12$"]}, want: not proved}
+  IOS-PASSWORD-WEAK:
+    each: config
+    empty: na
+    object: "{name}"
+    class: passwords.weak_form
+    weight: medium
+    says: a password is stored in a form that is quickly guessed once somebody has the configuration
+    want: type 8 or 9
+    fix: Give the account a new password with `algorithm-type scrypt secret`.
+    breaks: Nothing on releases that know type 9.
+    confirm: show running-config | include username|enable
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["secret 9 $9$Yw1cV7bN4mQe2r$T8yU6iO0pLkJhGfDsAzXcVbNmQwErTyUiOpAsDfGhJk", "secret 5 $1$mERr$hx5rVt7rPNoS4wqbXKX7m0"]}
+    also:
+      - {what: type 4, change: {config: ["enable secret 9 $9$kZ3vJb1qLw8aQk$P5tq0J3xNfYw2vRmS7uHcD1eGzXaB4iKoL9nMpQrTsU", "enable secret 4 tnhtc92DXBhelxjYk8LWJrPV36S2i4ntXrpb4RFmfqY"]}, want: fail}
+  IOS-SNMP-WRITE:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.write
+    weight: high
+    says: whoever knows one word may change this device over SNMP, and the word crosses the network in plain text
+    want: no community with RW
+    fix: Take the community with RW away. A tool that has to write gets SNMP version 3 with `priv`.
+    breaks: Tools that change ports or save configurations over SNMP.
+    confirm: show running-config | include snmp-server community
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["Wd7kPlanted RO WATCH", "Wd7kPlanted RW WATCH"]}
+    also:
+      - {what: no community at all, change: {config: ["snmp-server community Wd7kPlanted RO WATCH\n", ""]}, want: pass}
+  IOS-SNMP-OPEN:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.open
+    weight: medium
+    says: the device tells its addresses, neighbours and traffic over SNMP to everybody who knows or guesses one word
+    want: SNMP version 3, or a word of its own together with a list of the computers that watch the network
+    fix: Move the monitoring to SNMP version 3 with `priv`. Until then put an access list behind the community, and never use public or private.
+    breaks: Monitoring from computers that are not on the list.
+    confirm: show running-config | include snmp-server community
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["Wd7kPlanted RO WATCH", "Wd7kPlanted RO"]}
+    also:
+      - {what: the word that everybody knows, change: {config: ["community Wd7kPlanted RO", "community public RO"]}, want: fail}
+      - {what: a list that lets everybody in, change: {config: ["10 permit 10.99.1.5", "10 permit any"]}, want: fail}
+      - {what: a list that is not there, change: {config: ["standard WATCH", "standard OTHER"]}, want: not proved}
+  IOS-SSH-WEAK:
+    each: config
+    object: ssh
+    class: ssh.weak
+    weight: medium
+    says: SSH accepts version 1 or methods that are broken
+    want: ip ssh version 2, encryption with ctr or gcm, SHA-2
+    fix: Set `ip ssh version 2`, `ip ssh server algorithm encryption aes256-gcm aes256-ctr` and `ip ssh server algorithm mac hmac-sha2-256 hmac-sha2-512`.
+    breaks: Very old SSH programs.
+    confirm: show ip ssh
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["ip ssh version 2", "ip ssh version 1"]}
+    also:
+      - {what: nothing said on an older release, change: {config: ["ip ssh version 2\n", ""]}, want: fail}
+      - {what: old methods, change: {config: ["aes256-gcm aes256-ctr", "aes256-ctr aes128-cbc 3des-cbc"]}, want: fail}
+  IOS-NO-LOG:
+    each: config
+    object: logging
+    class: logging.none
+    weight: medium
+    says: what happens on the device is kept nowhere else, so an intruder wipes it with one command
+    want: a log server
+    fix: Set `logging host ADDRESS`.
+    breaks: Nothing.
+    confirm: show logging
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["logging host 10.99.1.9\n", ""]}
+    also:
+      - {what: the older way to write it, change: {config: ["logging host 10.99.1.9", "logging 10.99.1.9"]}, want: pass}
+  IOS-NO-TIME:
+    each: config
+    object: time
+    class: time.none
+    weight: low
+    says: the clock is set by nobody, so its log cannot be compared with other systems
+    want: a time server
+    fix: Set `ntp server ADDRESS`, best two of them.
+    breaks: Nothing.
+    confirm: show ntp associations
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["ntp server 10.99.1.10\n", ""]}
+  IOS-SMART-INSTALL:
+    each: config
+    empty: na
+    object: smart install
+    class: remote_admin.smart_install
+    weight: critical
+    opens: administration
+    says: strangers can fetch and replace the configuration and the software through Smart Install (TCP 4786), which asks for no password
+    want: no vstack
+    fix: Set `no vstack`. Some releases forget it at a restart, so look again after the next one, and close TCP 4786 with an access list.
+    breaks: Installing new switches by themselves through Smart Install.
+    confirm: show vstack config
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["no vstack", "vstack group custom floor product-id"]}
+    also:
+      - {what: a file that says nothing about it, change: {config: ["no vstack\n", ""]}, want: not proved}
+  IOS-SOURCE-ROUTE:
+    each: config
+    object: ip source-route
+    class: network.source_route
+    weight: low
+    says: a packet may write down its own way through the network, past the rules of others
+    want: no ip source-route
+    fix: Set `no ip source-route`.
+    breaks: Nothing that is in ordinary use.
+    confirm: show running-config all | include source-route
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["no ip source-route\n", ""]}
+  IOS-PORT-LOGIN:
+    each: config
+    empty: na
+    object: user ports
+    class: network.port_without_login
+    weight: medium
+    says: whoever plugs a computer into these ports is in the network
+    want: 802.1X on the ports where people plug in
+    fix: "First let the ports only watch (`authentication open`), look who would be refused, then turn 802.1X on: `dot1x system-auth-control` and `authentication port-control auto`."
+    breaks: Printers, telephones and cameras that cannot sign in. They need `mab` or a network of their own.
+    confirm: show authentication sessions
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: [" authentication port-control auto\n mab", " mab"]}
+    also:
+      - {what: switched off for the whole device, change: {config: ["dot1x system-auth-control\n", ""]}, want: fail}
+      - {what: a template that is not there, change: {config: [" switchport access vlan 10", " source template DESK\n switchport access vlan 10"]}, want: not proved}
+      - {what: a port that is shut, change: {config: [" authentication port-control auto\n mab", " shutdown"]}, want: pass}
+  IOS-PORT-DHCP:
+    each: config
+    empty: na
+    object: user ports
+    class: network.dhcp_unwatched
+    weight: medium
+    says: a computer on these ports can hand out addresses, and lead the traffic of others through itself
+    want: DHCP snooping for the networks of the users
+    fix: Mark the ports towards the DHCP server with `ip dhcp snooping trust`, then set `ip dhcp snooping vlan LIST` and `ip dhcp snooping`.
+    breaks: Every address in the network, when the port towards the real DHCP server is forgotten.
+    confirm: show ip dhcp snooping
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["\nip dhcp snooping\n", "\n"]}
+    also:
+      - {what: a network that is not watched, change: {config: ["ip dhcp snooping vlan 10,20-29", "ip dhcp snooping vlan 10"]}, want: fail}
+  IOS-PORT-ARP:
+    each: config
+    empty: na
+    object: user ports
+    class: network.arp_unwatched
+    weight: low
+    says: a computer on these ports can take the address of the gateway and read along
+    want: ARP inspection for the networks of the users
+    fix: Turn on DHCP snooping first, and let it learn for some days. Then set `ip arp inspection vlan LIST`.
+    breaks: Computers with a fixed address, until they stand in an ARP access list.
+    confirm: show ip arp inspection
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["ip arp inspection vlan 10,20-29", "ip arp inspection vlan 10"]}
+  IOS-PORT-BPDU:
+    each: config
+    empty: na
+    object: user ports
+    class: network.bpdu_unwatched
+    weight: low
+    says: a device on these ports can make itself the centre of the network, or close a loop
+    want: BPDU guard on the ports where people plug in
+    fix: Set `spanning-tree portfast bpduguard default`, and `spanning-tree portfast` on these ports.
+    breaks: Small switches that somebody has plugged in. Their port goes down.
+    confirm: show spanning-tree summary
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["spanning-tree portfast bpduguard default\n", ""]}
+    also:
+      - {what: the default does not reach a port without portfast, change: {config: [" dot1x pae authenticator\n spanning-tree portfast\n!", " dot1x pae authenticator\n!"]}, want: fail}

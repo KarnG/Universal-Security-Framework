@@ -1,0 +1,189 @@
+# Palo Alto Networks PAN-OS, from an exported running-config.xml. Nothing is sent to the firewall. The reader hides every secret first.
+# What Panorama sets is not always in the file of the firewall. A firewall that Panorama leads gets "not proved" where something is missing.
+adapter: panos
+title: Palo Alto Networks PAN-OS
+for: [panos, palo-alto]
+over: file
+sign_in: []
+pages: none
+notes: |
+  Export it with Device, Setup, Operations, `Export named configuration snapshot`, running-config.xml.
+  For a firewall that Panorama leads, `show config merged` in the XML form holds the settings of both.
+
+ask:
+  config: {ask: all, as: config}
+
+facts:
+  host:    {each: config}
+  account: {each: config}
+  admin:   {each: config}
+
+ways:
+  nfs: []
+  smb: []
+  job: []
+  sudo_keys: []
+  client_root: []
+
+checks:
+  PAN-CLEAR-TEXT:
+    each: config
+    object: "{name}"
+    class: remote_admin.telnet
+    weight: high
+    says: the firewall can be administered in plain text, so anybody on the way reads the password
+    want: HTTPS and SSH only
+    fix: "Set `disable-telnet yes` and `disable-http yes` for the management interface, and take Telnet and HTTP out of the management profiles."
+    breaks: People and scripts that still use Telnet.
+    confirm: "show system services"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["<disable-telnet>yes</disable-telnet>", "<disable-telnet>no</disable-telnet>"]}
+    also:
+      - {what: Telnet in a profile, change: {config: ["              <https>yes</https>\n              <ssh>yes</ssh>", "              <telnet>yes</telnet>\n              <ssh>yes</ssh>"]}, want: fail}
+      - {what: nothing said, change: {config: ["            <disable-telnet>yes</disable-telnet>\n            <disable-http>yes</disable-http>\n", ""]}, want: not proved}
+      - {what: a file that was cut off, change: {config: ["    </entry>\n  </devices>\n</config>\n", ""]}, want: not proved}
+  PAN-FROM-OUTSIDE:
+    each: config
+    object: "{name}"
+    class: remote_admin.internet
+    weight: critical
+    opens: administration
+    says: the sign-in of the firewall can be reached from the internet, which is how many break-ins into this product began
+    want: no administration on interfaces towards the internet
+    fix: "Give the interface a management profile without HTTPS and SSH, or name the permitted addresses in the profile."
+    breaks: Administrators who sign in from outside without a VPN.
+    confirm: "show interface management-profile"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["              <ping>yes</ping>", "              <ping>yes</ping>\n              <https>yes</https>"]}
+    also:
+      - {what: named addresses, change: {config: ["              <ping>yes</ping>", "              <https>yes</https>\n              <permitted-ip>\n                <entry name=\"203.0.113.7\"/>\n              </permitted-ip>"]}, want: pass}
+      - {what: a profile that is not there, change: {config: ["<entry name=\"ping-only\">", "<entry name=\"other\">"]}, want: not proved}
+  PAN-FROM-EVERYWHERE:
+    each: config
+    object: "{name}"
+    class: remote_admin.everywhere
+    weight: high
+    says: the sign-in of the device answers every address that reaches it
+    want: a list with the addresses of the administrators
+    fix: "Name the networks of the administrators as permitted addresses, on the management interface and in every management profile. Keep a session open while you try it."
+    breaks: Administrators and tools that come from an address outside the list.
+    confirm: "show config running"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["          <permitted-ip>\n            <entry name=\"10.99.0.0/24\"/>\n          </permitted-ip>\n          <service>", "          <service>"]}
+    also:
+      - {what: a profile without a list, change: {config: ["              <permitted-ip>\n                <entry name=\"10.99.0.0/24\"/>\n              </permitted-ip>\n            </entry>", "            </entry>"]}, want: fail}
+      - {what: a list with everything, change: {config: ["              <permitted-ip>\n                <entry name=\"10.99.0.0/24\"/>", "              <permitted-ip>\n                <entry name=\"0.0.0.0/0\"/>"]}, want: fail}
+      - {what: no list, but Panorama leads the firewall, change: {config: ["          <permitted-ip>\n            <entry name=\"10.99.0.0/24\"/>\n          </permitted-ip>\n          <service>", "          <panorama>\n            <local-panorama>\n              <panorama-server>10.99.1.30</panorama-server>\n            </local-panorama>\n          </panorama>\n          <service>"]}, want: not proved}
+  PAN-SECOND-FACTOR:
+    each: config
+    object: "administrator {name}"
+    class: accounts.no_second_factor
+    weight: high
+    says: a stolen or guessed password is enough to administer the firewall
+    want: a second factor for every administrator
+    fix: "Let administrators sign in through SAML with a second factor there, or through an authentication profile with MFA. One account for emergencies can ask for a certificate."
+    breaks: Scripts that sign in with this account. They need an API key of a small role.
+    confirm: "show admins all"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        <client-certificate-only>yes</client-certificate-only>\n", ""]}
+    also:
+      - {what: a server that asks by itself, perhaps, change: {config: ["<mfa-enable>yes</mfa-enable>", "<mfa-enable>no</mfa-enable>"]}, want: not proved}
+  PAN-OWN-ACCOUNTS:
+    each: config
+    object: "administrators"
+    class: accounts.not_central
+    weight: medium
+    says: administrators sign in with accounts that exist on this device only, so nobody notices when one should be gone
+    want: a central server is asked first, and one local account is kept for emergencies
+    fix: "Set up an authentication profile with SAML, TACACS+, RADIUS or LDAP and use it for the administrators. Keep one account of the firewall for emergencies."
+    breaks: Nothing when one local account stays.
+    confirm: "show admins all"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        <authentication-profile>corp-saml</authentication-profile>\n", ""]}
+  PAN-PASSWORD-WEAK:
+    each: config
+    empty: na
+    object: "administrator {name}"
+    class: passwords.weak_form
+    weight: medium
+    says: a password is stored in a form that is quickly guessed once somebody has the configuration
+    want: a form with SHA-256 or SHA-512
+    fix: "Give the account a new password. Current releases store it as SHA-256."
+    breaks: Nothing.
+    confirm: "show config running"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["$5$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhV", "$1$planted$hx5rVt7rPNoS4wqbXKX7m0"]}
+    also:
+      - {what: a form that nobody knows, change: {config: ["$5$plantedsalt$", "$77$plantedsalt$"]}, want: not proved}
+  PAN-SNMP-OPEN:
+    each: config
+    empty: {pass_if: config}
+    object: "snmp"
+    class: snmp.open
+    weight: medium
+    says: the device tells its addresses, neighbours and traffic over SNMP to everybody who knows or guesses one word
+    want: SNMP version 3, or a word of its own together with a list of the computers that watch the network
+    fix: "Move the monitoring to SNMP version 3. Until then name the computers as permitted addresses, and never use public or private."
+    breaks: Monitoring from computers that are not on the list.
+    confirm: "show config running"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["Wd7kPlanted", "public"]}
+    also:
+      - {what: no list of addresses, change: {config: ["          <permitted-ip>\n            <entry name=\"10.99.0.0/24\"/>\n          </permitted-ip>\n          <service>", "          <service>"]}, want: fail}
+      - {what: SNMP version 3, change: {config: ["                <v2c>\n                  <snmp-community-string>Wd7kPlanted</snmp-community-string>\n                </v2c>\n", "                <v3/>\n"]}, want: pass}
+  PAN-OPEN-INSIDE:
+    each: config
+    empty: na
+    object: "{name}"
+    class: firewall.open_inside
+    weight: critical
+    says: the whole internet reaches administration, files or a database behind the firewall
+    want: named senders, or no such rule
+    fix: "Name the addresses of the senders in the rule, or take the application out of it. People from outside come through the VPN."
+    breaks: Whoever uses this way from outside today. Look into the log of the rule first.
+    confirm: "show running security-policy"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["<application><member>ssl</member></application>\n                  <service><member>service-https</member></service>", "<application><member>ms-rdp</member></application>\n                  <service><member>service-https</member></service>"]}
+    also:
+      - {what: everything, change: {config: ["<application><member>ssl</member></application>\n                  <service><member>service-https</member></service>", "<application><member>any</member></application>\n                  <service><member>any</member></service>"]}, want: fail}
+      - {what: any application on ports of the owner, change: {config: ["<application><member>ssl</member></application>\n                  <service><member>service-https</member></service>", "<application><member>any</member></application>\n                  <service><member>tcp-2222</member></service>"]}, want: not proved}
+      - {what: a rule that is switched off, change: {config: ["<application><member>ssl</member></application>\n                  <service><member>service-https</member></service>", "<application><member>ms-rdp</member></application>\n                  <service><member>service-https</member></service>\n                  <disabled>yes</disabled>"]}, want: pass}
+  PAN-ANY-ANY:
+    each: config
+    empty: na
+    object: "{name}"
+    class: firewall.any_any
+    weight: medium
+    says: a rule of the firewall lets every computer of one side reach everything on the other side
+    want: named networks and named applications
+    fix: "Name the networks and the applications in the rule. Policy Optimizer shows which applications are really used."
+    breaks: Whatever nobody has written down yet. Watch the log first.
+    confirm: "show running security-policy"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["<application><member>web-browsing</member><member>ssl</member></application>\n                  <service><member>application-default</member></service>", "<application><member>any</member></application>\n                  <service><member>any</member></service>"]}
+  PAN-NO-LOG:
+    each: config
+    object: "logging"
+    class: logging.none
+    weight: medium
+    says: what happens on the device is kept nowhere else, so an intruder wipes it with one command
+    want: a log server
+    fix: "Set up a syslog server profile, and send the system and configuration logs to it under Device, Log Settings."
+    breaks: Nothing.
+    confirm: "show logging-status"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["              <member>central-log</member>\n", ""]}
+    also:
+      - {what: a server profile that is not there, change: {config: ["<entry name=\"central-log\">", "<entry name=\"other\">"]}, want: not proved}
+  PAN-NO-TIME:
+    each: config
+    object: "time"
+    class: time.none
+    weight: low
+    says: the clock is set by nobody, so its log cannot be compared with other systems
+    want: a time server
+    fix: "Set two servers under Device, Setup, Services, NTP."
+    breaks: Nothing.
+    confirm: "show ntp"
+    tried: {on: "a configuration in the form of the public samples of the maker (iron-skillet)", grade: example, date: 2026-12-25}
+    broken_by: {config: ["<ntp-server-address>10.99.1.10</ntp-server-address>", ""]}

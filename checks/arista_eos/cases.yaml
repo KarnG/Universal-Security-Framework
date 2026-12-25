@@ -1,0 +1,71 @@
+healthy:
+  config: |
+    ! Command: show running-config
+    ! device: leaf1 (DCS-7050SX3-48YC8, EOS-4.32.1F)
+    !
+    ! boot system flash:/EOS-4.32.1F.swi
+    !
+    no aaa root
+    !
+    username admin privilege 15 role network-admin secret sha512 $6$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhVfCqreJLHbzFlG6SPHzbL1
+    username watch privilege 1 secret sha512 $6$otherplanted$bqITEsxlHB0K5caIq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhVfCqreJL
+    username watch ssh-key ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlantedPublicKey watch@net1
+    tacacs-server host 10.99.1.20 vrf MGMT key 7 06070D22585D1C1E5746
+    !
+    aaa group server tacacs+ CENTRAL
+       server 10.99.1.20 vrf MGMT
+    !
+    aaa authentication login default group CENTRAL local
+    aaa authorization exec default group CENTRAL local
+    !
+    logging vrf MGMT host 10.99.1.9
+    !
+    hostname leaf1
+    dns domain net.corp.example
+    !
+    ntp server vrf MGMT 10.99.1.10
+    !
+    snmp-server community Wd7kPlanted ro WATCH
+    snmp-server host 10.99.1.5 vrf MGMT version 2c Wd7kPlanted
+    !
+    vrf instance MGMT
+    !
+    management api http-commands
+       protocol https
+       no shutdown
+       !
+       vrf default
+          ip access-group MANAGE
+       !
+       vrf MGMT
+          no shutdown
+          ip access-group MANAGE
+    !
+    interface Ethernet1
+       no switchport
+       ip address 10.11.11.14/30
+    !
+    interface Management1
+       vrf MGMT
+       ip address 10.99.0.15/24
+    !
+    ip access-list MANAGE
+       10 permit tcp 10.99.0.0/24 any range ssh telnet
+       20 permit tcp 10.99.0.0/24 any eq https
+    !
+    ip access-list standard WATCH
+       10 permit host 10.99.1.5
+    !
+    management ssh
+       ip access-group MANAGE in
+       ip access-group MANAGE vrf MGMT in
+       !
+       vrf MGMT
+          no shutdown
+    !
+    banner login
+    management telnet
+       no shutdown
+    EOF
+    !
+    end

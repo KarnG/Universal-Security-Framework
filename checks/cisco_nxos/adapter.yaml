@@ -1,0 +1,160 @@
+# Cisco NX-OS, from a saved `show running-config`. Nothing is sent to the device. The reader hides every secret first, see usvaf/configs.py.
+# NX-OS ends its configuration without a word of its own, so a file that lost only its last blocks cannot be told from a whole one.
+adapter: cisco_nxos
+title: Cisco NX-OS
+for: [cisco-nxos]
+over: file
+sign_in: []
+pages: none
+notes: |
+  Save the configuration with `terminal length 0` and `show running-config` in a session that is logged to a file. Every line has to be there.
+
+ask:
+  config: {ask: all, as: config}
+
+facts:
+  host:    {each: config}
+  account: {each: config}
+  admin:   {each: config}
+
+ways:
+  nfs: []
+  smb: []
+  job: []
+  sudo_keys: []
+  client_root: []
+
+checks:
+  NX-TELNET:
+    each: config
+    object: "telnet"
+    class: remote_admin.telnet
+    weight: high
+    says: the device can be administered over Telnet, so anybody on the way reads the password
+    want: SSH only
+    fix: "Set `no feature telnet`."
+    breaks: People and scripts that still use Telnet.
+    confirm: "show feature | include telnet"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["feature nxapi\n", "feature nxapi\nfeature telnet\n"]}
+    also:
+      - {what: switched off by name, change: {config: ["feature nxapi\n", "feature nxapi\nno feature telnet\n"]}, want: pass}
+      - {what: a file that was cut off, change: {config: ["line vty\n  exec-timeout 10\n  access-class MANAGE in\nboot nxos bootflash:/nxos64-cs.10.3.4a.M.bin\nrouter bgp 65001\n  neighbor 10.10.10.6\n    password 3 a667d47acc18ea6b\nlogging server 10.99.1.9 6 use-vrf management\n", ""]}, want: not proved}
+  NX-HTTP:
+    each: config
+    object: "nxapi"
+    class: remote_admin.http
+    weight: high
+    says: the device can be administered over HTTP without encryption
+    want: HTTPS, or no web access at all
+    fix: "Set `no nxapi http` and use `nxapi https port 443`. When nobody uses NX-API, set `no feature nxapi`."
+    breaks: Scripts with http://.
+    confirm: "show nxapi"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["nxapi https port 443", "nxapi http port 80"]}
+    also:
+      - {what: a port that the file does not name, change: {config: ["nxapi https port 443\n", ""]}, want: not proved}
+      - {what: NX-API is off, change: {config: ["feature nxapi\n", ""]}, want: pass}
+  NX-FROM-EVERYWHERE:
+    each: config
+    object: "line {name}"
+    class: remote_admin.everywhere
+    weight: high
+    says: the sign-in of the device answers every address that reaches it
+    want: a list with the addresses of the administrators
+    fix: "Write an access list with the networks of the administrators, then `access-class NAME in` under `line vty`. Keep a session open while you try it."
+    breaks: Administrators and tools that come from an address outside the list.
+    confirm: "show running-config | section 'line vty'"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["  access-class MANAGE in\n", ""]}
+    also:
+      - {what: a list that lets everybody in, change: {config: ["10 permit ip 10.99.0.0/24 any", "10 permit ip any any"]}, want: fail}
+      - {what: a list that is not there, change: {config: ["ip access-list MANAGE", "ip access-list OTHER"]}, want: not proved}
+      - {what: IPv6 without a list, change: {config: ["  ip address 10.99.0.21/24", "  ip address 10.99.0.21/24\n  ipv6 address 2001:db8::21/64"]}, want: fail}
+  NX-OWN-ACCOUNTS:
+    each: config
+    object: "aaa"
+    class: accounts.not_central
+    weight: medium
+    says: administrators sign in with accounts that exist on this device only, so nobody notices when one should be gone
+    want: a central server is asked first, and one local account is kept for emergencies
+    fix: "Set up a group of TACACS+ or RADIUS servers, then `aaa authentication login default group NAME`. The device keeps its own accounts as the second way."
+    breaks: Nothing when the server answers. Keep a session open while you try it.
+    confirm: "show running-config aaa"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["aaa authentication login default group CENTRAL\n", ""]}
+    also:
+      - {what: asked only here, change: {config: ["login default group CENTRAL", "login default local"]}, want: fail}
+  NX-PASSWORD-WEAK:
+    each: config
+    empty: na
+    object: "username {name}"
+    class: passwords.weak_form
+    weight: medium
+    says: a password is stored in a form that is quickly guessed once somebody has the configuration
+    want: a form with SHA-256 or SHA-512
+    fix: "Give the account a new password. New releases keep it as SHA-256 or stronger."
+    breaks: Nothing.
+    confirm: "show running-config | include username"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["$5$KPLDLF$rVkJ0u8n3zXyqKqWm1Bv6TsRpLdEfGhJkMnQ2", "$1$KPLDLF$rVkJ0u8n3zXyqKqWm1Bv6."]}
+    also:
+      - {what: plain text, change: {config: ["password 5 $5$KPLDLF$rVkJ0u8n3zXyqKqWm1Bv6TsRpLdEfGhJkMnQ2", "password 0 planted"]}, want: fail}
+      - {what: a form that nobody knows, change: {config: ["5 $5$KPLDLF$", "5 $77$KPLDLF$"]}, want: not proved}
+  NX-SNMP-WRITE:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.write
+    weight: high
+    says: whoever knows one word may change this device over SNMP, and the word crosses the network in plain text
+    want: no community with write rights
+    fix: "Set the community to `group network-operator`, or take it away. A tool that has to write gets an SNMP version 3 user with `priv`."
+    breaks: Tools that change ports over SNMP.
+    confirm: "show snmp community"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["Wd7kPlanted group network-operator", "Wd7kPlanted group network-admin"]}
+    also:
+      - {what: no community at all, change: {config: ["snmp-server community Wd7kPlanted group network-operator\nsnmp-server community Wd7kPlanted use-ipv4acl WATCH\n", ""]}, want: pass}
+      - {what: a role of the owner, change: {config: ["Wd7kPlanted group network-operator", "Wd7kPlanted group netwatch"]}, want: not proved}
+  NX-SNMP-OPEN:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.open
+    weight: medium
+    says: the device tells its addresses, neighbours and traffic over SNMP to everybody who knows or guesses one word
+    want: SNMP version 3, or a word of its own together with a list of the computers that watch the network
+    fix: "Move the monitoring to SNMP version 3 with `priv`. Until then set `snmp-server community NAME use-ipv4acl LIST`, and never use public or private."
+    breaks: Monitoring from computers that are not on the list.
+    confirm: "show snmp community"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["snmp-server community Wd7kPlanted use-ipv4acl WATCH\n", ""]}
+    also:
+      - {what: the word that everybody knows, change: {config: ["community Wd7kPlanted ", "community public "]}, want: fail}
+      - {what: a list that lets everybody in, change: {config: ["permit udp 10.99.1.5/32 any", "permit udp any any"]}, want: fail}
+      - {what: a list that is not there, change: {config: ["access-list WATCH", "access-list OTHER"]}, want: not proved}
+  NX-NO-LOG:
+    each: config
+    object: "logging"
+    class: logging.none
+    weight: medium
+    says: what happens on the device is kept nowhere else, so an intruder wipes it with one command
+    want: a log server
+    fix: "Set `logging server ADDRESS`."
+    breaks: Nothing.
+    confirm: "show logging server"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["logging server 10.99.1.9 6 use-vrf management\n", ""]}
+  NX-NO-TIME:
+    each: config
+    object: "time"
+    class: time.none
+    weight: low
+    says: the clock is set by nobody, so its log cannot be compared with other systems
+    want: a time server
+    fix: "Set `ntp server ADDRESS use-vrf management`, best two of them."
+    breaks: Nothing.
+    confirm: "show ntp peers"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["ntp server 10.99.1.10 use-vrf management\n", ""]}

@@ -1,0 +1,172 @@
+# Arista EOS, from a saved `show running-config`. Nothing is sent to the switch. The reader hides every secret first, see usvaf/configs.py.
+adapter: arista_eos
+title: Arista EOS
+for: [arista-eos]
+over: file
+sign_in: []
+pages: none
+notes: |
+  Save the configuration with `terminal length 0` and `show running-config` in a session that is logged to a file. Everything from the first line down to `end` has to be there.
+
+ask:
+  config: {ask: all, as: config}
+
+facts:
+  host:    {each: config}
+  account: {each: config}
+  admin:   {each: config}
+
+ways:
+  nfs: []
+  smb: []
+  job: []
+  sudo_keys: []
+  client_root: []
+
+checks:
+  EOS-LOGIN-NONE:
+    each: config
+    object: "username {name}"
+    class: remote_admin.no_login
+    weight: critical
+    opens: administration
+    says: whoever reaches the device may give it commands without a password
+    want: a password or a key for every account
+    fix: "Give the account a secret, or delete it."
+    breaks: Scripts that sign in without a password.
+    confirm: "show running-config section username"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: [" secret sha512 $6$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhVfCqreJLHbzFlG6SPHzbL1", " nopassword"]}
+    also:
+      - {what: a file that was cut off, change: {config: ["EOF\n!\nend\n", ""]}, want: not proved}
+  EOS-TELNET:
+    each: config
+    object: "{name}"
+    class: remote_admin.telnet
+    weight: high
+    says: the device can be administered over Telnet, so anybody on the way reads the password
+    want: SSH only
+    fix: "Set `shutdown` under `management telnet`."
+    breaks: People and scripts that still use Telnet.
+    confirm: "show management telnet"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["management ssh\n", "management telnet\n   no shutdown\n!\nmanagement ssh\n"]}
+    also:
+      - {what: Telnet in one VRF only, change: {config: ["management ssh\n", "management telnet\n   vrf MGMT\n      no shutdown\n!\nmanagement ssh\n"]}, want: fail}
+      - {what: Telnet switched off, change: {config: ["management ssh\n", "management telnet\n   shutdown\n!\nmanagement ssh\n"]}, want: pass}
+  EOS-HTTP:
+    each: config
+    object: "{name}"
+    class: remote_admin.http
+    weight: high
+    says: the device can be administered over HTTP without encryption
+    want: HTTPS, or no web access at all
+    fix: "Set `no protocol http` and `protocol https` under `management api http-commands`."
+    breaks: Scripts with http://.
+    confirm: "show management api http-commands"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["protocol https", "protocol http"]}
+    also:
+      - {what: the interface is off, change: {config: ["   protocol https\n   no shutdown\n   !\n   vrf default\n      ip access-group MANAGE\n   !\n   vrf MGMT\n      no shutdown\n", "   protocol http\n   shutdown\n   !\n   vrf MGMT\n"]}, want: pass}
+  EOS-FROM-EVERYWHERE:
+    each: config
+    object: "{name}"
+    class: remote_admin.everywhere
+    weight: high
+    says: the sign-in of the device answers every address that reaches it
+    want: a list with the addresses of the administrators
+    fix: "Write an access list with the networks of the administrators, then `ip access-group NAME in` under `management ssh`, and `ip access-group NAME` for each VRF under `management api http-commands`. Keep a session open while you try it."
+    breaks: Administrators and tools that come from an address outside the list.
+    confirm: "show management ssh"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["   ip access-group MANAGE in\n", ""]}
+    also:
+      - {what: one VRF without a list, change: {config: ["   ip access-group MANAGE vrf MGMT in\n", ""]}, want: fail}
+      - {what: a list that lets everybody in, change: {config: ["10 permit tcp 10.99.0.0/24 any", "10 permit tcp any any"]}, want: fail}
+      - {what: a list that is not there, change: {config: ["ip access-list MANAGE", "ip access-list OTHER"]}, want: not proved}
+  EOS-OWN-ACCOUNTS:
+    each: config
+    object: "aaa"
+    class: accounts.not_central
+    weight: medium
+    says: administrators sign in with accounts that exist on this device only, so nobody notices when one should be gone
+    want: a central server is asked first, and one local account is kept for emergencies
+    fix: "Set up a group of TACACS+ or RADIUS servers, then `aaa authentication login default group NAME local`."
+    breaks: Nothing when the server answers. Keep a session open while you try it.
+    confirm: "show running-config section aaa"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["aaa authentication login default group CENTRAL local\n", ""]}
+    also:
+      - {what: asked only here, change: {config: ["login default group CENTRAL local", "login default local"]}, want: fail}
+  EOS-PASSWORD-WEAK:
+    each: config
+    empty: na
+    object: "username {name}"
+    class: passwords.weak_form
+    weight: medium
+    says: a password is stored in a form that is quickly guessed once somebody has the configuration
+    want: a form with SHA-256 or SHA-512
+    fix: "Set `username NAME secret sha512 ...` with a new password."
+    breaks: Nothing.
+    confirm: "show running-config section username"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["secret sha512 $6$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhVfCqreJLHbzFlG6SPHzbL1", "secret 5 $1$planted$hx5rVt7rPNoS4wqbXKX7m0"]}
+    also:
+      - {what: plain text, change: {config: ["secret sha512 $6$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhVfCqreJLHbzFlG6SPHzbL1", "secret 0 planted"]}, want: fail}
+      - {what: a form that nobody knows, change: {config: ["sha512 $6$plantedsalt$", "sha512 $77$plantedsalt$"]}, want: not proved}
+  EOS-SNMP-WRITE:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.write
+    weight: high
+    says: whoever knows one word may change this device over SNMP, and the word crosses the network in plain text
+    want: no community with write rights
+    fix: "Set the community to `ro`, or take it away. A tool that has to write gets an SNMP version 3 user with `priv`."
+    breaks: Tools that change the switch over SNMP.
+    confirm: "show snmp community"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["Wd7kPlanted ro WATCH", "Wd7kPlanted rw WATCH"]}
+    also:
+      - {what: no community at all, change: {config: ["snmp-server community Wd7kPlanted ro WATCH\n", ""]}, want: pass}
+  EOS-SNMP-OPEN:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.open
+    weight: medium
+    says: the device tells its addresses, neighbours and traffic over SNMP to everybody who knows or guesses one word
+    want: SNMP version 3, or a word of its own together with a list of the computers that watch the network
+    fix: "Move the monitoring to SNMP version 3 with `priv`. Until then put a standard access list behind the community, and never use public or private."
+    breaks: Monitoring from computers that are not on the list.
+    confirm: "show snmp community"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["Wd7kPlanted ro WATCH", "Wd7kPlanted ro"]}
+    also:
+      - {what: the word that everybody knows, change: {config: ["community Wd7kPlanted ro", "community public ro"]}, want: fail}
+      - {what: a list that lets everybody in, change: {config: ["10 permit host 10.99.1.5", "10 permit any"]}, want: fail}
+      - {what: a list that is not there, change: {config: ["standard WATCH", "standard OTHER"]}, want: not proved}
+  EOS-NO-LOG:
+    each: config
+    object: "logging"
+    class: logging.none
+    weight: medium
+    says: what happens on the device is kept nowhere else, so an intruder wipes it with one command
+    want: a log server
+    fix: "Set `logging host ADDRESS`, with `vrf NAME` when the management network has its own."
+    breaks: Nothing.
+    confirm: "show logging"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["logging vrf MGMT host 10.99.1.9\n", ""]}
+  EOS-NO-TIME:
+    each: config
+    object: "time"
+    class: time.none
+    weight: low
+    says: the clock is set by nobody, so its log cannot be compared with other systems
+    want: a time server
+    fix: "Set `ntp server ADDRESS`, best two of them."
+    breaks: Nothing.
+    confirm: "show ntp status"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-25}
+    broken_by: {config: ["ntp server vrf MGMT 10.99.1.10\n", ""]}
