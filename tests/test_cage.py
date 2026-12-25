@@ -157,7 +157,7 @@ def writable_folders() -> list[str]:
             if folder.count("/") > 4 or folder.startswith(("/proc", "/sys")):
                 below.clear()
                 continue
-            if re.fullmatch("/mnt/[^/]+", folder):  # a whole Windows drive hangs here in WSL: its top is enough, and a walk takes minutes
+            if folder.startswith("/mnt/") and folder.count("/") == 2:  # a whole Windows drive hangs here in WSL: its top is enough, and a walk takes minutes
                 below.clear()
             if os.access(folder, os.W_OK):
                 found.add(folder)
