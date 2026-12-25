@@ -214,3 +214,10 @@ def test_a_long_release_number_does_not_hold_up_the_judge():
     with pytest.raises(NotProved):
         functions_of((CHECKS / "slurm" / "checks.py").read_text())["slurm_version"]({"SLURM_VERSION": long}, None)
     assert time.monotonic() - begun < 1
+
+
+def test_many_spaces_do_not_hold_up_the_reader_of_settings():
+    begun = time.monotonic()
+    read = functions_of((CHECKS / "libvirt" / "checks.py").read_text())["read_settings"]
+    assert read(f'/etc/libvirt/libvirtd.conf:auth_tcp = "{" " * 30000}none"  \n')[0]["value"].strip() == "none"
+    assert time.monotonic() - begun < 1
