@@ -25,7 +25,7 @@ ask:
   users:        {ask: "sacctmgr -P show user withcoord format=user,adminlevel,coordinators", as: bars, none_if: You are not running a supported accounting_storage plugin}
   associations: {ask: "sacctmgr -P show associations format=cluster,account,parentname,user,partition,qos", as: bars, none_if: You are not running a supported accounting_storage plugin}
   dbd:          {ask: sacctmgr -P show configuration, as: dbd, none_if: You are not running a supported accounting_storage plugin}
-  rest:         {ask: "ps -C slurmrestd -o user:32=,args=", as: words, none_if: 1}
+  rest:         {ask: "ps -C slurmrestd -o user:32=,args=", as: running, none_if: 1}
   stats:        {ask: "find -L <file> -maxdepth 0 -printf '%m %U %G %y %p\\n'", as: stat, root: true, each: files, most: 200, none_if: No such file or directory}
   inside:       {ask: "find -L <file> -maxdepth 1 -printf '%m %U %G %y %p\\n'", as: stat, root: true, each: files, where: pattern, most: 50, none_if: No such file or directory}
 

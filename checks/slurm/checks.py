@@ -96,7 +96,7 @@ def read_files(raw: str) -> list[dict]:
         row = found.setdefault(path, {"path": path, "use": use, "what": what, "needed": needed, "pattern": False})
         row["pattern"] |= pattern
         for end in [m.start() for m in re.finditer("/", path)]:
-            found.setdefault(path[:end] or "/", {"path": path[:end] or "/", "use": "folder", "what": f"folder of {what}", "needed": needed, "pattern": False})
+            found.setdefault(path[:end] or "/", {"path": path[:end] or "/", "use": "folder of a key" if use == "key" else "folder", "what": f"folder of {what}", "needed": needed, "pattern": False})
 
     if not conf.get("SLURM_CONF", "").startswith("/"):
         raise Odd("the configuration does not say where its file is")
@@ -129,6 +129,17 @@ def read_stat(raw: str) -> list[dict]:
         if not fits:
             raise Odd("a line that is no file")
         out.append({"mode": int(fits[1], 8), "uid": int(fits[2]), "gid": int(fits[3]), "kind": fits[4], "path": fits[5]})
+    return out
+
+
+def read_running(raw: str) -> list[dict]:
+    """`ps`: the account, then the command with its options."""
+    out = []
+    for row in lines(raw):
+        fits = re.fullmatch(r"(\S+)\s+(\S*slurmrestd(?:\s.*)?)", row["line"].strip())
+        if not fits:
+            raise Odd("a line that is no program")
+        out.append({"user": fits[1], "command": fits[2]})
     return out
 
 
@@ -331,19 +342,27 @@ def slurm_writable(row, see) -> Judged | None:
     if row["use"] == "key" or not (found := _known(row, see)):
         return None
     trusted, bad = {0, _slurm_user(see.one("config"))[1]}, []
-    for file in [*found, *(see.all("inside", **{"asked_for.path": row["path"]}) if row["pattern"] else ())]:
+    inside = see.all("inside", **{"asked_for.path": row["path"]}) if row["pattern"] else []
+    if row["pattern"] and not inside:
+        raise NotProved(f"nobody saw what lies in {row['path']}")
+    for file in [*found, *inside]:
         others = file["mode"] & 0o022 and not (file["kind"] == "d" and file["mode"] & 0o1000)
-        if others or file["uid"] not in trusted:
+        if others or (file["uid"] not in trusted and row["use"] != "folder of a key"):      # munge has an account of its own
             bad.append(f"{file['path']}: rights {file['mode']:o}, owner {file['uid']}")
     return Judged(not bad, some(bad) or f"{row['what']}: only root or SlurmUser may change it")
 
 
 def slurm_rest_root(row, see) -> Judged:
-    return Judged(row["w0"] not in ("root", _slurm_user(see.one("config"))[0]), f"slurmrestd runs as {row['w0']}")
+    return Judged(row["user"] not in ("root", _slurm_user(see.one("config"))[0]), f"slurmrestd runs as {row['user']}")
 
 
 def slurm_accounts_ignored(row, see) -> Judged | None:
-    limits = [f"{name}={row[name]}" for name in ("AllowAccounts", "DenyAccounts", "AllowQos", "DenyQos") if row.maybe(name) not in (None, "", "ALL")]
+    limits = []
+    for word in ("Accounts", "Qos"):
+        shown = {f"{name}{word}": value for name in ("Allow", "Deny") if (value := row.maybe(f"{name}{word}")) is not None}
+        if not shown:
+            raise NotProved(f"the partition does not say which {word} it takes")
+        limits += [f"{name}={value}" for name, value in shown.items() if value not in ("", "ALL")]
     if not limits or not _in_use(row):
         return None
     return Judged(_enforced(see.one("config"), "associations"), ", ".join(limits))
