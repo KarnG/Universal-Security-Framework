@@ -339,16 +339,20 @@ class Names:
             self._cache[key] = Some(found & self.real, self.all if open_ else found, tuple(open_))
         return self._cache[key]
 
+    def _hiding(self, host: str) -> dict[str, int]:
+        """The computer's own accounts whose names hide the same name in the directory. Windows keeps the two apart (COMPUTER\\NAME, DOMAIN\\NAME)."""
+        return {} if self.computers.rows.get(host, {}).get("two_lists") else self.account.get(f"host:{host}", {})
+
     def local(self, host: str) -> int:
         """People whose name the computer finds in its own files, so that it does not ask the directory for them."""
-        return sum(set(self.account.get(f"host:{host}", {}).values()))
+        return sum(set(self._hiding(host).values()))
 
     def at(self, host: str) -> Some:
         """Every account in use that this computer knows. Its own files decide before the directory does."""
         key = ("at", host)
         if key not in self._cache:
-            own = self.account.get(f"host:{host}", {})
-            bits = self._join(own.values()) & ~self.asleep[f"host:{host}"]
+            own = self._hiding(host)
+            bits = self._join(self.account.get(f"host:{host}", {}).values()) & ~self.asleep[f"host:{host}"]
             sure, perhaps = self.uses(host)
             known = [self._join(b for n, b in self.account[d].items() if n not in own) & ~self.asleep[d] for d in sure]
             more = [self._join(b for n, b in self.account[d].items() if n not in own) for d in perhaps]
@@ -381,7 +385,7 @@ class Names:
         """Names that mean somebody else on this computer. Its own account then carries the groups that the directory gives to the name."""
         key = ("swaps", host)
         if key not in self._cache:
-            own = self.account.get(f"host:{host}", {})
+            own = self._hiding(host)
             self._cache[key] = tuple(sorted({(self.account[d][n], b) for d in self.dirs for n, b in own.items() if self.account[d].get(n, b) != b}))
         return self._cache[key]
 

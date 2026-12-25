@@ -44,6 +44,7 @@ approval + target ──> engine ──> gateway ──> target          the onl
 | `usvaf/report/` | findings, pages, comparison, accepted risks |
 | `usvaf/changes/` | optional and off by default: approved changes with a way back |
 | `checks/`, `sets/` | one folder per product; optional additions |
+| `scripts/` | what an administrator runs where this program does not sign in: `windows-evidence.ps1` |
 | `proving/` | practice targets with planted faults and harmless twins |
 
 ## Rows and verdicts (`truth.py`)

@@ -1,0 +1,67 @@
+# A healthy file server, in the form in which scripts/windows-evidence.ps1 writes it. Names are invented. No real Windows has answered yet.
+# The folder D:\Projects holds one folder for each project. D:\Projects\alpha is the important one.
+target: {name: fs1, places: ["/", "/D:", "/D:/Projects", "/D:/Projects/alpha"]}
+healthy:
+  system: |
+    [{"name": "FS1", "dns_name": "fs1", "domain": "corp.example", "joined": true, "title": "Microsoft Windows Server 2022 Standard", "edition": "ServerStandard", "build": 20348, "revision": 4529, "role": "server",
+      "started": "2026-12-10", "on": "2026-12-25", "addresses": ["10.20.0.30", "fe80::1c2d"], "elevated": true}]
+  updates: |
+    [{"id": "KB5072033", "kind": "Security Update", "on": "2026-12-10"}, {"id": "KB5066139", "kind": "Update", "on": null}]
+  settings: |
+    [{"ntlm_level": {"present": true, "value": 5}, "lsa_protected": {"present": true, "value": 1}, "wdigest": {"present": false},
+      "ldap_signing": {"present": false}, "ldap_signing_2025": {"present": false}, "ldap_binding": {"present": false},
+      "desktop_off": {"present": true, "value": 0}, "desktop_off_policy": {"present": false}, "desktop_nla": {"present": true, "value": 1}, "desktop_nla_policy": {"present": false},
+      "auto_logon": {"present": true, "value": "0"}, "auto_logon_password": {"present": false}, "cached_logons": {"present": true, "value": "4"},
+      "laps_csp": {"present": false}, "laps_policy": {"present": true, "value": 2}, "laps_local": {"present": false}, "laps_old": {"present": false},
+      "script_logging": {"present": true, "value": 1}}]
+  accounts: |
+    [{"name": "Administrator", "sid": "S-1-5-21-100-200-300-500", "disabled": true, "needs_password": true},
+     {"name": "Guest", "sid": "S-1-5-21-100-200-300-501", "disabled": true, "needs_password": false},
+     {"name": "fs-admin", "sid": "S-1-5-21-100-200-300-1001", "disabled": false, "needs_password": true}]
+  groups: |
+    [{"name": "Administrators", "sid": "S-1-5-32-544"}, {"name": "Users", "sid": "S-1-5-32-545"}, {"name": "Backup Operators", "sid": "S-1-5-32-551"},
+     {"name": "Remote Desktop Users", "sid": "S-1-5-32-555"}, {"name": "Readers", "sid": "S-1-5-21-100-200-300-1002"}]
+  members: |
+    [{"group": "Administrators", "group_sid": "S-1-5-32-544", "who": "WinNT://CORP/FS1/Administrator", "sid": "S-1-5-21-100-200-300-500", "kind": "User"},
+     {"group": "Administrators", "group_sid": "S-1-5-32-544", "who": "WinNT://CORP/FS1/fs-admin", "sid": "S-1-5-21-100-200-300-1001", "kind": "User"},
+     {"group": "Administrators", "group_sid": "S-1-5-32-544", "who": "WinNT://CORP/storage-admins", "sid": "S-1-5-21-700-800-900-3100", "kind": "Group"},
+     {"group": "Users", "group_sid": "S-1-5-32-545", "who": "WinNT://NT AUTHORITY/Authenticated Users", "sid": "S-1-5-11", "kind": "Group"}]
+  shares: |
+    [{"name": "ADMIN$", "path": "C:\\Windows", "special": true, "type": "FileSystemDirectory"}, {"name": "IPC$", "path": "", "special": true, "type": "InterprocessCommunication"},
+     {"name": "projects", "path": "D:\\Projects", "special": false, "type": "FileSystemDirectory"}, {"name": "hr", "path": "D:\\HR", "special": false, "type": "FileSystemDirectory"}]
+  share_rights: |
+    [{"share": "projects", "who": "Everyone", "sid": "S-1-1-0", "type": "Allow", "right": "Full"},
+     {"share": "hr", "who": "CORP\\hr", "sid": "S-1-5-21-700-800-900-3200", "type": "Allow", "right": "Change"}]
+  folders: |
+    [{"path": "C:\\", "sddl": "O:SYG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)(A;CI;LC;;;AU)"},
+     {"path": "C:\\Program Files (x86)", "failed": "Cannot find path"},
+     {"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;S-1-5-21-700-800-900-3000)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"},
+     {"path": "D:\\Projects\\Alpha", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1301bf;;;S-1-5-21-700-800-900-3001)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"},
+     {"path": "D:\\HR", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1301bf;;;S-1-5-21-700-800-900-3200)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"}]
+  smb: |
+    [{"smb1": false, "must_sign": true, "encrypts": false, "client_must_sign": true}]
+  guard: |
+    [{"running": [1, 2]}]
+  winrm: |
+    [{"running": true, "basic": "false", "unencrypted": "false"}]
+  firewall: |
+    [{"profile": "Domain", "on": "True", "inbound": "Block"}, {"profile": "Private", "on": "True", "inbound": "Block"}, {"profile": "Public", "on": "True", "inbound": "NotConfigured"}]
+  defender: |
+    [{"mode": "Normal", "live": true, "days_old": 0}]
+  services: |
+    [{"name": "Spooler", "runs_as": "LocalSystem", "start": "Auto", "state": "Running", "path": "C:\\Windows\\System32\\spoolsv.exe", "quoted": false},
+     {"name": "InvoiceSync", "runs_as": "CORP\\svc-invoice$", "start": "Auto", "state": "Running", "path": "C:\\Program Files\\Invoice Sync\\sync.exe", "quoted": true}]
+  tasks: |
+    [{"name": "\\Nightly copy", "user": "svc-copy$", "group": null, "logon": "Password", "level": "Limited", "state": "Ready", "programs": ["D:\\Jobs\\copy.exe"]},
+     {"name": "\\Microsoft\\Windows\\Defrag\\ScheduledDefrag", "user": "SYSTEM", "group": null, "logon": "ServiceAccount", "level": "Highest", "state": "Ready", "programs": ["C:\\Windows\\System32\\defrag.exe"]}]
+  programs: |
+    [{"path": "D:\\Jobs\\copy.exe", "file": {"sddl": "O:BAG:SYD:PAI(A;;0x1200a9;;;BU)(A;;FA;;;SY)(A;;FA;;;BA)"}, "folder": {"sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;BU)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"}}]
+  listening: |
+    [{"port": 445, "address": "::", "program": "System"}, {"port": 5985, "address": "::", "program": "System"}]
+  user_rights: |
+    [{"right": "SeBackupPrivilege", "who": ["S-1-5-32-544", "S-1-5-32-551"]}, {"right": "SeDebugPrivilege", "who": ["S-1-5-32-544"]},
+     {"right": "SeRemoteInteractiveLogonRight", "who": ["S-1-5-32-544", "S-1-5-32-555"]}, {"right": "SeTcbPrivilege", "who": []}]
+  bitlocker: |
+    [{"drive": "C:", "type": 0, "protection": 1}]
+  shadows: |
+    []

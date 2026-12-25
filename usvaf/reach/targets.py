@@ -46,6 +46,7 @@ class Targets:
             old = self.nodes.setdefault(place, row)
             if self._facts(old) != self._facts(row):
                 sources.loose["folders that were read twice with different rights"].add(place)
+        self.unread_rights = {c.place(r["place"]): r["gap"] for r in sources.gaps["rights"] if r.get("place")}
         self.volumes = {c.place(r["place"]): r for r in sources.rows["volume"]}
         self.volumes_of, self.mounts, self.shares = defaultdict(list), defaultdict(lambda: defaultdict(list)), defaultdict(list)
         for place in self.volumes:
@@ -163,6 +164,10 @@ class Targets:
     def _volume(self, place: str) -> str | None:
         fits = [v for v in self.volumes_of[place.partition(":")[0]] if under(place, v)]
         return max(fits, key=len) if fits else None
+
+    def _unread(self, place: str) -> str:
+        """Whoever asked for the rights of this folder may have said why they cannot be followed."""
+        return self.unread_rights.get(place) or "Its owner and rights were not read."
 
     def _visible(self, place: str, row: Row) -> tuple[Gate, ...]:
         """Snapshots that the server hides are out of reach for everybody but root on the server."""
@@ -378,7 +383,7 @@ class Targets:
                 gates.append(gate)
                 folders.append(folder)
             elif place.rpartition("/")[2] not in SNAPSHOT_NAMES:
-                gates.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? Its owner and rights were not read.", place.partition(":")[0], spot.way or "nfs"))
+                gates.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or "nfs"))
         complete = self.join.numbered and folders and len(folders) == len(gates)
         return gates, any_number(folders, self.s.names.local(realm[5:])) if complete else None
 
@@ -452,7 +457,7 @@ class Targets:
         for squashed in {e.squashed for e in entries if e.trusts}:
             state = self._trust(volume, squashed, entries)
             if folder is None:
-                gates = (self.s.ask(f"Who may enter {bottom}? Its owner and rights were not read.", server, spot.way or "nfs"),)
+                gates = (self.s.ask(f"Who may enter {bottom}? {self._unread(bottom)}", server, spot.way or "nfs"),)
             elif not anybody(folder.node, squashed, spot.want):
                 continue
             else:
