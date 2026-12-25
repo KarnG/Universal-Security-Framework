@@ -109,7 +109,7 @@ def test_ontap_a_mirror_that_is_mounted_nowhere_is_no_way():
 ROOT_BY_SUDO = {"at": "desk1", "host": "desk1", "who": "jonas", "kind": "account", "as": "root", "password": True, "full": True, "rule": "jonas: (ALL) ALL"}
 PURE_CLIENT = {"nfs_lists": [("10.30.0.0/16", "10.20.0.0/16")], "mirrors": [('"local_file_system": {"name": "projects"}', '"local_file_system": {"name": "scratch"}')]}
 FOLDERS = [{"place": "blade1:/projects", "uid": 0, "gid": 0, "mode": 0o755, "at": "desk1"}, {"place": "blade1:/projects/alpha", "uid": 0, "gid": 3001, "mode": 0o2770, "at": "desk1"}]
-PURE_ADMINS = ["account:pureuser at blade1", "account:mara", "account:dana", "group:storage-admins"]
+PURE_ADMINS = ["account:pureuser at blade1", "account:pureuser at array1", "account:mara", "account:dana", "group:storage-admins"]
 
 
 def test_flashblade_nobody_else_gets_in():
@@ -129,3 +129,22 @@ def test_flashblade_the_same_folder_by_another_server():
     assert [who.partition(" ")[0] for who in said["people"]] == ["jonas"], said
     shut = {**change, "nfs_lists": [("10.30.0.0/16", "10.99.0.0/16")]}
     assert office("flashblade", "blade1", change=shut, rights=FOLDERS, becomes=[ROOT_BY_SUDO])["people"] == []
+
+
+def test_flasharray_a_share_of_a_folder_inside_an_export_is_the_same_folder():
+    """NFS lets only one other computer in. The share `alpha` is the folder /projects/alpha, whose rights let everybody read."""
+    closed = {"nfs_rules": [("10.40.0.0/16", "10.99.0.9")]}
+    open_folder = [{**FOLDERS[0], "place": "array1:/projects"}, {**FOLDERS[1], "place": "array1:/projects/alpha", "mode": 0o755}]
+    said = office("flasharray", "array1", change=closed, rights=open_folder)
+    assert "jonas" in " ".join(said["people"] + said["possible"]), said
+    shut = [open_folder[0], {**open_folder[1], "mode": 0o2770}]
+    said = office("flasharray", "array1", change=closed, rights=shut)
+    assert said["people"] == [], said
+
+
+def test_flasharray_nobody_and_somebody():
+    fit = {"nfs_rules": [("10.40.0.0/16", "10.20.0.0/16")]}
+    folders = [{**one, "place": one["place"].replace("blade1", "array1")} for one in FOLDERS]
+    assert office("flasharray", "array1", change=fit, rights=folders)["people"] == []
+    said = office("flasharray", "array1", change=fit, rights=folders, becomes=[ROOT_BY_SUDO])
+    assert [who.partition(" ")[0] for who in said["people"]] == ["jonas"], said

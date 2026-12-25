@@ -73,13 +73,21 @@ class Targets:
         for place, row in self.volumes.items():
             if row.get("known_as"):
                 alike[row.get("at") or "", row["known_as"]].append(place)
-        for (_, name), places in alike.items():
-            for one in places if len(places) > 1 else ():
+        read = list(self.nodes.items())
+        for (at, name), places in alike.items():
+            tops = [name] + [name[:n] for n, letter in enumerate(name) if letter == "/"]       # a server may also give out a folder inside
+            for one in (other.rstrip("/") + name[len(top):] for top in tops for other in alike.get((at, top), ())):
                 for other in places:
                     if other != one:
-                        self.copies[one].append(Row({"place": one, "copy": other, "kind": "again", "of": name, "at": self.volumes[one].get("at")}))
-                        for place in [p for p in self.nodes if self._volume(p) == one]:
-                            self.nodes.setdefault(other.rstrip("/") + place[len(one.rstrip("/")):], self.nodes[place])
+                        self._again(one, other, at, read)
+                        self._again(other, one, at, read)
+
+    def _again(self, one: str, other: str, at: str, read: list[tuple[str, Row]]) -> None:
+        if not any(row.get("copy") == other for row in self.copies.get(one, ())):
+            self.copies[one].append({"place": one, "copy": other, "kind": "again", "at": at})
+            for place, row in read:
+                if under(place, one):
+                    self.nodes.setdefault(other.rstrip("/") + place[len(one.rstrip("/")):], row)
 
     def _both_ends(self, rows: tuple[Row, ...]) -> list[Row]:
         """A mirror is told by each storage system in names of volumes. The other system may know where such a volume is mounted."""

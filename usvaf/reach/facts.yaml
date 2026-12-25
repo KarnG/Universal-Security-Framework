@@ -42,7 +42,7 @@ job:         # a batch system starts programs as the person, without passing ssh
 
 volume:      # what a server exports or shares as one piece; `export` names its list of rules
   must: {place: text}
-  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text}     # the last: its name inside the storage system, which mirrors use. Two rows of one system with the same name are one folder
+  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text}     # the last: its name inside the storage system, which mirrors use. Two rows of one system with the same name are one folder, and NAME/folder lies inside NAME
 export:      # one rule. First match decides, so `order` follows the product's own order
   must: {server: text, export: text, order: number, clients: list, read: list, write: list, root: yesno}
   may: {anonymous_uid: number}

@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 from functools import lru_cache
 
 from usvaf.readers import Odd
+from usvaf.shared import directory, is_everybody, is_wide, some
 from usvaf.truth import Judged, NotProved
 
 MOST_RULES = 500        # the list of all policies shows this many rules of each and leaves the rest out
 KERBEROS = {"krb5", "krb5i", "krb5p"}
 BY_WORD = {"any", "sys", "none"}         # the computer says who the user is, or everybody is let in as the anonymous one
-EVERYBODY = {"S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-7", "S-1-5-32-546"}      # Everyone, Authenticated Users, Users, Anonymous, Guests
-EVERYBODY_NAMES = {"everyone", "authenticated users", "users", "domain users", "guests", "domain guests", "anonymous logon"}
 CLOSED = {"no_access"}
 
 
@@ -72,15 +70,11 @@ def fact_host(svm, see) -> dict:
     zones = {lif["dns_zone"] for lif in see.some("lifs") if lif.maybe("svm.name") == svm["name"] and lif.maybe("dns_zone") not in (None, "none")}
     known = set(svm["addresses"])
     windows, sources = svm.maybe("cifs.enabled") is True, set(svm.maybe("nsswitch.passwd") or ())
-    asks = {"dir:" + _dn(one["base_dn"]) for one in see.some("directories") if one["svm.name"] == svm["name"] and one.maybe("base_dn")} if "ldap" in sources else set()
+    asks = {directory(one["base_dn"]) for one in see.some("directories") if one["svm.name"] == svm["name"] and one.maybe("base_dn")} if "ldap" in sources else set()
     if windows and svm.maybe("cifs.ad_domain.fqdn"):
-        asks.add("dir:" + ",".join(f"dc={part}" for part in svm["cifs.ad_domain.fqdn"].lower().split(".")))
+        asks.add(directory(svm["cifs.ad_domain.fqdn"]))
     return {"host": svm["name"], "names": [name for name in svm["answers_to"] if name not in known] + sorted(zones), "addresses": svm["addresses"], "serves_files": True,
             "own_accounts_only": bool(sources) and not windows and sources == {"files"}, **({"asks": sorted(asks)} if asks else {})}
-
-
-def _dn(text: str) -> str:
-    return ",".join("=".join(part.strip() for part in piece.split("=", 1)) for piece in text.split(",")).lower()
 
 
 def _plain(name: str) -> str:
@@ -172,12 +166,7 @@ def _everyone(client: str) -> str:
 
 
 def _is_everybody(entry) -> bool:
-    sid = entry.maybe("win_sid_unix_id") or ""
-    if entry["type"] != "windows":
-        return False
-    if sid.startswith("S-1-"):
-        return sid in EVERYBODY or (sid.startswith("S-1-5-21-") and sid.endswith(("-513", "-514", "-515")))
-    return entry["user_or_group"].rpartition("\\")[2].lower() in EVERYBODY_NAMES
+    return entry["type"] == "windows" and is_everybody(entry["user_or_group"], entry.maybe("win_sid_unix_id") or "")
 
 
 def fact_share(row, see) -> list[dict]:
@@ -302,14 +291,6 @@ def fact_runs_svm(svm, see) -> dict:
 # ---- checks
 
 
-def _wide(client: str) -> bool:
-    try:
-        net = ipaddress.ip_network(client, strict=False)
-    except ValueError:
-        return client in ("0/0", "*")
-    return net.prefixlen < (8 if net.version == 4 else 16)
-
-
 def _concerns(rule) -> bool:
     return _over_nfs(rule) and bool(set(rule["read"]) & (BY_WORD | KERBEROS))
 
@@ -337,14 +318,10 @@ def _opens(rule, see) -> tuple[list[str], str]:
     return [], "no mounted volume uses this list"
 
 
-def _some(places: list[str]) -> str:
-    return ", ".join(places[:3]) + (f" and {len(places) - 3} more" if len(places) > 3 else "")
-
-
 def ontap_export_everybody(rule, see) -> Judged | None:
     if not _concerns(rule):
         return None
-    wide = [client for client in rule["clients"] if _wide(client)]
+    wide = [client for client in rule["clients"] if is_wide(client)]
     if not wide:
         return Judged(True, "every client is named")
     if not set(rule["read"]) & BY_WORD:
@@ -354,7 +331,7 @@ def ontap_export_everybody(rule, see) -> Judged | None:
         return Judged(True, excuse)
     if places == ["/"] and not set(rule["write"]) & BY_WORD:
         return Judged(True, "only the top folder, read only, which clients need to get to the volumes")
-    return Judged(False, f"{', '.join(wide)} may mount {_some(places)}")
+    return Judged(False, f"{', '.join(wide)} may mount {some(places)}")
 
 
 def ontap_export_root(rule, see) -> Judged | None:
@@ -364,7 +341,7 @@ def ontap_export_root(rule, see) -> Judged | None:
     if not how:
         return Judged(True, "root becomes an ordinary user")
     places, excuse = _opens(rule, see)
-    return Judged(bool(excuse), excuse or f"{', '.join(rule['clients'][:5])} on {_some(places)}: {how}")
+    return Judged(bool(excuse), excuse or f"{', '.join(rule['clients'][:5])} on {some(places)}: {how}")
 
 
 def ontap_share_everybody(row, see) -> Judged | None:

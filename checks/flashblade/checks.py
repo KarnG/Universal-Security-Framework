@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import ipaddress
 import json
 import re
 from functools import lru_cache
 
 from usvaf.readers import Odd
+from usvaf.shared import directory, is_everybody, is_wide, some
 from usvaf.truth import Judged, NotProved
 
 NEWEST = 31             # the newest API 2.x whose description this program was written from
 SINCE = {"has_nfs_lists": 3, "has_locking": 3, "has_smb_lists": 10, "has_public_buckets": 12, "has_servers": 16, "has_access_rules": 19, "has_own_users": 24}
 KERBEROS = {"krb5", "krb5i", "krb5p"}
-EVERYBODY_NAMES = {"everyone", "authenticated users", "users", "domain users", "guests", "domain guests", "anonymous logon", "jeder", "tout le monde", "todos", "tutti", "s-1-1-0", "s-1-5-11"}
 LEADS = {"array_admin", "storage_admin", "admin", "storage"}
 LOOKS = {"readonly", "viewer", "support", "ops_admin", "audit"}
 BUILT_IN = "pureuser"
@@ -132,11 +131,7 @@ def _alone(system, see) -> bool:
 
 
 def _asks(rows) -> set[str]:
-    return {"dir:" + _dn(row["base_dn"]) for row in rows if row.maybe("enabled") and row.maybe("base_dn")}
-
-
-def _dn(text: str) -> str:
-    return ",".join("=".join(part.strip() for part in piece.split("=", 1)) for piece in text.split(",")).lower()
+    return {directory(row["base_dn"]) for row in rows if row.maybe("enabled") and row.maybe("base_dn")}
 
 
 def fact_host(version, see) -> list[dict]:
@@ -155,7 +150,7 @@ def fact_host(version, see) -> list[dict]:
         for row in in_domain:
             computer = row.maybe("computer_name") or row["name"]
             names += [computer, f"{computer}.{row['domain']}".lower()]
-        realms = _asks(asked) | {"dir:" + ",".join(f"dc={part}" for part in row["domain"].lower().split(".")) for row in in_domain}
+        realms = _asks(asked) | {directory(row["domain"]) for row in in_domain}
         out.append({"host": name, "names": list(dict.fromkeys(names)), "addresses": sorted({lif["address"] for lif in mine if lif.maybe("address")}), "serves_files": True, **({"asks": sorted(realms)} if realms else {})})
     return out
 
@@ -228,7 +223,7 @@ def _shares(server: str, share: str, place: str, policy: str | None, see) -> lis
     out = []
     for rule in share_rules(entries, see):
         who = rule["who"]
-        out.append({**here, "who": who, "kind": "everyone" if _is_everybody(who) else "either", "allow": rule["allow"], "may": rule["may"]})
+        out.append({**here, "who": who, "kind": "everyone" if is_everybody(who) else "either", "allow": rule["allow"], "may": rule["may"]})
     return out
 
 
@@ -244,10 +239,6 @@ def fact_share_old(system, see) -> list[dict]:
     if see.one("versions")["has_servers"] or system["destroyed"] or not system["smb.enabled"]:
         return []
     return _shares(_me(see), system["name"], _place(_me(see), system["name"]), system.maybe("smb.share_policy.name"), see)
-
-
-def _is_everybody(name: str) -> bool:
-    return name.rpartition("\\")[2].partition("@")[0].lower() in EVERYBODY_NAMES
 
 
 def fact_copy(row, see) -> list[dict]:
@@ -326,14 +317,6 @@ def fact_runs(version, see) -> list[dict]:
 # ---- checks
 
 
-def _wide(client: str) -> bool:
-    try:
-        net = ipaddress.ip_network(client, strict=False)
-    except ValueError:
-        return client == "*"
-    return net.prefixlen < (8 if net.version == 4 else 16)
-
-
 def _opens(rule, see) -> list[str]:
     """The folders behind a bad rule. None is an excuse only when everything was read."""
     if found := _uses(rule, see):
@@ -342,17 +325,13 @@ def _opens(rule, see) -> list[str]:
     return []
 
 
-def _some(places: list[str]) -> str:
-    return ", ".join(places[:3]) + (f" and {len(places) - 3} more" if len(places) > 3 else "")
-
-
 def fb_export_everybody(rule, see) -> Judged:
-    if not _wide(rule["client"]):
+    if not is_wide(rule["client"]):
         return Judged(True, "the clients are named")
     if set(rule["security"]) <= KERBEROS or rule["by_certificate"]:
         return Judged(True, "everybody, but only with a Kerberos ticket or a certificate")
     places = _opens(rule, see) if rule["enabled"] else []
-    return Judged(not places, f"{rule['client']} may mount {_some(places)}" if places else "nothing is exported with this list")
+    return Judged(not places, f"{rule['client']} may mount {some(places)}" if places else "nothing is exported with this list")
 
 
 def fb_export_root(rule, see) -> Judged:
@@ -361,24 +340,24 @@ def fb_export_root(rule, see) -> Judged:
     if not rule["root"] and rule["anonymous"] != "0":
         return Judged(True, "root becomes an ordinary user")
     places = _opens(rule, see) if rule["enabled"] else []
-    return Judged(not places, f"{rule['client']} on {_some(places)}: {'root stays root' if rule['root'] else 'root becomes user 0'}" if places else "nothing is exported with this list")
+    return Judged(not places, f"{rule['client']} on {some(places)}: {'root stays root' if rule['root'] else 'root becomes user 0'}" if places else "nothing is exported with this list")
 
 
 def fb_share_everybody(rule, see) -> Judged:
-    if not rule["allow"] or not rule["enabled"] or not _is_everybody(rule["who"]):
+    if not rule["allow"] or not rule["enabled"] or not is_everybody(rule["who"]):
         return Judged(True, "a named user or group" if rule["allow"] else "it keeps people out")
     used = [row["export_name"] for row in see.some("exports") if row["enabled"] and _kind(row) == "smb" and row.maybe("share_policy.name") == rule["list"]]
     used += [row["name"] for row in see.some("file_systems") if not row["destroyed"] and row["smb.enabled"] and row.maybe("smb.share_policy.name") == rule["list"]]
     if not used:
         see.all("exports"), see.all("file_systems")
-    return Judged(not used, f"{rule['who']} on {_some(sorted(set(used)))}" if used else "no share uses this list")
+    return Judged(not used, f"{rule['who']} on {some(sorted(set(used)))}" if used else "no share uses this list")
 
 
 def fb_guest(row, see) -> Judged:
     if row["smb_mode"] != "guest":
         return Judged(True, f"mode {row['smb_mode']}")
     shared = [system["name"] for system in see.all("file_systems") if system["smb.enabled"] and not system["destroyed"]]
-    return Judged(not shared, f"guests may open {_some(shared)}" if shared else "no file system is shared over SMB")
+    return Judged(not shared, f"guests may open {some(shared)}" if shared else "no file system is shared over SMB")
 
 
 def fb_own_admin(row, see) -> Judged:
@@ -412,7 +391,7 @@ def fb_directory_plain(row, see) -> Judged:
     if row.maybe("enabled") is False or not row["uris"]:
         return Judged(True, "not used")
     plain = [uri for uri in row["uris"] if not uri.lower().startswith("ldaps://")]
-    return Judged(not plain, f"readable on the way to {_some(plain)}" if plain else "over TLS")
+    return Judged(not plain, f"readable on the way to {some(plain)}" if plain else "over TLS")
 
 
 def fb_replication_plain(row, see) -> Judged:

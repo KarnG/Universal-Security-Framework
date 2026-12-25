@@ -1,0 +1,250 @@
+# Pure Storage FlashArray, through the REST API 2 (from Purity//FA 6.0). Every request is a GET, except those that open and close the session.
+# The system says which versions of the API it speaks. The newest one that this program knows is used for all other questions.
+# Disks that the array gives to computers are asked about only as far as a name alone opens them. Which computer holds which data is not followed.
+adapter: flasharray
+title: Pure Storage FlashArray
+for: [flasharray, pure-flasharray]
+over: rest
+sign_in: [session]
+session: {begin: /api/2.0/login, send: api-token, get: x-auth-token, end: /api/2.0/logout}
+pages: {rows: items, next: continuation_token, mark: continuation_token}
+calm: {per_second: 2, seconds: 60}
+account: An API token of a user with the role `readonly`.
+
+values:
+  version: {of: version, first: "2", chars: 0-9., most: 5}
+
+ask:
+  versions:     {ask: /api/api_version, as: versions, pages: none}
+  array:        {ask: "/api/<version>/arrays", each: versions}
+  exports:      {ask: "/api/<version>/directory-exports?limit=500", each: versions, where: has_files}
+  servers:      {ask: "/api/<version>/servers?limit=500", each: versions, where: has_servers}
+  nfs_rules:    {ask: "/api/<version>/policies/nfs/client-rules?limit=500", each: versions, where: has_files}
+  smb_rules:    {ask: "/api/<version>/policies/smb/client-rules?limit=500", each: versions, where: has_files}
+  snapshots:    {ask: "/api/<version>/directory-snapshots?limit=500", each: versions, where: has_files}
+  interfaces:   {ask: "/api/<version>/network-interfaces?limit=500", each: versions}
+  domains:      {ask: "/api/<version>/active-directory?limit=500", each: versions, where: has_files}
+  directories:  {ask: "/api/<version>/directory-services?limit=500", each: versions}
+  roles:        {ask: "/api/<version>/directory-services/roles?limit=500", each: versions}
+  admins:       {ask: "/api/<version>/admins?limit=500", each: versions}
+  access:       {ask: "/api/<version>/policies/management-access?limit=500", each: versions, where: has_access_rules}
+  locking:      {ask: "/api/<version>/admins/settings", each: versions}
+  own_users:    {ask: "/api/<version>/directory-services/local/users?limit=500", each: versions, where: has_own_users}
+  own_groups:   {ask: "/api/<version>/directory-services/local/groups?limit=500", each: versions, where: has_own_users}
+  own_members:  {ask: "/api/<version>/directory-services/local/groups/members?limit=500", each: versions, where: has_own_users}
+  mirrors:      {ask: "/api/<version>/pod-replica-links?limit=500", each: versions}
+  links:        {ask: "/api/<version>/array-connections?limit=500", each: versions}
+  log_goes_to:  {ask: "/api/<version>/syslog-servers?limit=500", each: versions}
+  support:      {ask: "/api/<version>/support", each: versions}
+  hosts:        {ask: "/api/<version>/hosts?limit=500", each: versions}
+
+facts:
+  host:           {each: versions, from: [array, servers, interfaces, domains, directories]}
+  volume:         {each: exports, from: [array, exports, snapshots]}
+  export:         {each: nfs_rules, from: [exports]}
+  share:          {each: exports}
+  copy:           {each: mirrors, from: [array, exports]}
+  account:        {each: own_users}
+  account.admin:  {each: admins}
+  group:          {each: own_groups}
+  member:         {each: own_members}
+  admin:          {each: admins, from: [access, locking]}
+  admin.group:    {each: roles, from: [access, directories]}
+  admin.nobody:   {each: versions, from: [admins, access]}
+  runs:           {each: versions, from: [servers]}
+
+ways:
+  nfs: [exports, nfs_rules]
+  smb: [exports]
+  snapshot: [snapshots]
+  copy: [mirrors]
+  storage_admin: [admins, access, roles, directories]
+  sudo_keys: []       # nobody gets a shell there but its administrators
+  client_root: []
+  job: []
+
+checks:
+  FA-EXPORT-EVERYBODY:
+    each: nfs_rules
+    from: [exports]
+    excused_by: [exports]
+    empty: na
+    object: "{policy.name}/{name}"
+    class: files.export_everybody
+    weight: high
+    says: every computer that reaches this storage system may mount the files
+    want: named computers or networks
+    fix: Name the computers or networks in the rule.
+    breaks: Every computer outside the new list loses the files at once.
+    confirm: purepolicy nfs rule list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {nfs_rules: ['"client": "10.40.0.0/16"', '"client": "*"']}
+    also:
+      - {what: half of the internet, change: {nfs_rules: ['"client": "10.40.0.0/16"', '"client": "128.0.0.0/1"']}, want: fail}
+      - {what: everybody but only with Kerberos, change: {nfs_rules: ['"client": "10.40.0.0/16", "permission": "rw", "security": ["auth_sys"]', '"client": "*", "permission": "rw", "security": ["krb5p"]']}, want: pass}
+      - {what: a list that no folder uses, change: {nfs_rules: ['"client": "10.40.0.0/16"', '"client": "*"'], exports: ['"policy": {"name": "projects"', '"policy": {"name": "other"']}, want: pass}
+      - {what: a list that is switched off, change: {nfs_rules: ['"client": "10.40.0.0/16"', '"client": "*"'], exports: ['"name": "projects", "enabled": true', '"name": "projects", "enabled": false']}, want: pass}
+  FA-EXPORT-ROOT:
+    each: nfs_rules
+    from: [exports]
+    excused_by: [exports]
+    empty: na
+    object: "{policy.name}/{name}"
+    class: files.export_root
+    weight: high
+    says: root on these computers is root on the shared files too
+    want: root-squash, and an anonymous user that is not 0
+    fix: Set the access of the rule to root-squash, except in a rule that names only backup or administration servers.
+    breaks: Backup and installation servers that read or write as root.
+    confirm: purepolicy nfs rule list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {nfs_rules: ['"access": "root-squash", "client": "10.40.0.0/16"', '"access": "no-root-squash", "client": "10.40.0.0/16"']}
+    may_miss: [nfs_rules.anonuid]
+    also:
+      - {what: root becomes user 0 again, change: {nfs_rules: ['"anonuid": "65534"', '"anonuid": "0"']}, want: fail}
+  FA-SMB-ANONYMOUS:
+    each: smb_rules
+    from: [exports]
+    excused_by: [exports]
+    empty: na
+    object: "{policy.name}/{name}"
+    class: files.guest
+    weight: high
+    says: computers may ask the SMB shares without signing in, and get names of shares, users and files that way
+    want: anonymous access switched off
+    fix: Take anonymous access out of the rule (purepolicy smb rule).
+    breaks: Old devices that read shares without signing in.
+    confirm: purepolicy smb rule list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {smb_rules: ['"anonymous_access_allowed": false', '"anonymous_access_allowed": true']}
+    also:
+      - {what: a list that no folder uses, change: {smb_rules: ['"anonymous_access_allowed": false', '"anonymous_access_allowed": true'], exports: ['"policy": {"name": "alpha"', '"policy": {"name": "other"']}, want: pass}
+  FA-OWN-ADMIN:
+    each: admins
+    from: [access, locking]
+    excused_by: [access, locking]
+    may_miss: [admins.admin_type]
+    empty: na
+    object: "{name}"
+    class: admin.password_only
+    weight: medium
+    says: an administrator has an account that only this storage system knows, where a password alone is enough
+    want: administrators from the directory or a single sign-on, or a second factor for ssh and for the web page
+    fix: Let administrators sign in through SAML with a second factor, or through directory groups, then delete the account. Or require password and key for ssh, and password and webauthn for the web page.
+    breaks: Scripts that use the API token of this account.
+    confirm: pureadmin list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {admins: ['"name": "mara", "admin_type": "remote-user", "is_local": false', '"name": "mara", "admin_type": "local-user", "is_local": true']}
+    also:
+      - {what: a user that may only look, change: {admins: ['"name": "watch", "admin_type": "remote-user", "is_local": false', '"name": "watch", "admin_type": "local-user", "is_local": true']}, want: pass}
+      - {what: rights that come from a policy, change: {admins: ['"name": "dana", "admin_type": "remote-user", "is_local": false', '"name": "dana", "admin_type": "local-user", "is_local": true']}, want: fail}
+      - {what: a second factor for all, change: {admins: ['"name": "mara", "admin_type": "remote-user", "is_local": false', '"name": "mara", "admin_type": "local-user", "is_local": true'], locking: ['"ssh": ["default"], "web_ui": ["default"]', '"ssh": ["password", "key"], "web_ui": ["password", "webauthn"]']}, want: pass}
+      - {what: a second factor for ssh only, change: {admins: ['"name": "mara", "admin_type": "remote-user", "is_local": false', '"name": "mara", "admin_type": "local-user", "is_local": true'], locking: ['"ssh": ["default"], "web_ui": ["default"]', '"ssh": ["password", "key"], "web_ui": ["default"]']}, want: fail}
+  FA-GUESSING:
+    each: locking
+    may_miss: [locking.max_login_attempts, locking.min_password_length]
+    object: system
+    class: admin.guessing
+    weight: medium
+    says: nobody is stopped from trying passwords of the administrators, or a very short password is allowed
+    want: a lock after at most 10 wrong tries, and at least 12 characters
+    fix: pureadmin global setattr --max-login-attempts 6 --lockout-duration 15m --min-password-length 14.
+    breaks: A script with an old password locks its account.
+    confirm: pureadmin global list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {locking: ['"max_login_attempts": 6', '"max_login_attempts": null']}
+    also:
+      - {what: twenty tries, change: {locking: ['"max_login_attempts": 6', '"max_login_attempts": 20']}, want: fail}
+      - {what: one letter is enough, change: {locking: ['"min_password_length": 14', '"min_password_length": 1']}, want: fail}
+  FA-ONE-PERSON-DELETES:
+    each: array
+    object: system
+    class: storage.one_person_deletes
+    weight: medium
+    says: one administrator, or whoever has the password of one, can destroy the disks, the files and their snapshots for good
+    want: SafeMode, in which only the maker's support together with two of your people can do it
+    fix: Ask the maker's support to turn on SafeMode for the whole array.
+    breaks: Space of deleted files comes back only after the waiting time.
+    confirm: purearray eradication-config list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {array: ['"manual_eradication": "all-disabled"', '"manual_eradication": "all-enabled"']}
+    also:
+      - {what: only for some objects, change: {array: ['"manual_eradication": "all-disabled"', '"manual_eradication": "partially-disabled"']}, want: fail}
+  FA-LOG-STAYS:
+    each: array
+    from: [log_goes_to]
+    object: system
+    class: log.stays
+    weight: medium
+    says: the log of what administrators did is kept only on the storage system itself, where an intruder can wait until it is gone
+    want: a log server that gets it over TLS
+    fix: Add a log server with an address that begins with tls://.
+    breaks: Nothing.
+    confirm: puresyslog list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {log_goes_to: ['{"name": "logs", "uri": "tls://10.40.0.9:6514", "services": ["management"]}', '']}
+    may_miss: [log_goes_to.services]
+    also:
+      - {what: readable on the way, change: {log_goes_to: ['tls://10.40.0.9:6514', 'udp://10.40.0.9:514']}, want: fail}
+      - {what: only the log of the files, change: {log_goes_to: ['"services": ["management"]', '"services": ["data-audit"]']}, want: fail}
+  FA-DIRECTORY-PLAIN:
+    each: directories
+    empty: na
+    may_miss: [directories.enabled, directories.check_peer]
+    object: "{name}"
+    class: directory.plain
+    weight: high
+    says: passwords and group names travel readable to the directory, or a computer in between can pretend to be the directory
+    want: addresses that begin with ldaps://, and check_peer switched on
+    fix: Give the directory service ldaps:// addresses and the certificate of the authority that signed them.
+    breaks: Sign-in, if the directory server has no valid certificate. Try it with pureds test first.
+    confirm: pureds list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {directories: ['"uris": ["ldaps://dir1.corp.example"]', '"uris": ["ldap://dir1.corp.example"]']}
+    also:
+      - {what: one of two, change: {directories: ['"uris": ["ldaps://dir1.corp.example"]', '"uris": ["ldaps://dir1.corp.example", "ldap://dir2.corp.example"]']}, want: fail}
+      - {what: switched off, change: {directories: ['"name": "management", "enabled": true, "uris": ["ldaps://dir1.corp.example"]', '"name": "management", "enabled": false, "uris": ["ldap://dir1.corp.example"]']}, want: pass}
+      - {what: nobody checks the certificate, change: {directories: ['"check_peer": true', '"check_peer": false']}, want: fail}
+  FA-REPLICATION-PLAIN:
+    each: links
+    depth: standard
+    empty: na
+    object: "{remote.name}"
+    class: storage.replication_plain
+    weight: medium
+    says: copies of the data travel readable to the other storage system
+    want: an encrypted connection
+    fix: Create the connection again with encryption.
+    breaks: Copying stops until the new connection stands. Encryption takes some performance.
+    confirm: purearray list --connect
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {links: ['"encryption": "encrypted"', '"encryption": "unencrypted"']}
+  FA-SUPPORT-OPEN:
+    each: support
+    object: system
+    class: support.open
+    weight: low
+    says: the maker's support can sign in from outside at this moment
+    want: closed, unless a support case is open right now
+    fix: puresupport remoteassist disconnect, when no case needs it.
+    breaks: A support case that is being worked on.
+    confirm: puresupport list
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {support: ['"remote_assist_active": false', '"remote_assist_active": true']}
+  FA-DISK-BY-NAME:
+    each: hosts
+    depth: standard
+    empty: na
+    may_miss: [hosts.iqns, hosts.chap.host_user]
+    object: "{name}"
+    class: storage.disk_by_name
+    weight: medium
+    says: a computer gets these disks over iSCSI by its name alone, and every computer in the same network can use that name
+    want: CHAP with a password, or a storage network that no other computer reaches
+    fix: Set a CHAP user and password for the host here and on the computer. A closed storage network is a good answer too; then accept this risk with that reason.
+    breaks: The computer loses its disks until both sides have the same password. Do it in a maintenance window.
+    confirm: purehost list --chap
+    tried: {on: the maker's API description 2.60, grade: example, date: 2026-12-25}
+    broken_by: {hosts: ['"host_user": "app1"', '"host_user": null']}
+    also:
+      - {what: a computer on Fibre Channel, change: {hosts: ['"iqns": ["iqn.2026-01.example:app1"], "chap": {"host_user": "app1"}', '"iqns": [], "chap": {"host_user": null}']}, want: does not apply}

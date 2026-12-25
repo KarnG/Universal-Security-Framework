@@ -1,0 +1,77 @@
+# A healthy storage system in the form of the maker's API description (REST 2.60), with invented names. No real one has answered yet.
+target: {name: array1}
+healthy:
+  versions: |
+    {"version": ["1.19", "2.0", "2.4", "2.36", "2.60"]}
+  array:
+    "2.60": |
+      {"items": [{"name": "fa-corp-1", "os": "Purity//FA", "version": "6.9.2", "eradication_config": {"eradication_delay": 864000000, "manual_eradication": "all-disabled"}}], "continuation_token": null, "more_items_remaining": false}
+  exports:
+    "2.60": |
+      {"items": [{"name": "projects", "enabled": true, "destroyed": false, "export_name": "projects", "path": "/", "directory": {"name": "projects:root"}, "policy": {"name": "projects", "resource_type": "policies/nfs"}, "server": {"name": "_array_server"}},
+       {"name": "alpha", "enabled": true, "destroyed": false, "export_name": "alpha", "path": "/alpha", "directory": {"name": "projects:alpha"}, "policy": {"name": "alpha", "resource_type": "policies/smb"}, "server": {"name": "_array_server"}},
+       {"name": "dr", "enabled": true, "destroyed": false, "export_name": "/papers", "path": "/", "directory": {"name": "office::papers:root"}, "policy": {"name": "lab", "resource_type": "policies/nfs"}, "server": {"name": "lab"}}], "continuation_token": null}
+  servers:
+    "2.60": |
+      {"items": [{"name": "_array_server", "directory_services": []}, {"name": "lab", "directory_services": [{"name": "lab_nfs"}]}], "continuation_token": null}
+  nfs_rules:
+    "2.60": |
+      {"items": [{"name": "projects.1", "policy": {"name": "projects"}, "anonuid": "65534", "access": "root-squash", "client": "10.40.0.0/16", "permission": "rw", "security": ["auth_sys"], "nfs_version": ["nfsv3"]},
+       {"name": "lab.1", "policy": {"name": "lab"}, "access": "root-squash", "anonuid": null, "client": "10.41.0.0/16", "permission": "ro", "security": ["krb5p"], "nfs_version": ["nfsv4"]}], "continuation_token": null}
+  smb_rules:
+    "2.60": |
+      {"items": [{"name": "alpha.1", "policy": {"name": "alpha"}, "client": "*", "anonymous_access_allowed": false, "smb_encryption_required": true}], "continuation_token": null}
+  snapshots:
+    "2.60": |
+      {"items": [{"name": "office::papers:root.daily.1", "destroyed": false, "source": {"name": "office::papers:root"}}], "continuation_token": null}
+  interfaces:
+    "2.60": |
+      {"items": [{"name": "filevip1", "enabled": true, "services": ["file"], "eth": {"address": "10.40.0.31"}, "attached_servers": [{"name": "_array_server"}]}, {"name": "filevip2", "enabled": true, "services": ["file"], "eth": {"address": "10.41.0.31"}, "attached_servers": [{"name": "lab"}]},
+       {"name": "vir0", "enabled": true, "services": ["management"], "eth": {"address": "10.40.0.30"}, "attached_servers": []}, {"name": "ct0.fc0", "enabled": true, "services": ["scsi-fc"], "eth": null}], "continuation_token": null}
+  domains:
+    "2.60": |
+      {"items": [{"name": "FILES2", "computer_name": "FILES2", "domain": "corp.example", "server": {"name": "_array_server"}, "tls": "required"}], "continuation_token": null}
+  directories:
+    "2.60": |
+      {"items": [{"name": "management", "enabled": true, "uris": ["ldaps://dir1.corp.example"], "base_dn": "dc=corp,dc=example", "check_peer": true, "services": ["management"]},
+       {"name": "lab_nfs", "enabled": true, "uris": ["ldaps://dir4.corp.example"], "base_dn": "dc=lab,dc=example", "check_peer": true, "services": ["data"]}], "continuation_token": null}
+  roles:
+    "2.60": |
+      {"items": [{"name": "array_admin", "group": "storage-admins", "group_base": "ou=groups", "role": {"name": "array_admin"}, "management_access_policies": [{"name": "array_admin"}]}, {"name": "readonly", "group": "storage-look", "group_base": "ou=groups", "role": {"name": "readonly"}, "management_access_policies": [{"name": "readonly"}]}], "continuation_token": null}
+  admins:
+    "2.60": |
+      {"items": [{"name": "pureuser", "admin_type": "local-user", "is_local": true, "role": {"name": "array_admin"}, "management_access_policies": [{"name": "array_admin"}]},
+       {"name": "mara", "admin_type": "remote-user", "is_local": false, "role": {"name": "array_admin"}, "management_access_policies": []},
+       {"name": "dana", "admin_type": "remote-user", "is_local": false, "role": null, "management_access_policies": [{"name": "storage team"}]},
+       {"name": "watch", "admin_type": "remote-user", "is_local": false, "role": {"name": "readonly"}, "management_access_policies": [{"name": "readonly"}]}], "continuation_token": null}
+  access:
+    "2.60": |
+      {"items": [{"name": "array_admin", "enabled": true, "rules": [{"role": {"name": "admin"}, "scope": {"name": "fa-corp-1"}}]}, {"name": "readonly", "enabled": true, "rules": [{"role": {"name": "viewer"}, "scope": {"name": "fa-corp-1"}}]},
+       {"name": "storage team", "enabled": true, "rules": [{"role": {"name": "storage"}, "scope": {"name": "fa-corp-1"}}]}], "continuation_token": null}
+  locking:
+    "2.60": |
+      {"items": [{"max_login_attempts": 6, "lockout_duration": 900000, "min_password_length": 14, "single_sign_on_enabled": true, "required_authentication_methods": {"ssh": ["default"], "web_ui": ["default"]}}], "continuation_token": null}
+  own_users:
+    "2.60": |
+      {"items": [{"name": "Administrator", "enabled": false, "built_in": true, "uid": 0, "sid": "S-1-5-21-9-9-9-500", "server": {"name": "_array_server"}}], "continuation_token": null}
+  own_groups:
+    "2.60": |
+      {"items": [{"name": "Administrators", "built_in": true, "gid": 544, "sid": "S-1-5-32-544", "server": {"name": "_array_server"}}], "continuation_token": null}
+  own_members:
+    "2.60": |
+      {"items": [{"group": {"name": "Administrators"}, "member": {"name": "Administrator"}, "server": {"name": "_array_server"}}], "continuation_token": null}
+  mirrors:
+    "2.60": |
+      {"items": [{"direction": "outbound", "local_pod": {"name": "office"}, "remote_pod": {"name": "office-dr"}, "remotes": [{"name": "fa-corp-2"}], "status": "replicating"}], "continuation_token": null}
+  links:
+    "2.60": |
+      {"items": [{"name": "fa-corp-2", "remote": {"name": "fa-corp-2"}, "encryption": "encrypted", "status": "connected", "type": "async-replication"}], "continuation_token": null}
+  log_goes_to:
+    "2.60": |
+      {"items": [{"name": "logs", "uri": "tls://10.40.0.9:6514", "services": ["management"]}], "continuation_token": null}
+  support:
+    "2.60": |
+      {"items": [{"remote_assist_active": false, "phonehome_enabled": true}], "continuation_token": null}
+  hosts:
+    "2.60": |
+      {"items": [{"name": "app1", "iqns": ["iqn.2026-01.example:app1"], "chap": {"host_user": "app1"}, "wwns": [], "nqns": []}, {"name": "app2", "iqns": [], "chap": {"host_user": null}, "wwns": ["52:4A:93:7A:01:02:03:04"], "nqns": []}], "continuation_token": null}
