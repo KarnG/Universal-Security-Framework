@@ -1,0 +1,176 @@
+# The passwords that makers published for the first sign-in, each with the page or the source where the maker says so.
+# This file is part of the program: no option and no file of the owner adds to it. A new pair needs a maker's page and a review.
+#
+#   classes  the class of a target that means this product
+#   seen     how the look from outside names it: "service: product", "web title: ..." or "web server: ..."
+#   ways     where the pair is tried: the first of these that this target offers, and only that one
+#   pairs    at most two for an account. `says` is the maker's page, `about` the releases
+#
+# Left out on purpose: products whose first password is made for each device or chosen at the start (HPE iLO, new Dell and
+# Supermicro servers, ONTAP, Proxmox, Jenkins, Axis cameras), and those where only pages of strangers name one.
+
+- product: Dell iDRAC
+  classes: [idrac]
+  seen: ["console: Dell iDRAC"]
+  ways: [{over: redfish, ports: [443]}]
+  pairs:
+    - {account: root, password: calvin, says: "https://www.dell.com/support/kbdoc/en-us/000133536/dell-poweredge-what-is-the-default-username-and-password-for-idrac", about: servers without a password of their own on the label}
+
+- product: Supermicro BMC
+  classes: [supermicro]
+  seen: ["console: Supermicro BMC"]
+  ways: [{over: redfish, ports: [443]}]
+  pairs:
+    - {account: ADMIN, password: ADMIN, says: "https://www.supermicro.com/support/BMC_Unique_Password_Guide.pdf", about: servers without a unique password}
+
+- product: Lenovo XClarity Controller
+  classes: [xclarity, lenovo-xcc]
+  seen: ["console: Lenovo XClarity"]
+  ways: [{over: redfish, ports: [443]}]
+  pairs:
+    - {account: USERID, password: PASSW0RD, says: "https://pubs.lenovo.com/xcc/dw1lm_t_loggingintotheimm"}
+
+- product: Cisco IMC
+  classes: [cisco-imc]
+  seen: ["console: Cisco IMC"]
+  ways: [{over: redfish, ports: [443]}]
+  pairs:
+    - {account: admin, password: password, says: "https://www.cisco.com/c/en/us/td/docs/unified_computing/ucs/c/hw/C240M4/install/C240M4/install.html"}
+
+- product: OpenBMC
+  classes: [openbmc]
+  seen: ["console: OpenBMC"]
+  ways: [{over: redfish, ports: [443]}]
+  pairs:
+    - {account: root, password: 0penBmc, says: "https://github.com/openbmc/openbmc/blob/master/meta-phosphor/conf/distro/include/phosphor-defaults.inc"}
+
+- product: APC Network Management Card (UPS, PDU)
+  classes: [apc, apc-ups, apc-pdu]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: apc, password: apc, says: "https://www.se.com/us/en/faqs/FA156075/"}
+
+- product: APC Network Management Card, SNMP
+  classes: [apc, apc-ups, apc-pdu]
+  ways: [{over: snmp, ports: [161]}]
+  pairs:
+    # "public" is not here: the look from outside asks with it already.
+    - {account: SNMP community, password: private, says: "https://iportal.se.com/Contents/docs/UPS-ASTE-6Z6KAV_R1_EN.PDF"}
+
+- product: Eaton Network-M2 (UPS)
+  classes: [eaton, eaton-ups]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: admin, password: admin, says: "https://www.eaton.com/content/dam/eaton/products/backup-power-ups-surge-it-power-distribution/power-management-software-connectivity/eaton-gigabit-network-card/eaton-network-m2-user-guide.pdf"}
+
+- product: Raritan PX (PDU)
+  classes: [raritan, raritan-px]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: admin, password: raritan, says: "https://cdn.raritan.com/download/px3/version-3.6.1/PX3_PX2_QSG_1E_3.5.0.pdf"}
+
+- product: Dell PowerVault ME4
+  classes: [powervault, powervault-me4]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: manage, password: "!manage", says: "https://www.dell.com/support/kbdoc/en-us/000129194/me4-restoring-access-to-a-storage-system-with-lost-password", about: firmware before G280}
+
+- product: IBM FlashSystem, Storwize and SAN Volume Controller
+  classes: [flashsystem, storwize, ibm-svc]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: superuser, password: passw0rd, says: "https://www.redbooks.ibm.com/redpapers/pdfs/redp5453.pdf"}
+
+- product: NVIDIA Cumulus Linux
+  classes: [cumulus, cumulus-linux]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: cumulus, password: cumulus, says: "https://docs.nvidia.com/networking-ethernet-software/knowledge-base/Setup-and-Getting-Started/Default-User-Name-and-Password-in-Cumulus-Linux/", about: release 4.2 and later}
+    - {account: cumulus, password: "CumulusLinux!", says: "https://docs.nvidia.com/networking-ethernet-software/knowledge-base/Setup-and-Getting-Started/Default-User-Name-and-Password-in-Cumulus-Linux/", about: release 4.1 and before}
+
+- product: Dell SmartFabric OS10
+  classes: [dell-os10, os10]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: admin, password: admin, says: "https://www.dell.com/support/manuals/en-ca/smartfabric-os10-emp-partner/ee-upgrade-downgrade/log-in-to-an-os10-switch?guid=guid-977e7f9f-3175-49b4-a0bc-5e8a15d8c424&lang=en-us"}
+
+- product: SONiC
+  classes: [sonic]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: admin, password: YourPaSsWoRd, says: "https://github.com/sonic-net/SONiC/blob/master/doc/user-manual/SONiC-User-Manual.md"}
+
+- product: Palo Alto PAN-OS
+  classes: [panos, palo-alto]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: admin, password: admin, says: "https://docs.paloaltonetworks.com/pan-os/11-0/pan-os-admin/getting-started/integrate-the-firewall-into-your-management-network/perform-initial-configuration"}
+
+- product: FortiGate
+  classes: [fortigate, fortios]
+  ways: [{over: ssh, ports: [22]}]
+  pairs:
+    - {account: admin, password: "", says: "https://docs.fortinet.com/document/fortigate/7.6.6/administration-guide/99980/default-administrator-password", about: an empty password}
+
+- product: Apache CloudStack
+  classes: [cloudstack]
+  seen: ["web title: Apache CloudStack.*"]
+  ways: [{over: cloudstack, ports: [443, 8443, 8080]}]
+  pairs:
+    - {account: admin, password: password, says: "https://docs.cloudstack.apache.org/en/latest/adminguide/ui.html"}
+
+- product: Grafana
+  classes: [grafana]
+  seen: ["grafana: .*"]
+  ways: [{over: basic, ports: [3000, 443], path: /api/user, proof: '"login"\s*:\s*"admin"'}]
+  pairs:
+    - {account: admin, password: admin, says: "https://grafana.com/docs/grafana/latest/setup-grafana/sign-in-to-grafana/"}
+
+- product: Apache Tomcat Manager
+  classes: [tomcat]
+  seen: ["tomcat: .*"]
+  ways: [{over: basic, ports: [8080, 8443], path: /manager/html, proof: Tomcat Web Application Manager}]
+  pairs:
+    - {account: tomcat, password: s3cret, says: "https://github.com/apache/tomcat/blob/main/webapps/manager/WEB-INF/jsp/401.jsp", about: the example that Tomcat shows to everybody who is refused}
+
+- product: RabbitMQ
+  classes: [rabbitmq]
+  seen: ["web title: RabbitMQ Management"]
+  ways: [{over: basic, ports: [15672, 15671], path: /api/whoami, proof: '"name"\s*:\s*"guest"'}]
+  pairs:
+    - {account: guest, password: guest, says: "https://www.rabbitmq.com/docs/access-control"}
+
+- product: MinIO
+  classes: [minio]
+  seen: ["web server: MinIO"]
+  ways: [{over: s3, ports: [9000, 443]}]
+  pairs:
+    - {account: minioadmin, password: minioadmin, says: "https://github.com/minio/minio/blob/RELEASE.2022-02-24T22-12-01Z/README.md"}
+
+- product: Harbor
+  classes: [harbor]
+  seen: ["web title: Harbor"]
+  ways: [{over: basic, ports: [443, 80], path: /api/v2.0/users/current, proof: '"username"\s*:\s*"admin"'}]
+  pairs:
+    - {account: admin, password: Harbor12345, says: "https://goharbor.io/docs/2.16.0/install-config/configure-yml-file/"}
+
+- product: SonarQube
+  classes: [sonarqube]
+  seen: ["web title: SonarQube.*"]
+  ways: [{over: basic, ports: [9000, 443], path: /api/users/current, proof: '"isLoggedIn"\s*:\s*true', closed: '"isLoggedIn"\s*:\s*false'}]
+  pairs:
+    - {account: admin, password: admin, says: "https://docs.sonarsource.com/sonarqube-server/9.9/instance-administration/security"}
+
+- product: Apache ActiveMQ Classic
+  classes: [activemq]
+  seen: ["web title: Apache ActiveMQ"]
+  ways: [{over: basic, ports: [8161], path: /admin/, proof: ActiveMQ Console}]
+  pairs:
+    - {account: admin, password: admin, says: "https://activemq.apache.org/components/classic/documentation/web-console"}
+
+- product: Zabbix
+  classes: [zabbix]
+  seen: ["web title: .*Zabbix"]
+  ways: [{over: zabbix, ports: [443, 80]}]
+  pairs:
+    - {account: Admin, password: zabbix, says: "https://www.zabbix.com/documentation/7.4/en/manual/quickstart/login"}

@@ -27,7 +27,7 @@ def snmp(line: Line) -> dict:
     """
     for release, name in ((1, "2c"), (0, "1")):
         try:
-            text = _description(line, release)
+            text = read_one(line, release)
         except Silent:
             continue
         return {"answers_without_login": 'its description, with the community "public"', "version": name, "description": text}
@@ -35,12 +35,12 @@ def snmp(line: Line) -> dict:
     return {"answers_without_login": False, "version": "3"}
 
 
-def _description(line: Line, release: int) -> str:
+def read_one(line: Line, release: int, community: str = "public", what: bytes = _DESCRIPTION, says: str = 'community "public": description') -> str:
     number = secrets.randbelow(2**31)
-    wanted = ber.pack(ber.LIST, ber.pack(ber.LIST, ber.pack(ber.NAME, _DESCRIPTION), ber.pack(ber.NOTHING)))
+    wanted = ber.pack(ber.LIST, ber.pack(ber.LIST, ber.pack(ber.NAME, what), ber.pack(ber.NOTHING)))
     ask = ber.pack(_GET, ber.number(number), ber.number(0), ber.number(0), wanted)
-    message = ber.pack(ber.LIST, ber.number(release), ber.text("public"), ask)
-    reply = line.packet(message, f'SNMP version {("1", "2c")[release]}, community "public": description', _is_ber)
+    message = ber.pack(ber.LIST, ber.number(release), ber.text(community), ask)
+    reply = line.packet(message, f'SNMP version {("1", "2c")[release]}, {says}', _is_ber)
     _, _, (kind, body) = ber.unpack(ber.values(reply)[0])
     back, error, _, held = ber.values(body)
     if kind != _RESPONSE or int.from_bytes(back, "big") != number:
