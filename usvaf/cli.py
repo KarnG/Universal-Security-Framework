@@ -59,7 +59,8 @@ def _parser() -> argparse.ArgumentParser:
     target = verbs.add_parser("target", help="systems").add_subparsers(dest="what", required=True)
     add = target.add_parser("add")
     add.add_argument("name")
-    add.add_argument("at", help="address or name")
+    add.add_argument("at", nargs="?", default="", help="address or name")
+    add.add_argument("--file", help="answers that somebody collected there: the configuration of a switch, or what the script for Windows wrote")
     add.add_argument("--class", dest="classes", action="append", required=True, metavar="CLASS", help="what it is: ubuntu, rhel, ... may be given more than once")
     add.add_argument("--via", help="jump host, itself a system in this list")
     add.add_argument("--tag", dest="tags", action="append", default=[])
@@ -281,9 +282,9 @@ def _target(given: argparse.Namespace, home: Path) -> int:
             if not number.isdigit():
                 raise UsvafError("port", "write a port like ssh=2222")
             ports[way] = int(number)
-        row = {"name": given.name, "classes": given.classes, "at": given.at, "via": given.via, "tags": given.tags, "login": given.login, "root": given.root or None, "ports": ports}
+        row = {"name": given.name, "classes": given.classes, "at": given.at, "file": given.file and str(Path(given.file).expanduser().absolute()), "via": given.via, "tags": given.tags, "login": given.login, "root": given.root or None, "ports": ports}
         setup.add(home, "targets", "targets", "name", {key: value for key, value in row.items() if value})
-        print(f"{given.name} is on the list. Nothing is asked before it is approved: usvaf approve {given.name}")
+        print(f"{given.name} is on the list." + (f" Nothing is asked before it is approved: usvaf approve {given.name}" if given.at else ""))
     elif given.what == "remove":
         setup.drop(home, "targets", "targets", "name", given.name)
     else:

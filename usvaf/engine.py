@@ -16,6 +16,7 @@ from pathlib import Path
 from . import __version__, cage, known_holes, outside, policy, reach
 from .audit import AuditLog
 from .config import DEPTHS, Config, Target
+from .evidence import Evidence
 from .gateway import Gateway, Session
 from .judging import Judge, about
 from .leaks import homes, open_places
@@ -88,10 +89,13 @@ class Run:
         out = []
         for target in targets:
             for adapter in self._adapters(target):
-                action = "open-places" if adapter.over == "places" else "services" if adapter.over in WITHOUT_LOGIN else "login"
+                action = "file" if adapter.over == "file" else "open-places" if adapter.over == "places" else "services" if adapter.over in WITHOUT_LOGIN else "login"
                 row = {"target": target.name, "adapter": adapter.name, "over": adapter.over, "refused": "", "questions": []}
                 try:
-                    policy.address_of(target, policy.permit(self.config, target, action, self.depth))
+                    if adapter.over == "file":
+                        Evidence(target, adapter, self.depth, self.config.folder, self.began)
+                    else:
+                        policy.address_of(target, policy.permit(self.config, target, action, self.depth))
                     if action == "login" and not target.login:
                         raise Denied("no_credential", "no credential is named for this target (`login`)")
                     row["questions"] = [q.line for q in adapter.questions.values() if not q.only or q.only & set(target.classes)]
@@ -102,7 +106,7 @@ class Run:
 
     def _adapters(self, target: Target) -> list[Adapter]:
         fits = [a for a in self.known.values() if "any" in a.serves or set(a.serves) & set(target.classes)]
-        fits = [a for a in fits if (not self.only or a.name in self.only) and (a.over in WITHOUT_LOGIN) == ("any" in a.serves)]
+        fits = [a for a in fits if (not self.only or a.name in self.only) and (a.over in WITHOUT_LOGIN) == ("any" in a.serves) and (target.file if a.over == "file" else target.at)]
         return sorted(fits, key=lambda a: WITHOUT_LOGIN.get(a.over, 3))
 
     # ---- doing it ----
@@ -125,7 +129,7 @@ class Run:
             self.say(f"{target.name}: {adapter.title}")
             part = Part(adapter.name, adapter.title)
             try:
-                {"service": self._outside, "tool": self._tool, "places": self._places}.get(adapter.over, self._inside)(seen, adapter, part)
+                {"service": self._outside, "tool": self._tool, "places": self._places, "file": self._file}.get(adapter.over, self._inside)(seen, adapter, part)
             except UsvafError as error:
                 part.state, part.why = "not assessed", error.message
             except Exception as error:  # noqa: BLE001 - one target must not end the run
@@ -222,7 +226,21 @@ class Run:
             answers = self._ask_all(target, adapter, session, judge, part)
             self._verdicts(target, adapter, part, judge, answers, session.left_out())
 
-    def _ask_all(self, target: Target, adapter: Adapter, session: Session, judge: Judge, part: Part, ports: Iterable[dict] = ()) -> dict:
+    def _file(self, seen: Seen, adapter: Adapter, part: Part) -> None:
+        """Judges what somebody collected. Nothing is sent. An old file can still show a fault, but it cannot show that there is none."""
+        file = Evidence(seen.target, adapter, self.depth, self.config.folder, self.began)
+        self.log.write("read a file", run=self.name, target=seen.target.name, adapter=adapter.name, detail={"made": file.made.isoformat()})
+        with Judge(adapter) as judge:
+            part.broken = judge.self_test()
+            answers = self._ask_all(seen.target, adapter, file, judge, part)
+            self._verdicts(seen.target, adapter, part, judge, answers, file.left_out())
+        part.why = f"from a file that was made on {file.made:%Y-%m-%d}"
+        if file.old:
+            why = f"the file is {file.days} days old; collect it again"
+            part.checks = {name: Verdict(NOT_PROVED, open=[why]) if verdict.verdict == PASS else verdict for name, verdict in part.checks.items()}
+            part.ways = {way: missing or why for way, missing in part.ways.items()}
+
+    def _ask_all(self, target: Target, adapter: Adapter, session: Session | Evidence, judge: Judge, part: Part, ports: Iterable[dict] = ()) -> dict:
         left_out, answers = session.left_out(), {}
         for question in adapter.questions.values():
             if question.name not in left_out and not question.each and not question.bill:

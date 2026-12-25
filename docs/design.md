@@ -118,6 +118,10 @@ A product that holds several servers inside (storage VMs) asks once for each imp
 field of the `each` rows that holds the names and addresses of the server, and the value `of: place` becomes the folder. In `cases.yaml`
 these folders are `target: {elsewhere: [{server:, path:, address:}]}`.
 
+`over: file` judges what somebody collected (`usvaf/evidence.py`): `ask: all` is the whole text of a file, such as the configuration of
+a switch; any other `ask` is a key of `answers` in a collection that a script wrote. `sign_in: []`, `pages: none`. The target carries
+`file:`. A file older than 30 days still shows faults, but no pass.
+
 `ways` says which questions show a kind of way: `nfs: [volumes, policies]`. An empty list means that the product has no such way at all
 (`sudo_keys: []`: nobody gets a shell there). A kind that is not named counts as not asked.
 

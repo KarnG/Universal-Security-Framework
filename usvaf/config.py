@@ -207,8 +207,8 @@ def _entries(place: Path, name: str, top: str, read: Callable[[str, Any], Any]) 
 def _target(where: str, row: Any) -> Target:
     got = fields(where, row, {"name": NAME, "classes": [CLASS]},
                  {"at": _host, "ports": _options, "via": NAME, "tags": [CLASS], "login": NAME, "root": bool, "base": _path, "ca": str, "same_as": [NAME], "file": str, "options": _options})
-    if ("at" in got) == ("file" in got):
-        raise Wrong(f"{where} ({got['name']})", "it needs `at`, the address, or `file`, evidence that was collected by hand")
+    if "at" not in got and "file" not in got:
+        raise Wrong(f"{where} ({got['name']})", "it needs `at`, the address, or `file`, answers that somebody collected there, or both")
     for port in got.get("ports", {}).values():
         _kind(f"{where}, ports", port, int)
     lists = {key: tuple(got[key]) for key in ("classes", "tags", "same_as") if key in got}
