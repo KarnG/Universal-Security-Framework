@@ -180,6 +180,7 @@ class _Answer:
         return {"id": name, "title": data["title"], "owner": data["owner"], "verdict": "open" if outside else "possible" if possible else "none found",
                 "people": self.names.list(outside), "possible": self.names.list(possible),
                 "ways": [self._way(name, who, steps, repairs) for who, steps in self.ways[name][:MOST_SHOWN]],
+                "unread": [place for place in data["places"] if self._unread(place)],
                 "kinds": kinds, "asked": sum(state != "not asked" for state in kinds.values()), "questions": self._questions(name, open_),
                 "administrators": self.names.list(sure & self.admins & ~allowed),
                 "newcomers": [] if seen is None else [p for p in self.names.list(allowed) if p not in seen],
@@ -295,8 +296,11 @@ class _Answer:
                         loose["computers without a row of their own"].add(f"{name} ({table})")
         for d in self.data:
             for place in d["places"]:
-                if not any(under(place, v) or under(v, place) for v in self.targets.volumes) and place not in self.targets.nodes:
+                if self._unread(place):
                     loose["data places that nobody has read"].add(f"{d['id']}: {place}")
+
+    def _unread(self, place: str) -> bool:
+        return not any(under(place, v) or under(v, place) for v in self.targets.volumes) and place not in self.targets.nodes
 
     def _loose_ends(self) -> dict[str, list[str]]:
         return {kind: sorted(many)[:MOST_LOOSE] + ([f"and {len(many) - MOST_LOOSE} more"] if len(many) > MOST_LOOSE else []) for kind, many in sorted(self.tables.loose.items()) if many}
