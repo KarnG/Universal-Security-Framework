@@ -30,6 +30,10 @@ STRONG_CAPABILITIES = {"ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "SYS_RAWI
 RULES_THE_NODE = re.compile(r"/|/(etc|root|boot|dev|proc|usr|var|run|var/run|var/lib|var/lib/kubelet|var/lib/rancher|var/lib/docker|var/lib/containerd|run/containerd|run/k3s)(/.*)?|.*\.sock")
 TOKEN_LIES_IN = "/var/run/secrets/kubernetes.io/serviceaccount"
 ONLY_LOGS = re.compile(r"/var/log(/.*)?")
+# Volumes that are no folder of a file server: disks for one node at a time, and what the cluster itself puts into a pod.
+DISKS = {"ebs.csi.aws.com", "pd.csi.storage.gke.io", "disk.csi.azure.com", "rbd.csi.ceph.com", "driver.longhorn.io", "csi.vsphere.vmware.com", "iscsi", "fc", "rbd", "awsElasticBlockStore", "gcePersistentDisk", "azureDisk", "cinder", "vsphereVolume"}
+FROM_THE_CLUSTER = {"configMap", "secret", "emptyDir", "projected", "downwardAPI", "ephemeral", "image", "gitRepo"}
+ABOUT_A_VOLUME = {"accessModes", "capacity", "claimRef", "mountOptions", "nodeAffinity", "persistentVolumeReclaimPolicy", "storageClassName", "volumeAttributesClassName", "volumeMode"}
 DASHBOARD = re.compile(r"dashboard|headlamp|kubeview|octant|weave-?scope", re.I)
 OTHER_NETWORK_RULES = {"cilium.io", "crd.projectcalico.org", "projectcalico.org", "policy.networking.k8s.io"}
 OTHER_POD_RULES = {"kyverno.io", "policies.kyverno.io", "constraints.gatekeeper.sh", "templates.gatekeeper.sh", "security.openshift.io", "policies.kubewarden.io"}
@@ -122,20 +126,25 @@ def _container(one: dict, user: str) -> dict:
 def _volume(one: dict) -> dict:
     kind = next((name for name in one if name != "name"), "emptyDir")
     what = one.get(kind) or {}
-    return {"name": one["name"], "kind": kind, "server": str(what.get("server", "")), "path": str(what.get("path", "")), "claim": str(what.get("claimName", ""))}
+    server, path = _of_driver(what) if kind == "csi" else (str(what.get("server", "")), str(what.get("path", "")))
+    return {"name": one["name"], "kind": kind, "driver": str(what.get("driver", "")), "server": server, "path": path, "claim": str(what.get("claimName", "")), "options": [], "nodes": []}
+
+
+def _of_driver(given: dict) -> tuple[str, str]:
+    """csi-driver-nfs names server, share and subdir, and does not mind capital letters. Other drivers name nothing that this program knows."""
+    said = {str(name).lower(): str(value) for name, value in _get(given, "volumeAttributes", {}).items()}
+    return said.get("server", ""), "/".join(filter(None, (said.get("share", "").rstrip("/"), said.get("subdir", "").strip("/"))))
 
 
 def read_volumes(raw: str) -> list[dict]:
-    """What lies behind a claim. The driver of csi-driver-nfs names server and folder, those of storage makers do not."""
+    """What lies behind a claim. Few drivers say on which server a volume lies, and in which folder."""
     out = []
     for one in _items(raw):
         spec = one["spec"]
-        claim, given = _get(spec, "claimRef", {}), _get(spec, "csi.volumeAttributes", {})
-        kind = next((name for name in ("nfs", "csi", "hostPath", "local") if name in spec), "other")
-        where = spec.get(kind) or {}
-        server, path = (given.get("server", ""), f"{given.get('share', '')}/{given.get('subdir', '')}".rstrip("/")) if kind == "csi" else (where.get("server", ""), where.get("path", ""))
+        claim, kind = _get(spec, "claimRef", {}), next((name for name in spec if name not in ABOUT_A_VOLUME), "nothing")
+        what = _volume({"name": "", kind: spec.get(kind)})
         nodes = [value for term in _get(spec, "nodeAffinity.required.nodeSelectorTerms", []) for rule in term.get("matchExpressions") or () if rule["key"] == "kubernetes.io/hostname" and rule["operator"] == "In" for value in rule["values"]]
-        out.append({**_base(one), "claim": f"{claim.get('namespace')}/{claim.get('name')}" if claim else "", "kind": kind, "driver": _get(spec, "csi.driver", ""), "server": str(server), "path": str(path), "nodes": nodes, "options": [str(o) for o in _get(spec, "mountOptions", [])]})
+        out.append({**_base(one), "claim": f"{claim.get('namespace')}/{claim.get('name')}" if claim else "", "kind": kind, "driver": what["driver"], "server": what["server"], "path": what["path"], "nodes": nodes, "options": [str(o) for o in _get(spec, "mountOptions", [])]})
     return out
 
 
@@ -514,24 +523,26 @@ def _path(server: str, path: str, inside: str = "") -> str:
 
 
 def _behind(volume, node: str) -> tuple[list[str], str]:
-    """The folders behind a persistent volume, and why somebody may not get at them after all."""
+    """The folders behind a volume, and why somebody may not get at them after all. A volume that does not say where it lies is a doubt, not nothing."""
     if volume["kind"] in ("nfs", "csi") and volume["server"] and volume["path"].startswith("/"):
         kerberos = any("sec=krb5" in option for option in volume["options"])
         return [_path(volume["server"], volume["path"])], "it is mounted with Kerberos, and whose ticket counts was not read" if kerberos else ""
     if volume["kind"] in ("hostPath", "local"):
         return [_path(one, volume["path"]) for one in volume["nodes"] or [node] if one], ""
-    return [], ""
+    if volume["kind"] in DISKS | FROM_THE_CLUSTER or volume["driver"] in DISKS:
+        return [], ""
+    return [], f"the volume {volume['name']} of the kind {volume['driver'] or volume['kind']} does not say in which folder of which server it lies"
 
 
 def _claimed(space: str, see) -> list[tuple[str, str]]:
-    """(folder, doubt) of all volumes that belong to a namespace."""
-    return [(place, doubt) for volume in see.some("volumes") if volume["claim"].startswith(f"{space}/") for places, doubt in (_behind(volume, ""),) for place in places]
+    """(folder, doubt) of all volumes that belong to a namespace. An empty folder: nobody knows which."""
+    return [(place, doubt) for volume in see.some("volumes") if volume["claim"].startswith(f"{space}/") for places, doubt in (_behind(volume, ""),) for place in places or ([""] if doubt else [])]
 
 
 def _shared(see) -> list[tuple[str, str]]:
     """(folder, doubt) of every NFS folder that the nodes mount for somebody. Whoever may start a pod with a volume of its own can mount it too, as any user."""
     out = [found for volume in see.some("volumes") if volume["claim"] and volume["kind"] in ("nfs", "csi") for places, doubt in (_behind(volume, ""),) for found in ((place, doubt) for place in places)]
-    out += [(_path(v["server"], v["path"]), "") for pod in _rights(see).pods for v in pod["volumes"] if v["kind"] == "nfs"]
+    out += [(place, "") for pod in _rights(see).pods for v in pod["volumes"] if v["kind"] in ("nfs", "csi") for place in _behind(v, "")[0]]
     return list(dict.fromkeys(out))
 
 
@@ -545,16 +556,16 @@ def _open_in(pod, see) -> tuple[bool, list[str], bool, str]:
         hits = one["privileged"] or pod["host_pid"] and bool({"SYS_ADMIN", "SYS_PTRACE", "ALL"} & set(one["added"]))
         for mount in one["mounts"]:
             volume = volumes.get(mount["volume"])
-            if volume is None or volume["kind"] not in ("hostPath", "nfs", "persistentVolumeClaim"):
+            if volume is None or volume["kind"] in FROM_THE_CLUSTER:
                 continue
             if volume["kind"] == "hostPath":
-                found, why = [_path(pod["node"], volume["path"])] if pod["node"] else [], ""
+                found, why = _behind(volume, pod["node"])
                 hits = hits or bool(RULES_THE_NODE.fullmatch(volume["path"])) and not ONLY_LOGS.fullmatch(volume["path"]) and not mount["read_only"]
-            elif volume["kind"] == "nfs":
-                found, why = [_path(volume["server"], volume["path"])], ""
-            else:
+            elif volume["kind"] == "persistentVolumeClaim":
                 claim = claims.get(f"{pod['namespace']}/{volume['claim']}")
                 found, why = _behind(claim, pod["node"]) if claim else ([], "")
+            else:
+                found, why = _behind(volume, pod["node"])
             inside = mount["inside"] if "$" not in mount["inside"] else ""
             places += [_path(*place.split(":", 1), inside) for place in found]
             doubt = doubt or why
@@ -568,8 +579,8 @@ def _open_in(pod, see) -> tuple[bool, list[str], bool, str]:
 
 
 def _runs(system: str, hosts: list[str], places: list[str], gap: str = "") -> list[dict]:
-    """Nothing in its hands: no row."""
-    return [{"system": system, "kind": "configuration", "hosts": sorted(set(hosts)), "places": sorted(set(places)), **({"gap": gap} if gap else {})}] if hosts or places else []
+    """Nothing in its hands: no row. Only a gap: it may be anything."""
+    return [{"system": system, "kind": "configuration", "hosts": sorted(set(hosts)), "places": sorted(set(places) - {""}), **({"gap": gap} if gap else {})}] if hosts or places or gap else []
 
 
 def _pods_in(space: str, me: str, running: bool = False) -> str:
@@ -582,6 +593,8 @@ def fact_runs(version, see) -> list[dict]:
     shared = _shared(see)
     everything = shared + [found for volume in see.all("volumes") if volume["claim"] and volume["kind"] in ("hostPath", "local") for found in ((place, "") for place in _behind(volume, "")[0])]
     out = _runs(me, nodes, [place for place, _ in everything])
+    for doubt in sorted({doubt for volume in see.all("volumes") if volume["claim"] for places, doubt in (_behind(volume, ""),) if doubt and not places}):
+        out += _runs(me, [], [], doubt)
     persons = [row for row in see.some("people") if _person(row) and not row["cluster"]]
     for space in sorted({one["namespace"] for row in persons for one in row["starts"]}):
         out += _runs_started(_pods_in(space, me), space, nodes, shared, see)

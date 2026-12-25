@@ -105,6 +105,21 @@ def test_a_folder_of_the_node_may_be_a_mounted_one():
     assert names(office(pod, also=mounted)["people"]) == ["jonas"]
 
 
+def test_a_volume_that_does_not_say_where_it_lies_is_a_question():
+    """Many makers of storage only write a number of their own. Nobody may take that for nothing."""
+    maker = [('"csi":{"driver":"nfs.csi.k8s.io","volumeHandle":"nas1#projects/beta#","volumeAttributes":{"server":"nas1","share":"/projects/beta"}}', '"csi":{"driver":"csi.trident.netapp.io","volumeHandle":"pvc-1","volumeAttributes":{"protocol":"file"}}')]
+    closed = [(BETA, BETA.replace("baseline", "restricted"))]
+    said = office({"bindings": [STARTS], "volumes": maker, "namespaces": closed})
+    assert said["people"] == [] and names(said["possible"]) == ["jonas"] and any("csi.trident.netapp.io" in q["question"] for q in said["questions"]), said
+    disk = [(maker[0][0], maker[0][1].replace("csi.trident.netapp.io", "ebs.csi.aws.com"))]
+    assert office({"bindings": [STARTS], "volumes": disk, "namespaces": closed})["possible"] == []
+
+
+def test_a_volume_with_a_folder_of_its_own():
+    made = [('"volumeAttributes":{"server":"nas1","share":"/projects/beta"}', '"volumeAttributes":{"server":"nas1","share":"/","subDir":"projects/beta"}')]
+    assert names(office({"bindings": [STARTS], "volumes": made, "namespaces": [(BETA, BETA.replace("baseline", "restricted"))]}, "beta")["people"]) == ["jonas"]
+
+
 def test_the_account_of_a_program_leads_further():
     """Interns may start pods in alpha, and a program there has the whole cluster."""
     chain = {"bindings": [(f'{GROUP}"alpha"', f'{GROUP}"interns"')], "cluster_bindings": [(f'{GROUP}"platform"', '"kind":"ServiceAccount","name":"web","namespace":"alpha"')]}
