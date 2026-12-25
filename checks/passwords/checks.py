@@ -13,4 +13,6 @@ def pwd_first(row, see) -> Judged:
         raise NotProved(row["note"] or "it was not tried")
     if row["tried"] < row["of"]:
         raise NotProved(f"{row['tried']} of {row['of']} published passwords were tried and refused, the others were not tried: {row['note']}")
+    if not row["real"]:
+        raise NotProved(f"refused, but the sign-in over {row['over']} was only tried against a stand-in so far, not on the real product")
     return Judged(True, f"refused over {row['over']}: {row['tried']} published")

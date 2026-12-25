@@ -46,7 +46,7 @@ Never tried: directories (Active Directory, LDAP, Kerberos), Windows, machines w
 
 - **A fault** names the system, the service and the account. The password stands nowhere: it is "the maker's first password", and the page of the maker tells it.
 - **Refused** means: the published passwords that were tried do not work, over the way that is named. The table of the system says how many. Any other weak password stays unseen.
-- **Not proved** means: not all of them were tried, or the answer was not clear. SNMP says nothing to a wrong word, so there a "no" is never certain.
+- **Not proved** means: not all of them were tried, or the answer was not clear. SNMP says nothing to a wrong word, so there a "no" is never certain. The same holds for Redfish, CloudStack and Zabbix, until these sign-ins were tried on the real products.
 
 After a fault: give the account a new password, then look into the log of the device for other sign-ins with it. A scan within 24 hours can say "not tried" because of the limits.
 

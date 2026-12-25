@@ -34,6 +34,7 @@ READY, OPEN = "ready", "open"
 LOCK = re.compile(rb"(?i)too many|lock(ed|out)\b|temporar|blocked|try again (later|in)|rate.?limit|exceeded")
 SYS_NAME = bytes.fromhex("2b06010201010500")  # 1.3.6.1.2.1.1.5.0
 SAYS = {"redfish": "Redfish session", "basic": "HTTP basic", "ssh": "SSH", "snmp": "SNMP", "cloudstack": "the CloudStack API", "zabbix": "the Zabbix API", "s3": "a signed S3 request"}
+REAL = {"basic", "ssh", "snmp", "s3"}      # tried on a real program. A refusal over another way is never a pass, because only a stand-in said it so far
 SECONDS = 30
 
 

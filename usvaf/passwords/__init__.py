@@ -181,6 +181,7 @@ def look(config: Config, target: Target, address: str, seen: dict, log: AuditLog
             except Denied as error:         # stopped, or the approval ended in the middle. What was found before stays
                 ended = row["note"] = error.message
     for row in out:
+        row["real"] = row["over"] in {ways.SAYS[name] for name in ways.REAL}
         row["label"] = f"the account {row['account']} of {row['product'].replace('/', ' ')}/{row['port']}"
     return out
 

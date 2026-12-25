@@ -373,6 +373,11 @@ def test_a_refusal_is_good_for_what_was_tried_and_no_more(place, sent):
     assert bad.verdict == "fail" and "cumulus" in bad.bad[0].object and bad.bad[0].object.endswith("/22")
 
 
+def test_a_refusal_over_a_way_that_only_a_stand_in_knows_is_no_pass(place, sent):
+    rows = look(place, place.settings(target=f"{{name: box, classes: [idrac], at: {HOST}}}"), seen(443))
+    assert rows[0]["state"] == "refused" and verdict(rows).verdict == "not proved"
+
+
 # ---- the ways, against small stand-ins
 
 
