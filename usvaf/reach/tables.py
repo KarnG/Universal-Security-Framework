@@ -1,6 +1,7 @@
 """The rows that adapters hand over, checked against facts.yaml. A row that cannot be used becomes a gap, never silence."""
 from __future__ import annotations
 
+import ipaddress
 from collections import defaultdict
 from functools import lru_cache
 from pathlib import Path
@@ -9,6 +10,7 @@ import yaml
 
 MOST_ROWS, MOST_TEXT, MOST_LIST, MOST_NUMBER, DEEPEST = 3_000_000, 4096, 200_000, 2**32, 100
 Row = dict
+IPV6 = ".ipv6-literal.net"
 
 
 @lru_cache(maxsize=1)
@@ -34,9 +36,21 @@ def _entry(value: object) -> bool:
     return _fits(value, "text")
 
 
+def without_colons(server: str) -> str:
+    """An IPv6 address as Windows writes it in a path: 2001-db8--5.ipv6-literal.net. So the first colon of a place always ends the server."""
+    try:
+        address = ipaddress.IPv6Address(server.strip("[]").partition("%")[0])
+    except ValueError:
+        return server
+    return str(address.ipv4_mapped or address).replace(":", "-") + ("" if address.ipv4_mapped else IPV6)
+
+
 def tidy(place: str) -> str | None:
-    """SERVER:/a//b/ and SERVER:/a/b are one place. None: this is no place."""
-    server, colon, path = place.partition(":")
+    """SERVER:/a//b/ and SERVER:/a/b are one place, and so are [2001:db8::5]:/a and 2001:db8:0::5:/a. None: this is no place."""
+    server, colon, path = place.partition(":/")
+    server, path = without_colons(server), f"/{path}"
+    if ":" in server:
+        return None
     parts = [p for p in path.split("/") if p and p != "."]
     if not server or not colon or not path.startswith("/") or ".." in parts or len(parts) > DEEPEST:
         return None

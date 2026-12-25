@@ -11,7 +11,9 @@ healthy:
   datacenters: |
     [{"datacenter": "datacenter-2", "name": "dc-east"}]
   folders: |
-    [{"folder": "group-d1", "name": "Datacenters", "type": "DATACENTER"}, {"folder": "group-v3", "name": "vm", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v40", "name": "storage", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v41", "name": "test", "type": "VIRTUAL_MACHINE"}]
+    [{"folder": "group-d1", "name": "Datacenters", "type": "DATACENTER"}, {"folder": "group-v3", "name": "vm", "type": "VIRTUAL_MACHINE"}, {"folder": "group-s5", "name": "datastore", "type": "DATASTORE"}, {"folder": "group-v40", "name": "storage", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v41", "name": "test", "type": "VIRTUAL_MACHINE"}]
+  datastores: |
+    [{"datastore": "datastore-11", "name": "machines", "type": "VMFS", "free_space": 536870912, "capacity": 1073741824}, {"datastore": "datastore-12", "name": "scratch", "type": "VMFS", "free_space": 536870912, "capacity": 1073741824}]
   providers: |
     []
   content: |
@@ -41,6 +43,8 @@ healthy:
            {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "CORP\\scan", "group": false, "roleId": -2, "propagate": true}]
     group-v3: |
       []
+    group-s5: |
+      []
     group-v40: |
       []
     group-v41: |
@@ -56,6 +60,30 @@ healthy:
       []
     vm-32: |
       []
+  on_datastore:
+    datastore-11: |
+      []
+    datastore-12: |
+      []
+  disks_on:
+    vm-31: |
+      [{"_typeName": "ManagedObjectReference", "type": "Datastore", "value": "datastore-11"}]
+    vm-32: |
+      [{"_typeName": "ManagedObjectReference", "type": "Datastore", "value": "datastore-12"}]
+  store_in_datacenter:
+    datacenter-2: |
+      [{"datastore": "datastore-11", "name": "machines", "type": "VMFS", "free_space": 536870912, "capacity": 1073741824}, {"datastore": "datastore-12", "name": "scratch", "type": "VMFS", "free_space": 536870912, "capacity": 1073741824}]
+  store_in_folder:
+    group-d1: |
+      []
+    group-v3: |
+      []
+    group-s5: |
+      [{"datastore": "datastore-11", "name": "machines", "type": "VMFS", "free_space": 536870912, "capacity": 1073741824}, {"datastore": "datastore-12", "name": "scratch", "type": "VMFS", "free_space": 536870912, "capacity": 1073741824}]
+    group-v40: |
+      []
+    group-v41: |
+      []
   in_datacenter:
     datacenter-2: |
       [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}, {"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
@@ -64,12 +92,16 @@ healthy:
       []
     group-v3: |
       []
+    group-s5: |
+      []
     group-v40: |
       [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}]
     group-v41: |
       [{"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
   below_folder:
     group-d1: |
+      []
+    group-s5: |
       []
     group-v3: |
       [{"folder": "group-v40", "name": "storage", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v41", "name": "test", "type": "VIRTUAL_MACHINE"}]

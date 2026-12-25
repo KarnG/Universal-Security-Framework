@@ -4,8 +4,8 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from usvaf.reach.names import Question, Some
-from usvaf.reach.rights import READ, SEARCH, Folder, Gate, Node, any_number, anybody, switch
+from usvaf.reach.names import ANY, Question, Some
+from usvaf.reach.rights import ANY_NUMBER, READ, SEARCH, Folder, Gate, Node, any_number, anybody, switch, windows_list
 from usvaf.reach.sources import Sources
 from usvaf.reach.steps import Offer, Window
 from usvaf.reach.tables import Row
@@ -47,6 +47,13 @@ class Targets:
             if self._facts(old) != self._facts(row):
                 sources.loose["folders that were read twice with different rights"].add(place)
         self.unread_rights = {c.place(r["place"]): r["gap"] for r in sources.gaps["rights"] if r.get("place")}
+        self.lists: dict[str, list[Row]] = defaultdict(list)       # Windows access lists
+        for row in sorted(sources.rows["access"], key=lambda r: r["order"]):
+            self.lists[c.place(row["place"])].append(row)
+        for row in sources.gaps["access"]:
+            if row.get("place"):
+                self.lists.pop(c.place(row["place"]), None)       # a list with a hole decides nothing
+                self.unread_rights[c.place(row["place"])] = row["gap"]
         self.volumes = {c.place(r["place"]): r for r in sources.rows["volume"]}
         self.volumes_of, self.mounts, self.shares = defaultdict(list), defaultdict(lambda: defaultdict(list)), defaultdict(list)
         for place in self.volumes:
@@ -63,7 +70,10 @@ class Targets:
         self._same_folder()
         self.mounting = {h for tops in self.mounts.values() for many in tops.values() for h, _ in many}
         self.hosts = sorted({*c.order, *sources._hosts()})
-        self.unread_mounts = {c.find(r["host"]): r["gap"] for r in sources.gaps["mount"] if r.get("host")}
+        self.unread_mounts: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)       # why, and the servers that it may be about
+        for row in sources.gaps["mount"]:
+            if row.get("host"):
+                self.unread_mounts[c.find(row["host"])].append((row["gap"], row.get("servers") or []))
         gids = {r["gid"] for r in sources.rows["rights"]} | {p[0] for r in sources.rows["rights"] for p in r.get("groups") or () if isinstance(p, (list, tuple))}
         self.gids, self._alike, self._folders, self._trusted, self._looks = gids, {}, {}, set(), {}
         self.used: set[str] = set()
@@ -167,7 +177,7 @@ class Targets:
 
     def _unread(self, place: str) -> str:
         """Whoever asked for the rights of this folder may have said why they cannot be followed."""
-        return self.unread_rights.get(place) or "Its owner and rights were not read."
+        return self.unread_rights.get(place) or ("Windows rights decide there, and it is not known which Windows account the server takes for whom." if place in self.lists else "") or "Its owner and rights were not read."
 
     def _visible(self, place: str, row: Row) -> tuple[Gate, ...]:
         """Snapshots that the server hides are out of reach for everybody but root on the server."""
@@ -239,10 +249,12 @@ class Targets:
             chain = self._chain(spot, top)
             if chain:
                 self._window(spot, top, chain, [h for h, _ in hosts], hosts[0][1])
-        silent = [h for h in self.hosts if h in self.unread_mounts or (h not in self.mounting and not self.s.was_asked("nfs", h))]
+        silent = {h: "Nobody has read it." for h in self.hosts if h not in self.mounting and h not in self.unread_mounts and not self.s.was_asked("nfs", h)}
+        for host, whys in self.unread_mounts.items():
+            silent |= {host: why for why, servers in whys if not servers or server in servers}
         bottom = spot.place if self._volume(spot.place) else (volumes or [""])[0]
         if bottom and silent:
-            self._window(spot, bottom, [bottom], silent, None, "What does {} mount? Nobody has read it.")
+            self._window(spot, bottom, [bottom], sorted(silent), None, silent)
         for realm in self.s.maps if bottom else ():
             asking = [h for h in self.s.computers.order if h != server and realm in self.s.names.order(f"host:{h}")]
             self._window(spot, bottom, [bottom], asking, None, also=(f"maps:{realm}",))
@@ -260,7 +272,7 @@ class Targets:
                 return [top, *between(inside, spot.place)]
         return []
 
-    def _window(self, spot: Spot, top: str, chain: list[str], hosts: list[str], row: Row | None, unread: str = "", also: tuple[str, ...] = ()) -> None:
+    def _window(self, spot: Spot, top: str, chain: list[str], hosts: list[str], row: Row | None, unread: dict[str, str] | None = None, also: tuple[str, ...] = ()) -> None:
         passed = tuple(dict.fromkeys(v for v in (self._volume(folder) for folder in chain) if v))
         groups: dict[tuple, dict[str, Gate]] = defaultdict(dict)
         looks: dict[tuple, str] = {}
@@ -271,7 +283,7 @@ class Targets:
                 look = self._sight(host)
                 looks.setdefault(look, host)
                 if unread:
-                    why = self.s.ask(unread.format(host), host, "nfs")
+                    why = self.s.ask(f"What does {host} mount? {unread[host]}", host, "nfs")
                     gate = Gate(lambda k, a=gate, b=why: Some(0, a.under(k).maybe & b.under(k).maybe, (*a.under(k).open, *b.under(k).open)), gate.repairs)
                 groups[look, ticket][host] = gate
         for (look, ticket), admitted in groups.items():
@@ -369,9 +381,33 @@ class Targets:
         for uid, _ in node.users:
             self.s.repair(f"user:{place}:{uid}", f"Take the entry of the user {user(uid)} out of the ACL of {place}", "This account.", server)
 
-    def _pass(self, chain: list[str], realm: str, spot: Spot) -> tuple[list[Gate], Gate | None]:
-        """A gate for every folder of the way, and one gate for somebody who may choose the own user number."""
+    def _list_decides(self, place: str) -> bool:
+        return bool(self.volumes.get(self._volume(place) or "", {}).get("list_decides"))
+
+    def _windows(self, place: str, realm: str, here: bool, want: int) -> Gate:
+        """The gate of a folder with a Windows access list."""
+        key = place, realm, f"windows {here} {want}"
+        if key not in self._folders:
+            repairs, groups, server = {}, {ANY_NUMBER}, place.partition(":")[0]
+            for row in self.lists[place]:
+                name = row.get("who") or row["sid"]
+                if row["allow"]:
+                    repairs[row["order"]] = self.s.repair(f"access:{place}:{row['sid']}", f"Take the right to read {place} away from {name}" + (". It comes from a folder above, so stop it there or cut the inheritance" if row["inherited"] else ""),
+                                                          "Everybody who gets in through this entry.", server)
+                groups |= set(self.s.names.groups_of(realm, row["sid"] if self.s.names.knows_sid(realm, row["sid"].upper()) else name))
+            self._folders[key] = None, windows_list(self.s.names, realm, place, self.lists[place], here, repairs, frozenset(groups), want)
+        return self._folders[key][1]
+
+    def _pass(self, chain: list[str], realm: str, spot: Spot, windows: str = "") -> tuple[list[Gate], Gate | None]:
+        """A gate for every folder of the way, and one gate for somebody who may choose the own user number. `windows`: the person comes as a
+        Windows account, over the network or at the computer itself. Over NFS a Windows list stays a question, because the server translates names."""
         gates, folders = [], []
+        if windows and any(place in self.lists for place in chain):
+            last = chain[-1]
+            if last in self.lists:
+                gates.append(self._windows(last, realm, windows == "here", spot.want if last == spot.place else SEARCH))
+                chain = chain[:-1]
+            chain = [place for place in chain if place == last or place in self.nodes]
         for place in chain:
             want = spot.want if place == spot.place else SEARCH
             key = place, realm, want
@@ -382,7 +418,7 @@ class Targets:
             if folder:
                 gates.append(gate)
                 folders.append(folder)
-            elif place.rpartition("/")[2] not in SNAPSHOT_NAMES:
+            elif place.rpartition("/")[2] not in SNAPSHOT_NAMES and not self._list_decides(place):
                 gates.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or "nfs"))
         complete = self.join.numbered and folders and len(folders) == len(gates)
         return gates, any_number(folders, self.s.names.local(realm[5:])) if complete else None
@@ -397,22 +433,31 @@ class Targets:
         for (share, top), rows in sorted(lists.items()):
             chain = self._chain(spot, top)
             if chain:
-                gates, numbers = self._pass(chain, f"host:{server}", spot)
-                facts = (*rows[:1], *(self.nodes[f] for f in chain if f in self.nodes))
+                gates, numbers = self._pass(chain, f"host:{server}", spot, "network")
+                facts = (*rows[:1], *(self.nodes[f] for f in chain if f in self.nodes), *[row for row in self.lists.get(chain[-1], ()) if row["allow"] and row["read"]][:4])
+                if not any(row["allow"] for row in rows):
+                    continue
+                rows = [*rows, *(row for (name, below), more in lists.items() for row in more if name == share and not row["allow"] and row.get("over") and below != top and under(spot.place, below))]
                 entry = self._entry(server, share, rows)
-                self.join.offer(Offer("", (entry, *gates, *spot.gates), spot.goal, spot.way or "smb", f"opens {spot.place} through the share {share} of {server}", facts,
+                self.join.offer(Offer("", (entry, *gates, *spot.gates), spot.goal, spot.way or "smb", f"opens {spot.place} through the {'rights on the bucket' if rows[0].get('over') else 'share'} {share} of {server}", facts,
                                       password=True, numbers=self._all(numbers, (entry, *spot.gates)) if numbers else None))
         for row in self.s.gaps["share"]:
-            if self.s.computers.find(row.get("server") or server) == server:
-                self.s.give((EVERYBODY,), spot.goal, "smb", f"opens a share of {server}", row, self.s.ask(f"Who may open the shares of {server}? {row['gap']}", server, "smb"))
+            place = self.s.computers.place(row["place"]) if row.get("place") else ""
+            if self.s.computers.find(row.get("server") or server) != server or place and not self._chain(spot, place):
+                continue
+            whose = (self.s.people(self.s._realm("share", row), row["who"], row["kind"]),) if row.get("who") and row.get("kind") else ()       # a gap that names somebody says nothing about the others
+            what = f"the {'bucket' if row.get('over') else 'share'} {row['share']}" if row.get("share") else f"the shares of {server}"
+            self.join.offer(Offer("", (*whose, self.s.ask(f"Who may open {what}? {row['gap']}", server, "smb")), spot.goal, "smb", f"opens {what}", (row,), password=bool(whose)))
 
     def _entry(self, server: str, share: str, rows: list[Row]) -> Gate:
         """An entry that denies wins over every entry that allows."""
-        realm, yes, no = f"host:{server}", [], []
+        yes, no = [], []
         for row in rows:
-            key = self.s.repair(f"share:{server}:{share}:{row['kind']}:{row['who']}", f"Take {row['who']} off the list of the share {share} on {server}", "Whoever opens the share through this entry.", server) if row["allow"] else ""
+            realm = ANY if row.get("over") and row["kind"] == "everyone" else self.s._realm("share", row) if row.get("realm") else f"host:{server}"
+            key = self.s.repair(f"share:{server}:{share}:{row['kind']}:{row['who']}", f"Take the right to read the bucket {share} away from {row['who']}" if row.get("over") else f"Take {row['who']} off the list of the share {share} on {server}", "Whoever opens the share through this entry.", server) if row["allow"] else ""
             (yes if row["allow"] else no).append(self.s.people(realm, row["who"], row["kind"], key))
-        known = self.s.names.at(server)
+        apart = next((self.s.names.realm(row["realm"]) for row in rows if row.get("realm")), f"host:{server}")
+        known = self.s.names.at(apart[5:]) if apart.startswith("host:") and not any(row.get("over") for row in rows) else Some(self.s.names.real, self.s.names.all)
 
         def decide(look) -> Some:
             sure = maybe = deny = perhaps = 0
@@ -434,7 +479,7 @@ class Targets:
             return
         volume = self._volume(spot.place)
         rows = [f for f in between(f"{server}:/", spot.place) if f in self.nodes or (volume and under(f, volume)) or f == spot.place]
-        gates, numbers = self._pass(rows, f"host:{server}", spot)
+        gates, numbers = self._pass(rows, f"host:{server}", spot, "here")
         facts = tuple(self.nodes[f] for f in rows if f in self.nodes)
         self.join.offer(Offer(server, (*gates, *spot.gates), spot.goal, spot.way or "nfs", f"opens {spot.place} on {server} itself", facts, numbers=self._all(numbers, spot.gates) if numbers else None))
 

@@ -101,15 +101,15 @@ class Exports:
 
     def _client(self, server: str, client: str) -> tuple[int, int, list[Question], Question | None]:
         """The known computers behind one client entry, those that may be, and what nobody has read about it."""
-        key = server if client.startswith("@") else "", client
+        key = server if client.startswith("@") else self.computers.zone(server), client
         if key not in self._specs:
-            self._specs[key] = self._netgroup(server, client[1:]) if client.startswith("@") else self._pattern(client)
+            self._specs[key] = self._netgroup(server, client[1:]) if client.startswith("@") else self._pattern(client, server)
         return self._specs[key]
 
     def _bits(self, hosts) -> int:
         return sum(1 << self.computers.order[h] for h in set(hosts))
 
-    def _pattern(self, client: str) -> tuple[int, int, list[Question], Question | None]:
+    def _pattern(self, client: str, server: str) -> tuple[int, int, list[Question], Question | None]:
         c, low = self.computers, client.lower()
         unknown = Question(f"Do unknown computers get an address in {client}?", client, "client_root")
         if low in EVERY_CLIENT:
@@ -119,8 +119,9 @@ class Exports:
         except ValueError:
             pass
         else:
-            sure = self._bits(h for h in c.order if any(a.version == net.version and a in net for a in c.addresses[h]))
-            blind = self._bits(h for h in c.order if not c.addresses[h] or h in c.doubtful) & ~sure
+            fits = {h: {c.holds(h, str(a), server) for a in c.addresses[h] if a.version == net.version and a in net} for h in c.order}
+            sure = self._bits(h for h, said in fits.items() if "yes" in said)
+            blind = self._bits(h for h in c.order if not c.addresses[h] or h in c.doubtful or "perhaps" in fits[h]) & ~sure
             if net.num_addresses == 1 and sure:
                 unknown = None
             return sure, blind, [Question(f"Which computers have an address in {client}?", client, "nfs")] if blind else [], unknown
@@ -146,7 +147,7 @@ class Exports:
                 hosts |= part[0]
                 todo += part[1]
         if "*" in hosts:            # a triple without a host fits every computer
-            return self._pattern("*")
+            return self._pattern("*", server)
         known = {self.computers.find(h) for h in hosts} & set(self.computers.order)
         sure, rest = self._bits(known), sorted(h for h in hosts if self.computers.find(h) not in known)
         blind = Question(f"Which computers are in the netgroup {name}?", server, "client_root")

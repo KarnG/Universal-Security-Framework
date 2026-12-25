@@ -182,6 +182,49 @@ def fact_share(row, see) -> list[dict]:
     return out
 
 
+def fact_volume_bucket(row, see) -> dict:
+    return {"place": f"{row['svm.name']}:/s3/{row['name']}", "export": None, "snapshots_visible": False, "list_decides": True}
+
+
+def _s3_who(name: str) -> tuple[str, str]:
+    """Users of S3 exist beside those of NFS and SMB, so they get a name of their own. `nasgroup/` is a group that the file services know."""
+    kind, slash, rest = name.partition("/")
+    return ("*", "everyone") if name == "*" else (rest, "group") if slash and kind == "nasgroup" else (f"S3 group {rest}", "group") if slash and kind == "group" else (f"S3 user {name}", "account")
+
+
+def _s3_rules(row) -> list[dict]:
+    """The rules of a bucket about reading files: what they name, whom, and why one of them cannot be followed."""
+    out = []
+    for rule in row.maybe("policy.statements") or ():
+        if not {"*", "getobject", "getobject*", "get*"} & {action.lower().removeprefix("s3:") for action in rule["actions"]}:
+            continue
+        starts = {"" if thing in ("*", row["name"] + "/*") else thing.removeprefix(row["name"] + "/").removesuffix("*") for thing in rule["resources"] if thing != row["name"]}
+        why = "it names single files or patterns" if any("*" in start or start and not start.endswith("/") for start in starts) else "it has conditions" if rule.maybe("conditions") else ""
+        out.append({"allow": rule["effect"] == "allow", "starts": starts, "who": list(rule.maybe("principals") or ()), "why": why})
+    return out
+
+
+def fact_account_s3(row, see) -> list[dict]:
+    names = {who for rule in _s3_rules(row) for name in rule["who"] for who, kind in (_s3_who(name),) if kind == "account"}
+    return [{"realm": f"host:{row['svm.name']}", "name": name, "shell": False} for name in sorted(names)]
+
+
+def fact_share_bucket(row, see) -> list[dict]:
+    """The rules of the bucket. S3 users may also have rights through their groups, and those were not asked."""
+    here = {"server": row["svm.name"], "share": row["name"], "over": "S3", "may": "read"}
+    top = f"{row['svm.name']}:/s3/{row['name']}/"
+    out = [{**here, "place": top, "gap": f"The groups of S3 users of {row['svm.name']} may give a right to it. See: vserver object-store-server group show, and policy show"}]
+    for rule in _s3_rules(row):
+        for start in sorted(rule["starts"]):
+            for name in rule["who"] or [""]:
+                who, kind = _s3_who(name) if name else ("", "")
+                if rule["allow"] and (rule["why"] or not name):
+                    out.append({**here, "place": top, "gap": f"a rule of the bucket lets {name or 'all S3 users'} read, and {rule['why'] or 'the list of S3 users was not read'}"})
+                elif not rule["why"] and name:
+                    out.append({**here, "place": top + start, "who": who, "kind": kind, "allow": rule["allow"]})
+    return out
+
+
 def _copy(source: str, copy: str, kind: str, see) -> dict | None:
     """Both ends by their names. What is mounted here gets its folder; the other system may know the rest."""
     paths = _paths(see)
@@ -221,10 +264,38 @@ def fact_copy_out(row, see) -> list[dict]:
     return _mirror(row, see)
 
 
+KNOWN_RIGHTS = {"no_access": 0, "full_control": 15, "modify": 7, "read_and_execute": 5, "read": 1, "write": 2}         # read 1, write 2, pass 4, change the list 8
+ADVANCED = {"read_data": 1, "write_data": 2, "append_data": 2, "execute_file": 4, "write_perm": 8, "write_owner": 8, "full_control": 15}
+
+
+def fact_access(row, see) -> list[dict]:
+    """The Windows list of a folder. ONTAP shows a SID, or a name when it could look one up."""
+    if row["effective_style"] != "ntfs":
+        return []
+    here, out = {"place": f"{row['asked_for.name']}:{row['asked_for.place']}"}, []
+    for order, entry in enumerate(row.maybe("acls") or (), 1):
+        kind = entry["access"]
+        if kind.startswith(("audit_", "system_")):
+            continue
+        rights, special = entry.maybe("rights"), entry.maybe("advanced_rights")
+        if kind not in ("access_allow", "access_deny") or (entry.maybe("access_control") or "file_directory").replace("-", "_") != "file_directory" or (rights not in KNOWN_RIGHTS and special is None):
+            return [{**here, "gap": "Windows rights decide there, and one entry of the list is of a kind that was not followed"}]
+        bits = KNOWN_RIGHTS[rights] if rights in KNOWN_RIGHTS else 0
+        for name in special or ():
+            bits |= ADVANCED.get(name, 0) if special[name] in (True, 1) else 0
+        who, where = entry["user"], entry.maybe("apply_to")
+        reaches = lambda name: where is None or where.maybe(name) in (True, 1)  # noqa: E731
+        plain = {} if who.startswith("S-1-") else {"who": who, "kind": "either"}
+        sid = "S-1-1-0" if who.lower() == "everyone" else "S-1-5-11" if who.lower().endswith("\\authenticated users") else who
+        out.append({**here, "order": order, "allow": kind == "access_allow" and rights != "no_access", "sid": sid, "read": bool(bits & 1) or rights == "no_access", "write": bool(bits & 2) or rights == "no_access",
+                    "enter": bool(bits & 4) or rights == "no_access", "inherited": entry.maybe("inherited") in (True, 1), "here": reaches("this_folder"), "files": reaches("files"), "change": bool(bits & 8), **plain})
+    return out or [{**here, "order": 1, "allow": False, "sid": "S-1-1-0", "read": True, "write": True, "enter": True, "inherited": False}]
+
+
 def fact_rights(row, see) -> dict:
     here = {"place": f"{row['asked_for.name']}:{row['asked_for.place']}"}
     if row["effective_style"] != "unix":
-        return {**here, "gap": "Windows rights decide there, and they were not followed"}
+        return {**here, "gap": "Windows rights decide there" + (", and they were not followed" if row["effective_style"] != "ntfs" else ". Which Windows account does the server take for whom over NFS?")}
     for entry in row.maybe("acls") or ():
         if entry.maybe("access_control") != "slag" and entry["access"].startswith("access"):
             return {**here, "gap": "a list with more names (an NFSv4 ACL) decides there, and it was not followed"}

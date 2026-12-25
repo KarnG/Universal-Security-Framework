@@ -21,7 +21,7 @@ account: |
       "Action": [
         "backup:ListBackupVaults", "backup:ListProtectedResources",
         "cloudtrail:DescribeTrails", "cloudtrail:GetEventSelectors", "cloudtrail:GetTrailStatus",
-        "ec2:DescribeImages", "ec2:DescribeInstances", "ec2:DescribeNetworkInterfaces", "ec2:DescribeRegions", "ec2:DescribeSecurityGroups", "ec2:DescribeSnapshots", "ec2:GetEbsEncryptionByDefault", "ec2:GetSnapshotBlockPublicAccessState",
+        "ec2:DescribeImages", "ec2:DescribeInstances", "ec2:DescribeManagedPrefixLists", "ec2:DescribeNetworkInterfaces", "ec2:DescribeRegions", "ec2:DescribeSecurityGroups", "ec2:DescribeSnapshots", "ec2:GetEbsEncryptionByDefault", "ec2:GetManagedPrefixListEntries", "ec2:GetSnapshotBlockPublicAccessState",
         "eks:DescribeCluster", "eks:ListClusters",
         "elasticfilesystem:DescribeFileSystemPolicy", "elasticfilesystem:DescribeFileSystems", "elasticfilesystem:DescribeMountTargets",
         "fsx:DescribeFileSystems", "fsx:DescribeStorageVirtualMachines", "fsx:DescribeVolumes",
@@ -31,7 +31,7 @@ account: |
         "lambda:ListFunctionUrlConfigs",
         "logs:DescribeLogGroups",
         "rds:DescribeDBClusterSnapshotAttributes", "rds:DescribeDBClusterSnapshots", "rds:DescribeDBInstances", "rds:DescribeDBSnapshotAttributes", "rds:DescribeDBSnapshots",
-        "s3:GetAccountPublicAccessBlock", "s3:GetBucketAcl", "s3:GetBucketPolicyStatus", "s3:GetBucketPublicAccessBlock", "s3:ListAllMyBuckets",
+        "s3:GetAccountPublicAccessBlock", "s3:GetBucketAcl", "s3:GetBucketPolicy", "s3:GetBucketPolicyStatus", "s3:GetBucketPublicAccessBlock", "s3:GetEncryptionConfiguration", "s3:ListAllMyBuckets",
         "sts:GetCallerIdentity"
       ]
     }]
@@ -49,6 +49,7 @@ values:
   kmskey: {of: KeyId, first: a-zA-Z0-9, chars: a-zA-Z0-9-, most: 100}
   function: {of: function, first: a-zA-Z0-9_, chars: a-zA-Z0-9_-, most: 64}
   bucket: {of: Name, first: a-zA-Z0-9, chars: a-zA-Z0-9._-, most: 255}
+  prefixlist: {of: PrefixListId, first: a-z, chars: a-z0-9-, most: 60}
   filesystem: {of: FileSystemId, first: a-z, chars: a-z0-9-, most: 128}
   dbsnapshot: {of: DBSnapshotIdentifier, first: a-zA-Z, chars: "a-zA-Z0-9:-", most: 255}
   dbclustersnapshot: {of: DBClusterSnapshotIdentifier, first: a-zA-Z, chars: "a-zA-Z0-9:-", most: 255}
@@ -64,6 +65,8 @@ ask:
 
   buckets: {ask: 's3 ListBuckets {"MaxBuckets": 1000}', pages: {rows: Buckets, next: ContinuationToken, mark: ContinuationToken}}
   bucket_policy: {ask: 's3 GetBucketPolicyStatus {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: NoSuchBucketPolicy}
+  bucket_rules: {ask: 's3 GetBucketPolicy {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: NoSuchBucketPolicy}
+  bucket_lock: {ask: 's3 GetBucketEncryption {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: ServerSideEncryptionConfigurationNotFoundError}
   bucket_acl: {ask: 's3 GetBucketAcl {"Bucket": "<bucket>"}', each: buckets, most: 5000}
   bucket_block: {ask: 's3 GetPublicAccessBlock {"Bucket": "<bucket>"}', as: block, each: buckets, most: 5000, none_if: NoSuchPublicAccessBlockConfiguration}
   account_block: {ask: 's3control GetPublicAccessBlock {"AccountId": "<account>"}', as: block, each: who, none_if: NoSuchPublicAccessBlockConfiguration}
@@ -72,6 +75,8 @@ ask:
   instances: {ask: 'ec2@<region> DescribeInstances {"MaxResults": 1000, "IncludeManagedResources": true}', as: instances, each: regions, pages: {next: NextToken, mark: NextToken}}
   cards: {ask: 'ec2@<region> DescribeNetworkInterfaces {"MaxResults": 1000, "IncludeManagedResources": true}', each: regions, pages: {rows: NetworkInterfaces, next: NextToken, mark: NextToken}}
   security_groups: {ask: 'ec2@<region> DescribeSecurityGroups {"MaxResults": 1000}', each: regions, pages: {rows: SecurityGroups, next: NextToken, mark: NextToken}}
+  prefix_lists: {ask: 'ec2@<region> DescribeManagedPrefixLists {"MaxResults": 100}', each: regions, pages: {rows: PrefixLists, next: NextToken, mark: NextToken}}
+  prefix_entries: {ask: 'ec2@<in> GetManagedPrefixListEntries {"PrefixListId": "<prefixlist>", "MaxResults": 100}', each: prefix_lists, most: 2000, pages: {rows: Entries, next: NextToken, mark: NextToken}}
   public_snapshots: {ask: 'ec2@<region> DescribeSnapshots {"OwnerIds": ["self"], "RestorableByUserIds": ["all"], "MaxResults": 1000}', each: regions, pages: {rows: Snapshots, next: NextToken, mark: NextToken}}
   snapshot_block: {ask: "ec2@<region> GetSnapshotBlockPublicAccessState {}", each: regions}
   images: {ask: 'ec2@<region> DescribeImages {"Owners": ["self"], "MaxResults": 1000}', each: regions, pages: {rows: Images, next: NextToken, mark: NextToken}}
@@ -108,15 +113,17 @@ tables:
   trusts: {each: details, from: [who]}
   key_ages: {each: keys, from: [key_used, target]}
   public_grants: {each: bucket_acl}
+  readers: {each: buckets, from: [details, bucket_rules, bucket_lock, bucket_acl, bucket_block, account_block, who]}
   trail_state: {each: who, from: [trails, trail_status, trail_events]}
   guarded: {each: regions, from: [detectors, detector_state]}
-  reach_of_group: {each: security_groups}
+  reach_of_group: {each: security_groups, from: [prefix_lists, prefix_entries]}
 facts:
   host: {each: who, from: [target]}
   host.instance: {each: instances}
   host.efs: {each: efs, from: [mount_points]}
   host.svm: {each: svms}
   host.fsx: {each: fsx, from: [cards]}
+  host.s3: {each: buckets}
   account: {each: users, from: [keys, passwords, target]}
   group: {each: details, from: [target]}
   member: {each: details, from: [target]}
@@ -131,9 +138,12 @@ facts:
   runs.bucket: {each: buckets, from: [target]}
   runs.back: {each: instances, from: [powers, details, target]}
   volume: {each: efs}
+  volume.bucket: {each: buckets}
+  share.bucket: {each: readers, from: [target]}
+  runs.bucket_role: {each: instances, from: [details, readers, target]}
   volume.ontap: {each: fsx_volumes, from: [svms]}
   volume.zfs: {each: fsx_volumes}
-  export: {each: efs, from: [mount_points, efs_policy, cards, security_groups, who]}
+  export: {each: efs, from: [mount_points, efs_policy, cards, security_groups, prefix_lists, prefix_entries, who]}
   export.zfs: {each: fsx_volumes}
   share: {each: fsx}
   copy: {each: protected}
@@ -375,8 +385,8 @@ checks:
     broken_by: {db_cluster_snapshot_rights: ['"AttributeValues": []', '"AttributeValues": ["all"]']}
   AWS-PORT-OPEN:
     each: reach_of_group
-    from: [cards]
-    excused_by: [cards]
+    from: [cards, prefix_lists, prefix_entries]
+    excused_by: [cards, prefix_lists, prefix_entries]
     object: "{region}/{group}"
     class: network.open_to_the_world
     weight: high
@@ -391,11 +401,15 @@ checks:
       - {what: all protocols from everywhere, change: {security_groups: ['"IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "10.20.0.0/16", "Description": "office"}]', '"IpProtocol": "-1", "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "0.0.0.0/0"}]']}, want: fail}
       - {what: two halves of the internet, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"', '"CidrIp": "128.0.0.0/1"']}, want: fail}
       - {what: a web server, change: {security_groups: ['"FromPort": 22, "ToPort": 22, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "10.20.0.0/16", "Description": "office"}]', '"FromPort": 443, "ToPort": 443, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "0.0.0.0/0"}]']}, want: pass}
+      - {what: a prefix list that holds the whole internet, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": []', '"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": [{"PrefixListId": "pl-0office"}]'], prefix_entries: ['"10.30.0.0/16"', '"0.0.0.0/0"']}, want: fail}
+      - {what: a prefix list with one more office, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": []', '"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": [{"PrefixListId": "pl-0office"}]']}, want: pass}
+      - {what: a prefix list that nobody can read, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": []', '"CidrIp": "10.20.0.0/16", "Description": "office"}], "Ipv6Ranges": [], "PrefixListIds": [{"PrefixListId": "pl-0lost"}]']}, want: not proved}
+      - {what: a second address of the card is public, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"', '"CidrIp": "0.0.0.0/0"'], cards: ['"Association": {"PublicIp": "192.0.2.41"}, "Groups": [{"GroupId": "sg-0web", "GroupName": "web"}], "Ipv6Addresses": [], "PrivateIpAddresses": [', '"Groups": [{"GroupId": "sg-0web", "GroupName": "web"}], "Ipv6Addresses": [], "PrivateIpAddresses": [{"Primary": false, "PrivateIpAddress": "10.20.4.6", "Association": {"PublicIp": "192.0.2.42"}}, ']}, want: fail}
       - {what: nothing with a public address, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"', '"CidrIp": "0.0.0.0/0"'], cards: ['"Association": {"PublicIp": "192.0.2.41"}, ', '']}, want: pass}
   AWS-DB-PUBLIC:
     each: databases
-    from: [security_groups]
-    excused_by: [security_groups]
+    from: [security_groups, prefix_lists, prefix_entries]
+    excused_by: [security_groups, prefix_lists, prefix_entries]
     empty: na
     object: "{asked_for.RegionName}/{DBInstanceIdentifier}"
     class: network.public_database
@@ -409,6 +423,8 @@ checks:
     broken_by: {databases: ['"PubliclyAccessible": false', '"PubliclyAccessible": true'], security_groups: ['"IpRanges": [{"CidrIp": "10.20.0.0/16"}]', '"IpRanges": [{"CidrIp": "0.0.0.0/0"}]']}
     also:
       - {what: public but for named networks, change: {databases: ['"PubliclyAccessible": false', '"PubliclyAccessible": true']}, want: pass}
+      - {what: public and behind a prefix list that holds the whole internet, change: {databases: ['"PubliclyAccessible": false', '"PubliclyAccessible": true'], security_groups: ['"IpRanges": [{"CidrIp": "10.20.0.0/16"}], "Ipv6Ranges": [], "PrefixListIds": []', '"IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": [{"PrefixListId": "pl-0office"}]'], prefix_entries: ['"10.30.0.0/16"', '"0.0.0.0/0"']}, want: fail}
+      - {what: public and behind a prefix list that nobody can read, change: {databases: ['"PubliclyAccessible": false', '"PubliclyAccessible": true'], security_groups: ['"IpRanges": [{"CidrIp": "10.20.0.0/16"}], "Ipv6Ranges": [], "PrefixListIds": []', '"IpRanges": [], "Ipv6Ranges": [], "PrefixListIds": [{"PrefixListId": "pl-0lost"}]']}, want: not proved}
   AWS-KMS-EVERYBODY:
     each: kms_policies
     depth: standard

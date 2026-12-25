@@ -241,6 +241,20 @@ def fact_share_old(system, see) -> list[dict]:
     return _shares(_me(see), system["name"], _place(_me(see), system["name"]), system.maybe("smb.share_policy.name"), see)
 
 
+def fact_volume_bucket(row, see) -> dict | None:
+    return None if row["destroyed"] else {"place": f"{_me(see)}:/s3/{row['name']}", "export": None, "snapshots_visible": False, "list_decides": True}
+
+
+def fact_share_bucket(row, see) -> list[dict]:
+    """Whether everybody may read is known. The access policies of the object store users were not asked."""
+    if row["destroyed"]:
+        return []
+    here = {"server": _me(see), "share": row["name"], "place": f"{_me(see)}:/s3/{row['name']}", "over": "S3", "may": "read"}
+    if row["public_status"] == "public":
+        return [{**here, "who": "*", "kind": "everyone", "allow": True}]
+    return [{**here, "gap": "The object store users of its account may, as far as their access policies go. See: pureobjuser list, and pureobjuser access-policy list"}]
+
+
 def fact_copy(row, see) -> list[dict]:
     here = f"{see.one('array')['name']}:{row['local_file_system.name']}"
     there = f"{row['remote.name']}:{row['remote_file_system.name']}"

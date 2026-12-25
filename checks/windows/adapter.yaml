@@ -43,7 +43,7 @@ facts:
   runs:         {each: system, from: [target, shares]}
   volume:       {each: shares, from: [target, places, services, shadows]}
   share:        {each: share_rights, from: [target, places, shares, system, accounts, groups]}
-  rights:       {each: folders, from: [target, places, share_rights, members, accounts, groups]}
+  access:       {each: folders, from: [target, places, share_rights, members, system, accounts, groups]}
 
 ways:
   smb: [shares, share_rights]

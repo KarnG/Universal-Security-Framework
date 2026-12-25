@@ -355,6 +355,111 @@ def _steps(who: Identity, see) -> list[Step]:
     return out
 
 
+# ---- who may read the files in a bucket
+
+
+GET = "s3:getobject"
+
+
+def _key_starts(bucket: str, all_rules: list[Rule]) -> tuple[list[str], bool]:
+    """The folders inside a bucket that some rule names, and whether a rule names single files or patterns that cannot be followed."""
+    found, odd = {""}, False
+    for rule in all_rules:
+        for pattern in rule.resources if _acts(rule, GET) else ():
+            thing = pattern.split(":", 5)[-1] if pattern.startswith("arn:") else pattern
+            name, slash, inside = thing.partition("/")
+            if pattern == "*" or not like(name, bucket) and not like(thing, f"{bucket}/"):
+                continue
+            if name == bucket and slash and re.fullmatch(r"([^*?$]+/)?\*", inside):
+                found.add(inside[:-1])
+            elif name == bucket and not slash and "*" not in name:
+                continue            # the bucket itself and none of its files
+            elif not like(thing, f"{bucket}/\0"):
+                odd = True
+    return sorted(found), odd
+
+
+def _named_by(rule: Rule, who: Identity, own: str) -> int:
+    """Does a rule on the bucket speak of this identity? The account as a whole is not enough for a right, but it is for a denial."""
+    names = {name for kind, name in rule.who if kind == "AWS"}
+    whole = {own, f"arn:aws:iam::{own}:root"}
+    hit = YES if names & {"*", who.arn} or who.kind == "role" and any(name.startswith(f"arn:aws:sts::{own}:assumed-role/{who.name}/") for name in names) else PERHAPS if names & whole else NO
+    return hit if not rule.but_who else NO if hit == YES or hit == PERHAPS and not rule.allow else YES
+
+
+def _reads(who: Identity, bucket: str, start: str, hung: tuple[Rule, ...], own: str) -> int:
+    """May this identity read files below this start of the bucket? Its own rules or those of the bucket allow it, and no denial of either stops it."""
+    thing, person = f"arn:aws:s3:::{bucket}/{start}\0", who.name if who.kind == "user" else ""
+    known = {**WITH_MFA, "aws:username": person or None, "aws:principalarn": who.arn, "aws:principalaccount": own, "aws:securetransport": "true"}
+    named = [(rule, _named_by(rule, who, own)) for rule in hung]
+    denied = tuple(rule for rule in (*who.rules, *(who.boundary or ())) if not rule.allow) + tuple(rule for rule, hit in named if not rule.allow and hit)
+    by_itself = decide(tuple(rule for rule in who.rules if rule.allow) + denied, GET, thing, known, person)
+    if who.boundary is not None and by_itself:
+        by_itself = min(by_itself, decide(who.boundary, GET, thing, known, person))
+    by_bucket = decide(tuple(rule for rule, hit in named if rule.allow and hit == YES) + denied, GET, thing, known, person)
+    return max(by_itself, min(by_bucket, PERHAPS) if who.boundary is not None and who.kind == "role" else by_bucket)
+
+
+def _opens_lock(who: Identity, bucket, see) -> int:
+    """Files under a key of the owner's own also need the right to use this key. The key's own rules may give it as well."""
+    for one in see.part("bucket_lock", bucket["Name"], **{"asked_for.Name": bucket["Name"]}):
+        for rule in one["ServerSideEncryptionConfiguration.Rules"]:
+            how = rule.maybe("ApplyServerSideEncryptionByDefault")
+            key = how.maybe("KMSMasterKeyID") if how is not None else None
+            if key and not key.endswith("alias/aws/s3"):
+                return max(PERHAPS, may(who, "kms:Decrypt", key if key.startswith("arn:") else None))
+    return YES
+
+
+def readers(row, see) -> list[dict]:
+    """One row for each identity that may read files of a bucket, and one for each stranger whom its rules let in."""
+    bucket, own = row["Name"], see.one("who")["Account"]
+    policy = see.part("bucket_rules", bucket, **{"asked_for.Name": bucket})
+    hung = rules(policy[0]["Policy"], f"of the bucket {bucket}") if policy else ()
+    out = []
+    for who in _identities(see).values():
+        if not (_wants(who, GET) or any(rule.allow and _acts(rule, GET) for rule in hung)):
+            continue
+        starts, odd = _key_starts(bucket, [*who.rules, *(who.boundary or ()), *hung])
+        lock, said = _opens_lock(who, row, see), {}
+        here = {"bucket": bucket, "kind": who.kind, "name": who.name, "denied": False, "why": "under conditions that were not followed" if lock == YES else "if it may use the key that locks the files"}
+        for start in starts:
+            sure, above = min(_reads(who, bucket, start, hung, own), lock), max(((len(s), level) for s, level in said.items() if start.startswith(s)), default=(0, NO))[1]
+            said[start] = sure
+            if sure < above:        # a folder inside that is shut
+                out.append({**here, "start": start, "sure": YES, "denied": True})
+            if sure and sure != above:
+                out.append({**here, "start": start, "sure": sure})
+        best = max(said.values())
+        if odd and best == NO:
+            out.append({**here, "start": "", "sure": PERHAPS, "why": "for single files, which were not followed"})
+    return out + _strange_readers(row, hung, own, see)
+
+
+def _strange_readers(row, hung: tuple[Rule, ...], own: str, see) -> list[dict]:
+    """Whom else the bucket lets in: other accounts, services, a sign-in system. The switch RestrictPublicBuckets matters for an open policy only, and that is judged elsewhere."""
+    found = set()
+    for rule in hung:
+        if not rule.allow or not _acts(rule, GET):
+            continue
+        for kind, name in rule.who:
+            account = _account(name) if kind == "AWS" else ""
+            if kind == "AWS" and account == own or name == "*" and _restricted(row, see):
+                continue
+            if name == "*" and not rule.conditions:
+                continue            # open to the world, see `open`
+            found.add("everybody under conditions that were not followed" if name == "*" else f"the account {account}" if account else f"the service {name}" if kind == "Service" else name.rpartition("/")[2])
+    for one in see.part("bucket_acl", row["Name"], **{"asked_for.Name": row["Name"]}):
+        for grant in one["Grants"]:
+            if grant["Grantee"].maybe("URI") is None and grant["Grantee"].maybe("ID") != one["Owner.ID"]:
+                found.add("another account in its access list")
+    return [{"bucket": row["Name"], "start": "", "kind": "stranger", "name": name, "sure": PERHAPS, "denied": False, "why": "and nobody has read who that is"} for name in sorted(found)]
+
+
+def _restricted(row, see) -> bool:
+    return _switch(row, see, "RestrictPublicBuckets")
+
+
 # ---- tables
 
 
@@ -472,13 +577,33 @@ def _days(text: str, see) -> int:
 
 def reach_of_group(row, see) -> list[dict]:
     """One row for each rule of a security group and each port that matters, when the rule lets the whole world in."""
-    out = []
+    out, region = [], _region(row)
     for rule in row["IpPermissions"]:
         wide = [one["CidrIp"] for one in rule["IpRanges"] if one["CidrIp"] != "0.0.0.0/0" and is_wide(one["CidrIp"]) or one["CidrIp"] in WORLD] + [one["CidrIpv6"] for one in rule["Ipv6Ranges"] if is_wide(one["CidrIpv6"])]
-        ports = _ports(rule)
-        found = sorted(ports[1][port] for port in ports[1]) if wide else []
-        out.append({"region": row["asked_for.RegionName"], "group": row["GroupId"], "name": row["GroupName"], "from": wide, "ports": found})
+        ports = _ports(rule)[1]
+        listed, why = _listed(rule, region, see) if ports else ([], "")
+        wide += [net for net in listed if is_wide(net) or net in WORLD]
+        out.append({"region": region, "group": row["GroupId"], "name": row["GroupName"], "from": wide, "ports": sorted(ports.values()) if wide or why else [], "unread": why})
     return out
+
+
+def _listed(rule, region: str, see) -> tuple[list[str], str]:
+    """The networks behind the prefix lists that a rule names, and why these may not be all. A list that nobody could read may hold the whole internet."""
+    out, why = [], ""
+    for name in [one["PrefixListId"] for one in rule["PrefixListIds"]]:
+        try:
+            known = any(one["PrefixListId"] == name for one in _regional(see, "prefix_lists", region))
+            out += [one["Cidr"] for one in see.part("prefix_entries", name, **{"asked_for.PrefixListId": name})] if known else []
+        except NotProved:
+            known = False
+        why = why if known else f"the prefix list {name} was not read"
+    return out, why
+
+
+def _in_the_open(card) -> list[str]:
+    """Every address of a network card that the internet can reach. A card may hold more than one, each behind a private address of its own."""
+    behind = [card.maybe("Association.PublicIp"), *(one.maybe("Association.PublicIp") for one in card["PrivateIpAddresses"]), *(one["Ipv6Address"] for one in card.maybe("Ipv6Addresses") or ())]
+    return list(dict.fromkeys(address for address in behind if address))
 
 
 SENSITIVE = {22: "SSH", 23: "Telnet", 111: "NFS", 135: "Windows administration", 139: "SMB", 389: "LDAP", 445: "SMB", 873: "rsync", 1433: "SQL Server", 1521: "Oracle", 2049: "NFS", 2375: "Docker", 2379: "etcd", 3306: "MySQL",
@@ -646,6 +771,34 @@ def fact_runs_bucket(row, see) -> dict:
     return {"system": _here(see), "kind": "storage", "places": [f"s3:/{row['Name']}"]}
 
 
+def fact_host_s3(row, see) -> dict:
+    """All buckets of the world have one name space, so they lie on one server for `reach`."""
+    return {"host": "s3", "names": [], "addresses": [], "serves_files": True}
+
+
+def fact_volume_bucket(row, see) -> dict:
+    return {"place": f"s3:/{row['Name']}", "export": None, "snapshots_visible": False, "list_decides": True}
+
+
+def fact_share_bucket(row, see) -> dict:
+    """Who may read files of a bucket, by the own rights and by the rules of the bucket."""
+    here = {"server": "s3", "share": row["bucket"], "place": f"s3:/{row['bucket']}/{row['start']}", "over": "S3", "allow": not row["denied"], "may": "read", "realm": _realm(see)}
+    if row["kind"] == "stranger":
+        return {**here, "gap": f"its rules let in {row['name']}, {row['why']}"}
+    who, kind = _as_named(row)
+    return {**here, "who": who, "kind": kind, **({} if row["sure"] == YES else {"gap": f"{who} may read it {row['why']}"})}
+
+
+def fact_runs_bucket_role(row, see) -> dict | None:
+    """Every program on a machine gets the key of the machine's role from the metadata service, and with it the buckets of the role."""
+    profile = row.maybe("IamInstanceProfile.Arn")
+    if not profile or row["State.Name"] == "terminated" or row["MetadataOptions.HttpEndpoint"] == "disabled":
+        return None
+    roles = [one["name"] for one in see.all("details", kind="role") if any(p["Arn"] == profile for p in one["InstanceProfileList"])]
+    places = [f"s3:/{one['bucket']}/{one['start']}" for one in see.all("readers", kind="role", sure=YES, denied=False) if one["name"] in roles]
+    return {"system": _host_of(row), "kind": "storage", "places": sorted(set(places)), "by_anybody_there": True} if places else None
+
+
 def fact_runs_back(row, see) -> dict | None:
     """A machine that carries the role of an administrator rules the account: its root can take the role's key at any time."""
     profile = row.maybe("IamInstanceProfile.Arn")
@@ -736,8 +889,8 @@ def _clients(group_ids: list[str], region: str, see) -> tuple[list[str], str]:
             if 2049 not in _ports(rule)[1]:
                 continue
             out += [one["CidrIp"] for one in rule["IpRanges"]] + [one["CidrIpv6"] for one in rule["Ipv6Ranges"]]
-            if rule["PrefixListIds"]:
-                why = "a rule names a list of networks that was not read"
+            listed, unread = _listed(rule, region, see)
+            out, why = out + listed, unread or why
             for pair in rule["UserIdGroupPairs"]:
                 cards = [card for card in _regional(see, "cards", region) if any(one["GroupId"] == pair["GroupId"] for one in card["Groups"])]
                 out += [private["PrivateIpAddress"] for card in cards for private in card["PrivateIpAddresses"]]
@@ -786,7 +939,10 @@ def fact_asked(row, see) -> list[dict]:
         return {"way": way, "about": about, "state": "asked" if names else "none"}
 
     here = _here(see)
-    out = [state("storage_admin", here, "powers"), state("hypervisor", here, "powers", "instances"), state("account_change", here, "powers"), state("backup", here, "powers", "protected")]
+    buckets = [state("smb", "s3", "readers"), state("storage_admin", "s3", "powers"), *(state(way, "s3") for way in ("nfs", "snapshot", "sudo_keys", "client_root", "job"))] if see.some("buckets") else []
+    if buckets and not see.some("readers"):
+        buckets[0]["state"] = "none" if buckets[0]["state"] == "asked" else "no"
+    out = [*buckets, state("storage_admin", here, "powers"), state("hypervisor", here, "powers", "instances"), state("account_change", here, "powers"), state("backup", here, "powers", "protected")]
     out += [state(way, here) for way in ("nfs", "smb", "snapshot", "sudo_keys", "client_root", "job", "management_controller")]
     for one in see.some("efs"):
         name = one["FileSystemId"]
@@ -973,11 +1129,13 @@ def aws_db_cluster_snapshot_public(row, see) -> Judged:
 
 
 def aws_port_open(row, see) -> Judged:
-    if not row["from"] or not row["ports"]:
+    if not row["ports"]:
         return Judged(True, "no port that matters is open to the world")
     cards = [card for card in _regional(see, "cards", row["region"]) if any(one["GroupId"] == row["group"] for one in card["Groups"])]
-    public = [card.maybe("Association.PublicIp") or card["Ipv6Addresses"][0]["Ipv6Address"] for card in cards if card.maybe("Association.PublicIp") or card.maybe("Ipv6Addresses")]
-    what = f"{some(sorted(set(row['ports'])))} from {some(row['from'])}"
+    public = [address for card in cards for address in _in_the_open(card)]
+    if public and not row["from"]:
+        raise NotProved(row["unread"])
+    what = f"{some(sorted(set(row['ports'])))} from {some(row['from']) or 'a list that was not read'}"
     return Judged(not public, f"{what} at {some(public)}" if public else f"{what}, but nothing with a public address uses it")
 
 
@@ -985,11 +1143,18 @@ def aws_db_public(row, see) -> Judged:
     if not row["PubliclyAccessible"]:
         return Judged(True, "no public address")
     port, groups = row["Endpoint.Port"], [one["VpcSecurityGroupId"] for one in row["VpcSecurityGroups"]]
+    unread = ""
     for group in _regional(see, "security_groups", _region(row)):
         for rule in group["IpPermissions"] if group["GroupId"] in groups else ():
             if rule["IpProtocol"] == "-1" or rule["IpProtocol"] == "tcp" and rule["FromPort"] <= port <= rule["ToPort"]:
                 if any(is_wide(one["CidrIp"]) for one in rule["IpRanges"]) or any(is_wide(one["CidrIpv6"]) for one in rule["Ipv6Ranges"]):
                     return Judged(False, f"port {port} is open to the internet")
+                listed, why = _listed(rule, _region(row), see)
+                if any(is_wide(net) for net in listed):
+                    return Judged(False, f"port {port} is open to the internet")
+                unread = unread or why
+    if unread:
+        raise NotProved(unread)
     return Judged(True, "a public address, open to named networks only")
 
 

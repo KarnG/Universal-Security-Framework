@@ -10,7 +10,7 @@ import re
 
 from usvaf.configs import Mask, prepared
 from usvaf.readers import Odd
-from usvaf.shared import some
+from usvaf.shared import is_wide, some
 from usvaf.truth import Judged, NotProved
 
 LAST = {"router multicast", "router multicast6", "router isis", "router bgp"}
@@ -209,14 +209,71 @@ def _has_port(ranges: str) -> bool:
     return not found or any(int(found[1]) <= port <= int(found[2] or found[1]) for port in PORTS)
 
 
+def _anybody(names: list[str], own: dict[str, Block], groups: dict[str, Block], six: bool, deep: int = 0) -> bool | None:
+    """Do these address objects together hold everybody? The name says nothing: an object with no address in the text has the default, and that is 0.0.0.0/0. None: an object that is not in the text."""
+    out: bool | None = False
+    for name in names:
+        if name.lower() == "all":
+            held: bool | None = True
+        elif name in own:
+            held = _wide_object(own[name], six)
+        elif name in groups and deep < 5:
+            held = _anybody(groups[name].sets.get("member", []), own, groups, six, deep + 1)
+        else:
+            held = None
+        if held:
+            return True
+        out = None if held is None else out
+    return out
+
+
+def _wide_object(at: Block, six: bool) -> bool:
+    kind = at.one("type") or ("ipprefix" if six else "ipmask")
+    if kind == "ipmask":
+        return _every(at.sets.get("subnet", ["0.0.0.0", "0.0.0.0"]))
+    if kind == "wildcard":      # here the bits of the mask need not stand together
+        mask = at.sets.get("wildcard", ["0.0.0.0", "0.0.0.0"])[-1]
+        return bin(int(ipaddress.IPv4Address(mask))).count("1") < 8
+    if kind == "ipprefix":
+        return is_wide((at.one("ip6") or "::/0"))
+    if kind == "iprange":
+        try:
+            first, last = (int(ipaddress.ip_address(at.one(f"{end}-ip") or "")) for end in ("start", "end"))
+        except ValueError:
+            return True
+        return last - first >= (1 << 112 if six else 1 << 24)
+    return False        # a name, a country, a tag
+
+
+def _feed() -> Block:
+    """A list that the device fetches from elsewhere. It names computers, whichever they are."""
+    out = Block()
+    out.sets["type"] = ["feed"]
+    return out
+
+
+def _side(at: Block, side: str, objects: dict) -> dict[bool, bool | None]:
+    """For IPv4 and for IPv6: does this side of a policy hold everybody? `negate` turns the list round: everybody but a few."""
+    out = {}
+    for six in (False, True):
+        names = at.sets.get(f"{side}addr{'6' if six else ''}", [])
+        held = _anybody(names, *objects[six], six) if names else False
+        turned = names and at.one(f"{side}addr{'6' if six else ''}-negate") == "enable"
+        out[six] = held if not turned or held is None else not held
+    return out
+
+
 def _policies(scopes, outside: set[str]) -> list[dict]:
     out = []
+    feeds = {name: _feed() for scope in scopes for name, _ in _edits(scope, "system external-resource")}
+    objects = {six: ({**feeds, **{name: at for scope in scopes for name, at in _edits(scope, f"firewall address{end}")}}, {name: at for scope in scopes for name, at in _edits(scope, f"firewall addrgrp{end}")}) for six, end in ((False, ""), (True, "6"))}
     own, groups = ({name: at for scope in scopes for name, at in _edits(scope, f"firewall service {what}")} for what in ("custom", "group"))
     for scope in scopes:
         for number, at in _edits(scope, "firewall policy"):
-            source, target, services = ({value.lower() for value in at.sets.get(name, ())} for name in ("srcaddr", "dstaddr", "service"))
+            source, target, services = _side(at, "src", objects), _side(at, "dst", objects), {value.lower() for value in at.sets.get("service", ())}
+            from_all = True if True in source.values() else None if None in source.values() else False
             start = set(at.sets.get("srcintf", ()))
-            out.append({"kind": "policy", "number": f"{scope.vdom}{number}", "on": at.one("status") != "disable" and at.one("action") == "accept", "any_source": "all" in source, "any_target": "all" in target and at.one("internet-service") != "enable",
+            out.append({"kind": "policy", "number": f"{scope.vdom}{number}", "on": at.one("status") != "disable" and at.one("action") == "accept", "any_source": from_all is True, "unread_source": from_all is None, "any_target": any(source[six] is not False and target[six] is True for six in target) and at.one("internet-service") != "enable",
                         "any_service": "all" in services and at.one("internet-service") != "enable", "outside": True if start & (outside | {"any"}) else False if outside else None,
                         "dangerous": _dangerous(at.sets.get("service", []), own, groups)})
     return out
@@ -309,6 +366,8 @@ def fg_snmp_open(row, see) -> Judged | None:
 def fg_any_any(row, see) -> Judged | None:
     if row["kind"] != "policy" or not row["on"]:
         return None
+    if row["unread_source"] and row["any_target"] and row["any_service"]:
+        raise NotProved("an address object was not in the text")
     wide = row["any_source"] and row["any_target"] and row["any_service"]
     return Judged(not wide, f"policy {row['number']} lets {'everything through' if wide else 'named things through'}")
 
@@ -316,10 +375,12 @@ def fg_any_any(row, see) -> Judged | None:
 def fg_open_inside(row, see) -> Judged | None:
     if row["kind"] != "policy" or not row["on"]:
         return None
-    if not row["any_source"]:
+    if not row["any_source"] and not row["unread_source"]:
         return Judged(True, f"policy {row['number']} names its sources")
     if not row["dangerous"]:
         return Judged(True, f"policy {row['number']} opens no administration, files or databases")
+    if row["unread_source"]:
+        raise NotProved("an address object was not in the text")
     return Judged(not row["outside"], f"policy {row['number']} lets {'the whole internet' if row['outside'] else 'an inner network'} reach {some(row['dangerous'])}")
 
 

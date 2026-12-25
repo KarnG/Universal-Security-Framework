@@ -221,8 +221,7 @@ def fact_account(row, see) -> dict:
 
 
 def fact_group(row, see) -> dict:
-    """The built-in groups have the same SID on every computer, so it cannot stand for one of them."""
-    return {"realm": f"host:{_host(see)}", "name": row["name"], **({} if row["sid"].startswith("S-1-5-32-") else {"sid": row["sid"]})}
+    return {"realm": f"host:{_host(see)}", "name": row["name"], "sid": row["sid"]}
 
 
 def _member(row, see) -> dict:
@@ -301,13 +300,34 @@ def _named(sid: str, see) -> str:
     return NAMES.get(sid) or (_own(see)[sid][0] if sid in _own(see) else known.get(sid, sid).removeprefix("WinNT://").replace("/", "\\"))
 
 
-def fact_rights(row, see) -> dict:
-    """The table takes owner, group and mode by number. A Windows list has none of them, so its content is told and the door stays a question."""
+def _flags(text: str) -> set[str]:
+    return {text[i:i + 2] for i in range(0, len(text), 2)}
+
+
+def fact_access(row, see) -> list[dict]:
+    """The list of a folder, entry by entry, as Windows reads it. One that cannot be followed is told in names and stays a question."""
     here = {"place": f"{_host(see)}:{_place(row['path'], see)}"}
     if row.maybe("failed"):
-        return {**here, "gap": f"Windows did not say who may open it: {row['failed']}"}
-    who = {_named(sid, see): None for allows, _, bits, sid in entries(row["sddl"]) if allows and bits & READ and not SERVICE.match(sid)}
-    return {**here, "gap": f"Windows rights decide there and were not followed. Its list lets in: {some(list(who)) or 'nobody'}"}
+        return [{**here, "gap": f"Windows did not say who may open it: {row['failed']}"}]
+    out = []
+    try:
+        for order, (allows, flags, bits, sid) in enumerate(entries(row["sddl"]), 1):
+            marks = _flags(flags)
+            out.append({**here, "order": order, "allow": allows, "sid": sid, "read": bool(bits & READ), "write": bool(bits & WRITE), "enter": bool(bits & 0x20), "inherited": "ID" in marks,
+                        "here": "IO" not in marks, "files": "OI" in marks, "change": bool(bits & TAKE), **_known(sid, see)})
+    except NotProved as error:
+        return [{**here, "gap": f"Windows rights decide there and were not followed: {error}"}]
+    return out or [{**here, "order": 1, "allow": False, "sid": "S-1-1-0", "read": True, "write": True, "enter": True, "inherited": False}]
+
+
+def _known(sid: str, see) -> dict:
+    """The name behind a SID, when this computer has said it. The two letters for a group of the domain stand for no SID of their own."""
+    name = _named(sid, see)
+    if name == sid:
+        return {}
+    if not sid.startswith("S-1-"):
+        return {"who": name, "kind": "group"}
+    return _who(name, sid, "either", see) if not is_everybody("", sid) and sid not in NAMES else {"who": name, "kind": "group"}
 
 
 # ---- checks: the system

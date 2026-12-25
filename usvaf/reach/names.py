@@ -11,9 +11,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import NamedTuple
 
-from usvaf.reach.tables import Row, Tables
+from usvaf.reach.tables import IPV6, Row, Tables, without_colons
 
 Group = tuple[str, str]     # realm, name
+BUILTIN = "S-1-5-32-"
 NUMBER = "#"                # in place of a realm: this group number is the first group of somebody who changed it
 
 
@@ -57,6 +58,8 @@ def leave(group: Group) -> str:
 def plain_address(name: str) -> str:
     """One way to write a name or an address: 2001:DB8:0:0::5 and 2001:db8::5 are the same, and so are ::ffff:10.0.0.5 and 10.0.0.5."""
     name = name.lower()
+    if name.endswith(IPV6):
+        name = name[:-len(IPV6)].replace("-", ":")
     if ":" not in name:
         return name
     try:
@@ -64,6 +67,50 @@ def plain_address(name: str) -> str:
     except ValueError:
         return name
     return str(address.ipv4_mapped or address)
+
+
+def _own_list(row: Row) -> set[str]:
+    """The addresses that the computer itself told. A row that only repeats where it was asked tells nothing of that kind."""
+    told = {plain_address(a) for a in row["addresses"]}
+    return set() if told <= {plain_address(row.get("reached") or "")} else told
+
+
+def one_computer(a: Row, b: Row) -> str:
+    """Are two systems that were read by themselves one computer? "yes", "perhaps: why", or "" for no.
+    An address alone proves little: two private networks may use the same one, containers do so everywhere, and some move between servers."""
+    if a["host"].lower() in map(str.lower, b.get("same_as") or ()) or b["host"].lower() in map(str.lower, a.get("same_as") or ()):
+        return "yes"
+    if a.get("at") == b.get("at") or (a.get("zone") and b.get("zone") and a["zone"] != b["zone"]):
+        return ""
+    at_a, at_b = plain_address(a.get("reached") or ""), plain_address(b.get("reached") or "")
+    has_a, has_b, keys = _own_list(a), _own_list(b), {a.get("key"), b.get("key")} - {None}
+    if len(keys) == 2 and a.get("key") and b.get("key"):
+        return ""
+    same_key = a.get("key") is not None and a.get("key") == b.get("key")
+    hit = bool(at_a and (at_a == at_b or at_a in has_b) or at_b and at_b in has_a)
+    if same_key and (hit or has_a and has_a == has_b):
+        return "yes"
+    if not hit:
+        return "perhaps: both have the same host key" if same_key and not (has_a and has_b) else ""
+    if (a.get("via") or "") != (b.get("via") or "") and not a.get("zone"):
+        return "perhaps: both have the same address, but they were reached through different jump hosts"
+    if at_a and has_b and at_a not in has_b or at_b and has_a and at_b not in has_a:
+        return "perhaps: an address of one leads to the other, but their own lists differ"
+    return "yes"
+
+
+def merged(rows: list[Row]) -> Row:
+    """Several products, or several targets, told about one computer. What only one of them knows counts, and a doubt about its accounts does too."""
+    if len(rows) == 1:
+        return rows[0]
+    out = {**rows[0], "names": list(dict.fromkeys(n for r in rows for n in r["names"])), "addresses": list(dict.fromkeys(a for r in rows for a in r["addresses"]))}
+    for name, how in (("serves_files", any), ("two_lists", any), ("own_accounts_only", all)):
+        said = [r[name] for r in rows if r.get(name) is not None]
+        out |= {name: how(said)} if said else {}
+    for name in ("release", "zone", "reached", "key", "via"):
+        out[name] = next((r[name] for r in rows if r.get(name)), None)
+    asks = list(dict.fromkeys(d for r in rows for d in r.get("asks") or ()))
+    return out | ({"asks": asks} if asks else {})
 
 
 class Computers:
@@ -75,20 +122,54 @@ class Computers:
         self.addresses: dict[str, list] = defaultdict(list)
         self.names: dict[str, set[str]] = defaultdict(set)
         self.doubtful: set[str] = set()
-        for row in tables.rows["host"]:
-            if not row.get("told"):
-                self._add(row, tables)
+        self.claims: dict[str, dict[str, None]] = defaultdict(dict)      # address -> every computer that has it
+        self.zones = {row["at"]: row["zone"] for row in tables.rows["host"] if row.get("zone") and row.get("at")}
+        self.perhaps: list[tuple[str, str, str]] = []       # two systems that may be one computer, and why
+        for row in self._read_once(tables):
+            self._add(row, tables)
         told = [row for row in tables.rows["host"] if row.get("told")]
         for row in told:
             self._add_told(row, told, tables)
         for row in tables.rows["mount"]:      # the name in a mount belongs to whoever has the address that it was mounted from
-            if row.get("address") and plain_address(row["address"]) in self.alias:
-                self.alias.setdefault(row["place"].partition(":")[0], self.alias[plain_address(row["address"])])
+            many = self.claimants(row["address"], self._teller(row)) if row.get("address") else []
+            if len(many) == 1:
+                self.alias.setdefault(row["place"].partition(":")[0], many[0])
+            elif many and row["place"].partition(":")[0] not in self.alias:
+                self._twice(tables, row["address"], many)
         for row in tables.gaps["host"]:
             if row.get("host"):
                 self._add({"names": [], "addresses": [], **{k: v for k, v in row.items() if v is not None}}, tables)
                 self.doubtful.add(row["host"].lower())
         self.order = {h: i for i, h in enumerate(self.rows)}
+        self._settle(tables)
+
+    def _read_once(self, tables: Tables) -> list[Row]:
+        """One row for each computer that was read by itself, also when the owner gave it as two targets."""
+        by_name: dict[str, list[Row]] = defaultdict(list)
+        for row in tables.rows["host"]:
+            if not row.get("told"):
+                by_name[row["host"].lower()].append(row)
+        rows = {name: merged(many) for name, many in by_name.items()}
+        clues: dict[str, list[str]] = defaultdict(list)          # only systems with something in common are compared
+        for name, row in rows.items():
+            for clue in {*map(plain_address, (row.get("reached") or "", *row["addresses"])), row.get("key") or "", *(f"={n.lower()}" for n in (name, *(row.get("same_as") or ())))} - {""}:
+                clues[clue].append(name)
+        first = {name: name for name in rows}
+        pairs = sorted({(a, b) for clue, many in clues.items() if len(many) <= 200 or clue.startswith("=") for i, a in enumerate(many) for b in many[i + 1:]})
+        for a, b in pairs:
+            said = one_computer(rows[a], rows[b])
+            if said == "yes" and first[a] != first[b]:
+                keep, gone = sorted((first[a], first[b]), key=lambda n: (not _own_list(rows[n]), list(rows).index(n)))
+                first = {name: keep if now == gone else now for name, now in first.items()}
+                tables.loose["targets that are one computer"].add(f"{a} and {b}")
+            elif said.startswith("perhaps"):
+                self.perhaps.append((a, b, said[9:]))
+                tables.loose["targets that may be one computer"].add(f"{a} and {b}: {said[9:]}")
+        out = []
+        for keep in dict.fromkeys(first.values()):
+            many = [keep, *(n for n in rows if first[n] == keep and n != keep)]
+            out.append(merged([rows[n] for n in many]) | {"names": list(dict.fromkeys([*many[1:], *(n for m in many for n in rows[m]["names"])]))})
+        return out
 
     def _add(self, row: Row, tables: Tables) -> None:
         host = row["host"].lower()
@@ -111,12 +192,65 @@ class Computers:
             if address not in self.addresses[host]:
                 self.addresses[host].append(address)
             self.alias.setdefault(str(address), host)
+            self.claims[str(address)].setdefault(host)
+
+    def zone(self, host: str) -> str:
+        return self.rows.get(host, {}).get("zone") or ""
+
+    def claimants(self, address: str, at: str = "") -> list[str]:
+        """Who has this address, as seen by the system that names it. Inside a zone of the owner its own computers come first."""
+        many = list(self.claims.get(plain_address(address), ()))
+        zone = self.zones.get(at, "")
+        return [h for h in many if self.zone(h) == zone] or [h for h in many if not zone or not self.zone(h)] if len(many) > 1 or zone else many
+
+    def holds(self, host: str, address: str, server: str) -> str:
+        """Does a computer that comes to `server` with this address have to be `host`? "yes", "perhaps", or "" for no."""
+        zone, theirs, others = self.zone(host), self.zone(server), [h for h in self.claims.get(address, ()) if h != host]
+        if zone and theirs and zone != theirs and not ipaddress.ip_address(address).is_global:
+            return "" if any(self.zone(h) == theirs for h in others) else "perhaps"
+        return "yes" if not others or zone and zone == theirs and all(self.zone(h) not in ("", zone) for h in others) else "perhaps"
+
+    def _settle(self, tables: Tables) -> None:
+        """A row that names a server by an address which several computers have. It is not known which one is meant, so it becomes a gap."""
+        keep = []
+        for row in tables.rows["mount"]:
+            server, _, path = row["place"].partition(":/")
+            many = self.claimants(server, self._teller(row))
+            if len(many) == 1:
+                row = {**row, "place": f"{many[0]}:/{path}"}
+            elif len(many) > 1:
+                self._twice(tables, server, many)
+                tables.gaps["mount"].append({**row, "servers": many, "gap": f"It mounts {row['place']}, and {' and '.join(many[:5])} have this address. Tell them apart with `zone` in targets.yaml"})
+                continue
+            keep.append(row)
+        tables.rows["mount"] = keep
+        for row in list(tables.rows["runs"]):
+            named, perhaps = [], []
+            for name in row.get("hosts") or ():
+                many = self.claimants(name, row["from"])
+                named += many if len(many) == 1 else [] if many else [name]
+                perhaps += [name] if len(many) > 1 else []
+            perhaps = [name for name in perhaps if not {self.find(n) for n in named} & set(self.claims[plain_address(name)])]
+            if row.get("hosts"):
+                row["hosts"] = named
+            for name in perhaps:
+                many = self.claimants(name, row["from"])
+                self._twice(tables, name, many)
+                tables.gaps["runs"].append({**row, "hosts": many, "places": None, "everything": None, "gap": f"It holds a computer with the address {name}, and {' and '.join(many[:5])} have this address"})
+
+    def _teller(self, row: Row) -> str:
+        """The target behind a mount row, whose field `at` is taken by the folder: the computer itself."""
+        return next((r["at"] for r in (self.rows.get(self.find(row["host"])),) if r), "")
+
+    @staticmethod
+    def _twice(tables: Tables, address: str, many: list[str]) -> None:
+        tables.loose["addresses that two machines have"].add(f"{address}: {', '.join(many[:5])}")
 
     def _add_told(self, row: Row, told: list[Row], tables: Tables) -> None:
         """A cloud, a hypervisor or a cluster speaks about a computer that may have been read itself. An address that both know joins them,
         then a name. Two machines of one cloud may have the same address, and a name may be a mere label: then nothing is joined."""
         heard = [plain_address(a) for a in row["addresses"]]
-        met = {self.alias[a] for a in heard if a in self.alias}
+        met = {host for a in heard for host in self.claimants(a, row.get("at") or "")}
         if len(met) > 1:        # an address that moves between two servers, or one that both have for themselves: more addresses in common decide
             shared = {host: sum(str(a) in heard for a in self.addresses[host]) for host in met}
             best = [host for host in met if shared[host] == max(shared.values())]
@@ -124,15 +258,24 @@ class Computers:
                 met = set(best)
             else:
                 tables.loose["addresses that two machines have"].add(f"{row['host']} may be {' or '.join(sorted(best))}")
+                self.perhaps += [(row["host"].lower(), host, "both have the same address, and so has another computer") for host in best]
                 self.doubtful |= {*best, row["host"].lower()}
         named = {self.alias[n.lower()] for n in (row["host"], *row["names"]) if n.lower() in self.alias}
         twice = {a for other in told if other["host"] != row["host"] and other.get("at") == row.get("at") for a in other["addresses"]} & set(row["addresses"])
+        if len(met) == 1 and not named & met and (self.rows[min(met)].get("via") or "") != (row.get("via") or "") and not self.rows[min(met)].get("zone"):
+            why = "both have the same address, but they were asked through different jump hosts, so these may be two networks"
+            self.perhaps.append((row["host"].lower(), min(met), why))
+            tables.loose["targets that may be one computer"].add(f"{row['host']} and {min(met)}: {why}")
+            self.doubtful |= {*met, row["host"].lower()}
+            self._add(row, tables)
+            return
         known = met or {host for host in named if not (self.addresses[host] and row["addresses"])}
         if len(known) == 1 and not twice:
             self._know(known.pop(), [row["host"], *row["names"]], row["addresses"], tables)
             return
         if twice and met:
             tables.loose["addresses that two machines have"].add(f"{row['host']} may be {min(met)}")
+            self.perhaps.append((row["host"].lower(), min(met), "both have the same address, and so has another machine of the same cloud"))
             self.doubtful |= {*met, row["host"].lower()}
         if row["host"].lower() in self.rows:        # two clusters both have a node1. Too many ways are shown rather than too few, and what was read about the first one stays
             tables.loose["names that two computers claim"].add(f"{row['host']}: one at {', '.join(row['addresses'][:3])}, and one that was read or told before")
@@ -147,7 +290,7 @@ class Computers:
 
     def place(self, place: str) -> str:
         server, _, path = place.partition(":")
-        return f"{self.find(server)}:{path}"
+        return f"{without_colons(self.find(server))}:{path}"
 
 
 class Names:
@@ -161,6 +304,7 @@ class Names:
         self.asleep: dict[str, int] = defaultdict(int)                    # realm -> accounts that are switched off there
         self.no_shell: dict[str, int] = defaultdict(int)
         self.sid: dict[str, tuple[str, str, str]] = {}                    # sid -> kind, realm, name
+        self.builtin: dict[tuple[str, str], str] = {}                     # realm, sid -> the name of a group that every Windows has
         self.gids: dict[Group, set[int]] = defaultdict(set)
         self.named: dict[tuple[str, int], set[str]] = defaultdict(set)    # realm, gid -> group names
         self.direct: dict[Group, list] = {}                               # people, inner groups
@@ -193,13 +337,13 @@ class Names:
     def _accounts(self) -> None:
         """The same name with the same number is one account. With another number it is somebody else."""
         rows = [*self.tables.rows["account"], *(r for r in self.tables.gaps["account"] if r.get("realm") and r.get("name"))]
-        rows.sort(key=lambda r: r["realm"].startswith("host:"))
+        rows.sort(key=lambda r: (r["realm"].startswith("host:"), r.get("uid") is None))
         found: dict[str, list[tuple[Person, int, list[str]]]] = defaultdict(list)
         for row in rows:
             name, uid, realm = row["name"], row.get("uid"), self.realm(row["realm"])
             same = next((f for f in found[name] if uid is not None and f[0].uid == uid), None)
             if same is None and uid is None:
-                same = next((f for f in found[name] if f[2] and not realm.startswith("host:") and realm in f[2]), None)
+                same = next((f for f in found[name] if realm in f[2]), None)
             if same is None:
                 person = Person(name, uid, name, asleep=True)
                 same = (person, self._new(person), [])
@@ -258,7 +402,9 @@ class Names:
             if row.get("gid") is not None:
                 self.gids[group].add(row["gid"])
                 self.named[group[0], row["gid"]].add(group[1])
-            if row.get("sid"):
+            if row.get("sid", "") and row["sid"].startswith(BUILTIN):         # the same SID on every computer
+                self.builtin[group[0], row["sid"]] = group[1]
+            elif row.get("sid"):
                 self.sid[row["sid"].upper()] = ("group", *group)
             if row.get("gap"):
                 self.holes[group].append(Question(f"Who is in the group {group[1]}? {row['gap']}", row["at"]))
@@ -472,13 +618,17 @@ class Names:
             self._cache[key] = Some(sure & self.real, maybe, tuple(open_))
         return self._cache[key]
 
-    def group_named(self, realm: str, name: str, look: Look = NOW) -> Some:
+    def _sids_only(self, realm: str) -> bool:
+        """Windows compares SIDs. The number that a group has for Unix means nothing to it."""
+        return realm.startswith("host:") and bool(self.computers.rows.get(realm[5:], {}).get("two_lists"))
+
+    def group_named(self, realm: str, name: str, look: Look = NOW, windows: bool = False) -> Some:
         """As sshd and sudo see it: the names of all groups that a person carries, the first group included."""
         parts = [self.members((r, name), look) for r in self.order(realm) if (r, name) in self.direct]
         parts = [self._swapped(p, realm) for p in parts]
         if not parts:
             return Some(0, self.all, (Question(f"Who is in the group {name}? It was not read.", realm),))
-        gids = {g for r in self.order(realm) for g in self.gids.get((r, name), ())}
+        gids = set() if windows or self._sids_only(realm) else {g for r in self.order(realm) for g in self.gids.get((r, name), ())}
         parts += [self.with_gid(realm, g, look) for g in gids]
         return Some(self._join(p.sure for p in parts), self._join(p.maybe for p in parts), tuple(dict.fromkeys(q for p in parts for q in p.open)))
 
@@ -488,13 +638,14 @@ class Names:
             return Some(self.real, self.all)
         if kind == "number":
             return self._numbered(realm, who, look)
+        windows = self._sids_only(realm)
         realm, name, known = self._by_sid(realm, who)
         kind = known or kind
         if kind == "group":
-            return self.group_named(realm, name, look)
+            return self.group_named(realm, name, look, windows)
         if kind == "either":
             if self.group(realm, name):
-                return self.group_named(realm, name, look)
+                return self.group_named(realm, name, look, windows)
             kind = "account" if any(name in self.account.get(r, ()) for r in self.order(realm)) else ""
         if kind != "account":
             return Some(0, self.all, (Question(f"What does {who} mean here?", realm),))
@@ -508,8 +659,19 @@ class Names:
         owner, group = self.by_uid.get(int(who), 0), self.with_gid(realm, int(who), look)
         return Some(owner & group.sure, owner | group.maybe, (Question(f"Is {who} the number of an account or of a group?", realm),))
 
+    def knows_sid(self, realm: str, sid: str) -> bool:
+        return sid in self.sid or (realm, sid) in self.builtin
+
+    def groups_of(self, realm: str, who: str) -> list[Group]:
+        """The group that a name or a SID means, and all groups inside it."""
+        realm, name, kind = self._by_sid(realm, who)
+        found = self.group(realm, name) if kind != "account" else None
+        return list(self.inside(found)) if found else []
+
     def _by_sid(self, realm: str, who: str) -> tuple[str, str, str]:
         """SMB compares SIDs. Names appear as DOMAIN\\NAME or NAME@DOMAIN, and Windows does not care about capital letters in them."""
+        if (realm, who) in self.builtin:
+            return realm, self.builtin[realm, who], "group"
         if who.upper() in self.sid:
             kind, realm, name = self.sid[who.upper()]
             return realm, name, kind

@@ -12,9 +12,12 @@
 
 host:        # a computer or a storage server
   must: {host: text, names: list, addresses: list}
-  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list, two_lists: yesno, told: yesno, release: text}
+  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list, two_lists: yesno, told: yesno, release: text,
+        reached: text, key: text, via: text, same_as: list}
              # own_accounts_only, asks: it asks no directory for names, or these realms. two_lists: an own account does not hide the same name of the directory (Windows)
              # told: a cloud, a hypervisor or a cluster says this about the computer. When it was read itself too, the row only adds to it. release: what it says it runs
+             # zone, reached, key, via, same_as: the core fills them in from targets.yaml and the sign-in: a network whose addresses other networks use too,
+             # the address where it was asked, its SSH host key, the jump host, and the targets that the owner calls the same computer
 account:
   must: {realm: text, name: text}
   may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}
@@ -44,7 +47,8 @@ job:         # a batch system starts programs as the person, without passing ssh
 
 volume:      # what a server exports or shares as one piece; `export` names its list of rules
   must: {place: text}
-  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text}     # the last: its name inside the storage system, which mirrors use. Two rows of one system with the same name are one folder, and NAME/folder lies inside NAME
+  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text, list_decides: yesno}     # list_decides: a bucket. Its files have no owner and no rights of folders, so whoever is on the list of `share` reads them
+             # known_as: its name inside the storage system, which mirrors use. Two rows of one system with the same name are one folder, and NAME/folder lies inside NAME
 export:      # one rule. First match decides, so `order` follows the product's own order
   must: {server: text, export: text, order: number, clients: list, read: list, write: list, root: yesno}
   may: {anonymous_uid: number}
@@ -54,8 +58,14 @@ mount:       # `always` for a fixed mount, `on use` for the automounter
 rights:      # owner, group and mode of one directory, and its ACL, as numbers
   must: {place: text, uid: number, gid: number, mode: number}
   may: {users: list, groups: list, group_obj: number, mask: number}
+access:      # one entry of a Windows access list (NTFS) on one folder or file, in the order of the list. A list without entries is one row that denies S-1-1-0
+  must: {place: text, order: number, allow: yesno, sid: text, read: yesno, write: yesno, enter: yesno, inherited: yesno}
+  may: {who: text, kind: text, here: yesno, files: yesno, change: yesno}
+             # sid: or the name, when the product shows only that. who, kind: what the product knows the SID as. here, files: `no` when the entry does not count for the folder itself, or not for the files in it
+             # change: may change this list or take the folder over, which leads to all rights
 share:       # one entry of an SMB share's list
   must: {server: text, share: text, place: text, who: text, kind: text, allow: yesno, may: text}
+  may: {realm: text, over: text}      # realm: where `who` is valid, when it is not a name that the server itself looks up. over: S3, when it is no SMB share. A bucket is s3:/NAME in AWS and SERVER:/s3/NAME elsewhere
 copy:        # snapshot, mirror, clone, backup
   must: {place: text, copy: text, kind: text}
   may: {of: text, to: text, mounted: yesno}      # both ends by `known_as`, when a system does not know where the other one mounts its end
@@ -71,7 +81,7 @@ admin:       # who administers a system
   may: {second_factor: yesno}
 runs:        # what a system holds in its hands: storage, hypervisor, backup, configuration, management_controller, scheduler
   must: {system: text, kind: text}
-  may: {hosts: list, places: list, everything: yesno}      # with a gap: these hosts and places perhaps
+  may: {hosts: list, places: list, everything: yesno, by_anybody_there: yesno}      # with a gap: these hosts and places perhaps. by_anybody_there: every program on this computer gets at these places, not only its administrators
 may_change:  # somebody who can change an account, a password, a group, a number, a home or a mount map
   must: {realm: text, who: text, kind: text, what: text, name: text, how: text}
 
@@ -82,7 +92,7 @@ asked:       # which kinds of ways were looked at. state: asked, none (the owner
 # The fourteen kinds of ways to a data set. A kind without an `asked` row counts as not asked.
 ways:
   nfs: file access over NFS
-  smb: file access over SMB
+  smb: file access over SMB, and over S3 to buckets
   snapshot: snapshots, which keep old rights
   copy: mirrors, clones and other copies
   backup: backup servers and what they hold

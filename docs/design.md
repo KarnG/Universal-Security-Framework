@@ -144,6 +144,12 @@ A set is a folder `sets/NAME` with `set.yaml` (`title`, `says`, `class`: a list)
 The tables and their fields are in `usvaf/reach/facts.yaml`. A row that could not be read completely carries
 `gap: "why"`. Which of the fourteen kinds of ways were asked is a table too (`asked`), so silence shows itself.
 
+- One computer given as two targets: `reach` joins them when the host key, an address, or `same_as: [NAME]` in `targets.yaml` says so. A clue that could mean two computers becomes a question.
+- Two networks of the owner with equal private addresses: give the targets of one of them `zone: NAME`. An address then means a computer of its own zone. Without `zone`, an address that two computers claim is a question and joins nothing.
+- `access` holds the entries of a Windows access list, by SID and in stored order. A `volume` with `list_decides` is opened only by that list and the rights of the share.
+- A bucket is a place too: `s3:/BUCKET` for AWS, `SERVER:/s3/BUCKET` for storage systems.
+- `runs` with `by_anybody_there` says that whoever may run programs on this machine holds its rights elsewhere, such as the role of a machine at AWS.
+
 ## Processes
 
 | Process | Has | Has not |

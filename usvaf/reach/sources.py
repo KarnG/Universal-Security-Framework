@@ -94,6 +94,8 @@ class Sources:
     def _realm(self, table: str, row: Row) -> str:
         if table == "may_change":
             return self.names.realm(row["realm"])
+        if row.get("realm"):
+            return self.names.realm(row["realm"])
         host = self.computers.find(row.get("host") or row.get("server") or row.get("system") or "")
         return f"host:{host}" if host in self.computers.order or table == "becomes" else ANY
 
@@ -188,6 +190,15 @@ class Sources:
         self._systems()
         self._keys()
         self._open()
+        self._perhaps_one()
+
+    def _perhaps_one(self) -> None:
+        """Two names that may be one computer: whoever rules the first may then rule the second."""
+        for pair in self.computers.perhaps:
+            for a, b in (pair[:2], pair[1::-1]):
+                gate = self.ask(f"Are {pair[0]} and {pair[1]} one computer? {pair[2][:1].upper()}{pair[2][1:]}. Say so with `same_as` in targets.yaml, or set them apart with `zone`.", b, "client_root")
+                for power in ("root", "ctl"):
+                    self.give((f"{power}:{a}",), f"{power}:{b}", "client_root", f"rules {a}, which may be {b}", None, gate)
 
     def _jobs(self) -> None:
         for row in self.rows["job"]:
@@ -250,6 +261,12 @@ class Sources:
         kinds: dict[str, set[str]] = defaultdict(set)
         for row in self.rows["runs"]:
             system = self.computers.find(row["system"])
+            if row.get("by_anybody_there"):
+                for place in row.get("places") or ():
+                    text = f"has a program on {system}, which may read {place}"
+                    self.join.offer(Offer(system, (), f"holds:{self.computers.place(place)}", "storage_admin", text, (row,)))
+                    self.give((f"root:{system}",), f"holds:{self.computers.place(place)}", "storage_admin", text, row)
+                continue
             kinds[system].add(row["kind"])
             self._holds(system, row)
         for row in self.gaps["runs"]:
@@ -431,7 +448,7 @@ class Sources:
         if not row.get("only_from"):
             self.join.step((f"key:{print_}",), there, "sudo_keys", text, (row,), tuple(gates), bits)
             return
-        near = [h for h in self.computers.order if any(self.exports._client("", c)[0] >> self.computers.order[h] & 1 for c in row["only_from"] if not c.startswith("!"))]
+        near = [h for h in self.computers.order if any(self.exports._client(host, c)[0] >> self.computers.order[h] & 1 for c in row["only_from"] if not c.startswith("!"))]
         if any(c.startswith("!") for c in row["only_from"]):
             near = []
         for origin in near[:200]:

@@ -3,10 +3,13 @@ is settled here with sets, so that a step built on it only ever adds.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from usvaf.reach.names import NOW, NUMBER, Look, Names, Question, Some
+from usvaf.reach.tables import Row
+from usvaf.shared import is_everybody
 
 SEARCH, READ = 1, 4
 ANY_NUMBER = NUMBER, "*"
@@ -139,6 +142,64 @@ class Folder:
         if between & self.names.no_number or not found:
             found.append(Question("Which user numbers do the accounts have whose number was not read?", self.realm))
         return tuple(dict.fromkeys(found))
+
+
+EVERY_SID = {"S-1-1-0", "S-1-5-11", "S-1-5-2", "S-1-5-15"}                  # Everyone, Authenticated Users, Network, This Organization
+AT_THE_SERVER = {"S-1-5-4", "S-1-5-14", "S-1-2-0", "S-1-2-1"}               # Interactive, remote desktop, Local, at the screen
+NOBODY_SID = re.compile(r"S-1-5-(32-546$|7$|6$|18$|19$|20$|8\d-|9\d-|21-.*-(501|514|515|516)$)|S-1-3-|S-1-15-")        # guests, computers, services, the owner's place holders
+
+
+def by_sid(names: Names, realm: str, row: Row, here: bool) -> Callable[[Look], Some]:
+    """Whom one entry of a Windows list means. `here`: they have a program on the computer itself. A group that holds nearly everybody
+    lets everybody in, but what is denied to it is not denied to everybody for certain."""
+    sid = row["sid"].upper()
+    if sid in EVERY_SID or sid in AT_THE_SERVER:
+        return lambda look: Some(names.real, names.all) if (sid in EVERY_SID and (sid != "S-1-5-2" or not here)) or (here and sid in AT_THE_SERVER) else Some(0, 0)
+    if NOBODY_SID.match(sid):
+        return lambda look: Some(0, 0)
+    if is_everybody(row.get("who") or "", sid):
+        question = Question(f"Who is not in the group {row.get('who') or sid}?", realm, "smb")
+        return lambda look: Some(names.real, names.all) if row["allow"] else Some(0, names.all, (question,))
+    who, kind = (sid if names.knows_sid(realm, sid) else row.get("who") or row["sid"]), row.get("kind") or "either"
+    return lambda look: names.meant(realm, who, kind, names_look(look))
+
+
+def windows_list(names: Names, realm: str, place: str, rows: list[Row], here: bool, repairs: dict[int, str], groups: frozenset, want: int) -> Gate:
+    """Who may read by a Windows access list. The entries count in their order: what an earlier one denies, no later one gives back.
+    Windows lets everybody pass the folders above (bypass traverse checking), so only the folder itself decides."""
+    parts = [(row, by_sid(names, realm, row, here), repairs.get(row["order"], "")) for row in rows if row["read"] or row.get("change")]
+
+    def view(look: Look, side: str) -> Some:
+        sure = maybe = 0
+        left, perhaps, open_ = names.real, names.all, {}
+        for row, who, repair in parts:
+            if row.get(side) is False or not row["read"] or (repair and repair in look.off):
+                continue
+            some = who(look)
+            open_.update(dict.fromkeys(some.open))
+            if row["allow"]:
+                sure, maybe = sure | left & some.sure, maybe | perhaps & some.maybe
+            else:
+                left, perhaps = left & ~some.maybe, perhaps & ~some.sure
+        return Some(sure, maybe, tuple(open_))
+
+    def decide(look: Look) -> Some:
+        shown = view(look, "here")
+        if want == READ:
+            out = shown
+        else:
+            files = view(look, "files")
+            names_only = shown.maybe & ~files.maybe
+            out = Some(files.sure, files.maybe | shown.maybe, (*files.open, *shown.open, *((Question(f"May those who see the list of {place} also read its files? Their rights are not in the list of the folder.", realm, "smb"),) if names_only else ())))
+        changes, asked = 0, []
+        for row, who, repair in parts:
+            if row.get("change") and row["allow"] and not (repair and repair in look.off):
+                more = who(look).maybe & ~out.maybe
+                if more:
+                    changes |= more
+                    asked.append(Question(f"Does {row.get('who') or row['sid']} still need the right to change who may open {place}? Whoever has it can let themselves in.", realm, "smb"))
+        return Some(out.sure, out.maybe | changes, tuple(dict.fromkeys((*out.open, *asked))))
+    return Gate(decide, frozenset(r for _, _, r in parts if r) | frozenset(f"leave:{r}/{n}" for r, n in groups if f"leave:{r}/{n}" in names.out), groups)
 
 
 def any_number(folders: list[Folder], fixed: int) -> Gate:

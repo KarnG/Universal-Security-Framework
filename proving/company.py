@@ -52,12 +52,32 @@ class Rule:
 
 
 @dataclass
+class Entry:
+    """One entry of a Windows access list, in the order in which it is stored. `files`: it also counts for the files in the folder."""
+    allow: bool
+    sid: str
+    read: bool = True
+    files: bool = True
+    inherited: bool = False
+
+
+@dataclass
+class WindowsServer:
+    name: str
+    address: str
+    groups: dict[str, tuple[str, list[str]]] = field(default_factory=dict)          # its own groups: name -> SID, SIDs of the members
+    shares: list[tuple[str, str, list[tuple[bool, str]]]] = field(default_factory=list)     # share, folder, allow and SID
+    folders: dict[str, list[Entry]] = field(default_factory=dict)
+
+
+@dataclass
 class World:
     accounts: dict[str, tuple[int, int]] = field(default_factory=dict)       # directory: name -> uid, gid
     disabled: set[str] = field(default_factory=set)
     noshell: set[str] = field(default_factory=set)
     groups: dict[str, tuple[int, list[str], list[str]]] = field(default_factory=dict)      # name -> gid, people, inner groups
     hosts: dict[str, Host] = field(default_factory=dict)
+    windows: dict[str, WindowsServer] = field(default_factory=dict)
     netgroups: dict[str, tuple[list[str], list[str]]] = field(default_factory=dict)
     folders: dict[str, Folder] = field(default_factory=dict)
     volumes: dict[str, tuple[str | None, bool, bool]] = field(default_factory=dict)        # place -> export, snapshots visible, encrypted
@@ -79,7 +99,7 @@ class World:
 
 def facts(w: World) -> dict[str, list[dict]]:
     f: dict[str, list[dict]] = {name: [] for name in ("host account group member netgroup ssh_rule gate key_login becomes job volume export mount rights share copy secret open admin "
-                                                      "runs may_change asked").split()}
+                                                      "runs may_change asked access").split()}
     for name, (uid, gid) in w.accounts.items():
         f["account"].append({"realm": DIRECTORY, "name": name, "uid": uid, "gid": gid, "sid": f"S-1-5-21-7-{uid}", "active": name not in w.disabled, "person": True, "shell": name not in w.noshell})
     for name, (gid, people, inner) in w.groups.items():
@@ -90,16 +110,18 @@ def facts(w: World) -> dict[str, list[dict]]:
     for h in w.hosts.values():
         _host_facts(f, h)
     f["job"] = [{"scheduler": s, "queue": q, "who": who, "groups": groups, "everyone": everyone, "hosts": hosts} for s, q, who, groups, everyone, hosts in w.queues]
-    f["volume"] = [{"place": p, "export": e, "snapshots_visible": s, "encrypted": c} for p, (e, s, c) in w.volumes.items()]
+    f["volume"] += [{"place": p, "export": e, "snapshots_visible": s, "encrypted": c} for p, (e, s, c) in w.volumes.items()]
     f["export"] = [{"server": s, "export": e, "order": i + 1, "clients": r.clients, "read": r.read, "write": [], "root": r.root} for (s, e), rules in w.exports.items() for i, r in enumerate(rules)]
     f["rights"] = [{"place": p, "uid": n.uid, "gid": n.gid, "mode": n.mode, **({"users": [list(u) for u in n.users], "groups": [list(g) for g in n.groups], "group_obj": n.group_obj, "mask": n.mask}
                                                                                if n.mask is not None else {})} for p, n in w.folders.items()]
-    f["share"] = [{"server": s, "share": n, "place": p, "who": who, "kind": k, "allow": a, "may": "read"} for s, n, p, who, k, a in w.shares]
+    f["share"] += [{"server": s, "share": n, "place": p, "who": who, "kind": k, "allow": a, "may": "read"} for s, n, p, who, k, a in w.shares]
     f["copy"] = [{"place": p, "copy": c, "kind": k} for p, c, k in w.copies]
     f["secret"] = [{"place": p, "kind": k, "locked": lock, "fingerprint": fp, "opens": o} for p, k, lock, fp, o in w.secrets]
     f["open"] = [{"host": h, "port": port, "service": "files", "gives": gives, "seen": "a list", "places": places} for h, port, gives, places in w.services]
-    f["admin"] = [{"system": s, "who": who, "kind": k, "how": "a role", "second_factor": second} for s, who, k, second in w.admins]
-    f["runs"] = [{"system": s, "kind": k, "hosts": hosts, "places": places, "everything": everything} for s, k, hosts, places, everything in w.systems]
+    for one in w.windows.values():
+        _windows_facts(f, one)
+    f["admin"] += [{"system": s, "who": who, "kind": k, "how": "a role", "second_factor": second} for s, who, k, second in w.admins]
+    f["runs"] += [{"system": s, "kind": k, "hosts": hosts, "places": places, "everything": everything} for s, k, hosts, places, everything in w.systems]
     f["may_change"] = [{"realm": DIRECTORY, "who": who, "kind": k, "what": what, "name": name, "how": "a rule of the directory"} for who, k, what, name in w.changes]
     f["asked"] = [{"way": way, "about": "*", "state": "asked" if _there(w, way) else "none"} for way in WAYS]
     for rows in f.values():
@@ -107,6 +129,18 @@ def facts(w: World) -> dict[str, list[dict]]:
             row.setdefault("at", "practice")
             row["asked"] = f"question {n}"
     return f
+
+
+def _windows_facts(f: dict, one: WindowsServer) -> None:
+    realm = f"host:{one.name}"
+    f["host"].append({"host": one.name, "names": [f"{one.name}.corp.example"], "addresses": [one.address], "serves_files": True, "two_lists": True, "asks": [DIRECTORY]})
+    f["group"] += [{"realm": realm, "name": n, "sid": sid} for n, (sid, _) in one.groups.items()]
+    f["member"] += [{"realm": realm, "group": n, "who": sid, "kind": "either"} for n, (_, members) in one.groups.items() for sid in members]
+    f["admin"] += [{"system": one.name, "who": sid, "kind": "either", "how": "in the group Administrators", "second_factor": False} for sid in one.groups["Administrators"][1]]
+    f["runs"].append({"system": one.name, "kind": "storage", "hosts": [one.name]})
+    f["volume"] += [{"place": top, "export": None, "snapshots_visible": False} for top in {top for _, top, _ in one.shares}]
+    f["share"] += [{"server": one.name, "share": n, "place": top, "who": "Everyone" if sid == "S-1-1-0" else sid, "kind": "everyone" if sid == "S-1-1-0" else "either", "allow": a, "may": "read"} for n, top, rows in one.shares for a, sid in rows]
+    f["access"] += [{"place": p, "order": i, "allow": e.allow, "sid": e.sid, "read": e.read, "write": False, "enter": e.read, "files": e.files, "inherited": e.inherited} for p, rows in one.folders.items() for i, e in enumerate(rows, 1)]
 
 
 def _host_facts(f: dict, h: Host) -> None:
@@ -125,8 +159,8 @@ def _host_facts(f: dict, h: Host) -> None:
 
 def _there(w: World, way: str) -> bool:
     kinds, copies, hosts = {s[1] for s in w.systems}, {c[2] for c in w.copies}, w.hosts.values()
-    return bool({"nfs": w.exports, "smb": w.shares, "snapshot": any(v[1] for v in w.volumes.values()) or "snapshot" in copies, "copy": copies & {"mirror", "clone"}, "backup": "backup" in copies | kinds,
-                 "storage_admin": "storage" in kinds, "client_root": any(h.sudo for h in hosts) or w.admins, "sudo_keys": any(h.sudo or h.keys for h in hosts), "job": w.queues, "open_service": w.services,
+    return bool({"nfs": w.exports, "smb": w.shares or w.windows, "snapshot": any(v[1] for v in w.volumes.values()) or "snapshot" in copies, "copy": copies & {"mirror", "clone"}, "backup": "backup" in copies | kinds,
+                 "storage_admin": "storage" in kinds or w.windows, "client_root": any(h.sudo for h in hosts) or w.admins or w.windows, "sudo_keys": any(h.sudo or h.keys for h in hosts), "job": w.queues, "open_service": w.services,
                  "account_change": w.changes, "hypervisor": "hypervisor" in kinds, "management_controller": "management_controller" in kinds, "config_server": "configuration" in kinds}[way])
 
 
@@ -136,7 +170,7 @@ def wanted(w: World) -> dict:
 
 GONE_QUIETLY = ["rights", "ssh_rule", "volume", "export", "host"]      # tables where the other facts show that a row is missing
 CUT_SHORT = {"account": ["realm"], "group": ["realm", "name"], "member": ["realm", "group"], "netgroup": ["realm", "netgroup"], "ssh_rule": ["host"], "gate": ["host"], "key_login": ["host"],
-             "becomes": ["host"], "job": [], "volume": ["place"], "export": ["server"], "mount": ["host"], "rights": ["place"], "share": ["server"], "copy": ["place", "kind"], "secret": [],
+             "becomes": ["host"], "job": [], "volume": ["place"], "export": ["server"], "mount": ["host"], "rights": ["place"], "access": ["place"], "share": ["server"], "copy": ["place", "kind"], "secret": [],
              "open": ["host"], "admin": ["system"], "runs": ["system"], "may_change": ["realm"], "host": ["host"]}
 OF_ONE_KIND = {"smb": "share", "job": "job", "open_service": "open", "account_change": "may_change"}
 
@@ -195,7 +229,7 @@ class Play:
         self.moved = True
         while self.moved:
             self.moved = False
-            for turn in (self.sign_in, self.become, self.submit, self.administer, self.look_at_files, self.use_services, self.change_directory):
+            for turn in (self.sign_in, self.become, self.submit, self.administer, self.lead_windows, self.look_at_files, self.use_services, self.change_directory):
                 turn()
         return self
 
@@ -328,14 +362,39 @@ class Play:
                 self.get("rules", system)
             if system not in self.has["rules"]:
                 continue
-            for h in self.w.hosts if everything and kind not in ("storage", "backup") else hosts:
+            for h in [*self.w.hosts, *self.w.windows] if everything and kind not in ("storage", "backup") else hosts:
                 self.get("disk" if kind in ("storage", "backup") else "root", h)
             for place in places:
                 self.get("holds", place)
             if everything and kind in ("storage", "backup"):
                 self.get("holds", "*")
-        for system in self.has["rules"] & set(self.w.hosts):
+        for system in self.has["rules"] & {*self.w.hosts, *self.w.windows}:
             self.get("root", system)
+
+    # -- Windows: the access token, and the list that is read from the top (AccessCheck in the Windows documentation)
+
+    def token(self, one: WindowsServer, name: str) -> set[str]:
+        """The SIDs that a colleague carries who comes over the network: the own one, all groups, and those of everybody. A number for Unix changes none of them."""
+        out = {f"S-1-5-21-7-{1000 + NAMES.index(name)}", "S-1-1-0", "S-1-5-11", "S-1-5-2"} | {f"S-1-5-21-8-{self.w.groups[g][0]}" for g in self.groups_in_directory(name)}
+        return out | {sid for sid, members in one.groups.values() if out & set(members)}
+
+    def tokens(self, one: WindowsServer) -> list[set[str]]:
+        return [self.token(one, name) for realm, name in self.has["password"] if not realm and name in self.w.accounts and self.alive(name)]
+
+    def lead_windows(self) -> None:
+        for one in self.w.windows.values():
+            if any("S-1-5-32-544" in token for token in self.tokens(one)):
+                self.get("root", one.name)
+
+    def over_windows(self, one: WindowsServer, place: str) -> bool:
+        for token in self.tokens(one):
+            for _, top, rows in one.shares:
+                stops = any(sid in token for allow, sid in rows if not allow)
+                if self.below(place, top) and not stops and any(sid in token for allow, sid in rows if allow):
+                    first = next((e for e in one.folders[place] if e.read and e.files and e.sid in token), None)
+                    if first and first.allow:
+                        return True
+        return False
 
     # -- files
 
@@ -408,6 +467,8 @@ class Play:
         server = place.split(":")[0]
         if server in self.has["root"] | self.has["disk"] or any(h == "*" or self.below(place, h) or self.below(h, place) for h in self.has["holds"]):
             return True
+        if server in self.w.windows:
+            return self.over_windows(self.w.windows[server], place)
         volume = self.volume(place)
         if volume and ((kind == "snapshot" and not self.w.volumes[volume][1]) or (kind == "backup" and self.w.volumes[volume][2])):
             return False
@@ -601,6 +662,7 @@ def some_world(seed: int) -> World:
         w.hosts[name] = _some_host(r, w, name, i)
     _some_storage(r, w)
     _some_systems(r, w)
+    _some_windows(random.Random(seed + 1_000_000), w)
     for d in w.data:
         d["may"] = [f"group:{r.choice(GROUPS)}"] + ([f"account:{r.choice(list(w.accounts))}"] if r.random() < 0.5 else [])
     return w
@@ -692,6 +754,25 @@ def _some_copy(r: random.Random, w: World, source: str, copy: str, kind: str) ->
         w.volumes["files01:/vault"] = ("vault", False, r.random() < 0.4)
         w.exports["files01", "vault"] = _some_rules(r, w)
         w.folders["files01:/vault"] = Folder(0, 100, 0o755)
+
+
+def _some_windows(r: random.Random, w: World) -> None:
+    """In half of the companies: a Windows server with one share, a folder with pay data in it, lists that deny, groups in groups, and SIDs that nobody knows."""
+    if r.random() < 0.5:
+        return
+    person, group = lambda: f"S-1-5-21-7-{r.choice(list(w.accounts.values()))[0]}", lambda: f"S-1-5-21-8-{r.choice(list(w.groups.values()))[0]}"
+    one = WindowsServer("win01", "10.20.3.30")
+    one.groups = {"Administrators": ("S-1-5-32-544", [r.choice([person, group])()] if r.random() < 0.4 else []), "Readers": ("S-1-5-21-9-1005", [person(), group()] if r.random() < 0.6 else [])}
+    anybody = lambda: r.choice([person, group, group, lambda: "S-1-5-21-9-1005", lambda: "S-1-1-0", lambda: "S-1-5-11"])()  # noqa: E731
+    top = "win01:/D:/Office"
+    one.shares = [("office", top, [(True, r.choice(["S-1-1-0", "S-1-1-0", anybody()]))] + ([(False, person())] if r.random() < 0.2 else []))]
+    for place in (top, f"{top}/Pay"):
+        rows = [Entry(False, r.choice([person, group, lambda: "S-1-5-32-546"])(), r.random() < 0.8) for _ in range(r.choice([0, 0, 1]))]
+        rows += [Entry(True, r.choice([anybody, anybody, lambda: "S-1-3-0", lambda: "S-1-5-21-66-66"])(), r.random() < 0.8, r.random() < 0.9) for _ in range(r.choice([0, 1, 2]))]
+        above = [Entry(e.allow, e.sid, e.read, e.files, True) for e in one.folders.get(top, []) if r.random() < 0.7] if place != top else []
+        one.folders[place] = [*rows, *above, Entry(True, "S-1-5-18"), Entry(True, "S-1-5-32-544")]
+    w.windows[one.name] = one
+    w.data.append({"id": "pay", "title": "Pay", "owner": "asha", "places": [f"{top}/Pay"], "may": ["group:hr"]})
 
 
 def _some_systems(r: random.Random, w: World) -> None:
