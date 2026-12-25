@@ -74,7 +74,7 @@ Key of a finding: `sha256(asset | class | object)`, first 12 hex digits. `object
 adapter: linux
 title: Linux
 for: [rhel, sles, ubuntu, debian]   # classes of targets; every adapter that serves one of a target's classes runs
-over: ssh                           # ssh, rest, ldap, aws, cloudstack, sql, snmp, service, file
+over: ssh                           # ssh, rest, ldap, aws, cloudstack, snmp, service, file
 sign_in: [key]                      # kinds of credentials that work
 pages: none                         # how a list ends must be said: {rows:, next:, count:} or none
 values:                             # what may fill a <name>: letters, length, nothing else

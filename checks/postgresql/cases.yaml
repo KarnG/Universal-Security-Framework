@@ -1,0 +1,42 @@
+# A healthy server: what PostgreSQL 16.16 of Ubuntu 24.04 answered to these questions through psql 16.16, with invented names and addresses.
+target:
+  name: db1
+healthy:
+  sockets: |
+    total 4
+    srwxrwxrwx 1 postgres postgres  0 Dec 25 14:26 .s.PGSQL.5432
+    -rw------- 1 postgres postgres 75 Dec 25 14:26 .s.PGSQL.5432.lock
+  server:
+    '5432': |
+      {"number" : 160016, "version" : "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)", "listen" : "10.20.0.11", "ssl" : "on", "password_encryption" : "scram-sha-256", "log_connections" : "on", "data" : "/var/lib/postgresql/16/main"}
+  rules:
+    '5432': |
+      [{"line" : 1, "type" : "local", "database" : ["all"], "user" : ["usvaf"], "address" : "none", "netmask" : "none", "method" : "peer", "map" : "", "broken" : false}, {"line" : 2, "type" : "local", "database" : ["all"], "user" : ["all"], "address" : "none", "netmask" : "none", "method" : "peer", "map" : "", "broken" : false}, {"line" : 3, "type" : "local", "database" : ["replication"], "user" : ["all"], "address" : "none", "netmask" : "none", "method" : "peer", "map" : "", "broken" : false}, {"line" : 4, "type" : "hostssl", "database" : ["projects"], "user" : ["app"], "address" : "10.20.0.0", "netmask" : "255.255.255.0", "method" : "scram-sha-256", "map" : "", "broken" : false}, {"line" : 5, "type" : "host", "database" : ["projects"], "user" : ["app"], "address" : "10.20.0.0", "netmask" : "255.255.255.0", "method" : "reject", "map" : "", "broken" : false}]
+  roles:
+    '5432': |
+      [{"name" : "postgres", "superuser" : true, "login" : true, "create_role" : true, "first" : true, "reads" : true, "writes" : true, "runs" : true}, {"name" : "usvaf", "superuser" : false, "login" : true, "create_role" : false, "first" : false, "reads" : false, "writes" : false, "runs" : false}, {"name" : "app", "superuser" : false, "login" : true, "create_role" : false, "first" : false, "reads" : false, "writes" : false, "runs" : false}]
+  passwords:
+    '5432': |
+      [{"name":"postgres","kind":"none"},
+       {"name":"usvaf","kind":"none"},
+       {"name":"app","kind":"scram-sha-256"}]
+  slots:
+    '5432': |
+      [{"name" : "standby1", "active" : true, "type" : "physical"}]
+  databases:
+    '5432': |
+      [{"name" : "postgres", "server" : "5432/postgres"}, {"name" : "projects", "server" : "5432/projects"}, {"name" : "template1", "server" : "5432/template1"}]
+  schemas:
+    5432/postgres: |
+      [{"name" : "pg_catalog", "everybody_creates" : false}, {"name" : "public", "everybody_creates" : false}, {"name" : "information_schema", "everybody_creates" : false}, {"name" : "usvaf", "everybody_creates" : false}]
+    5432/projects: |
+      [{"name" : "pg_catalog", "everybody_creates" : false}, {"name" : "public", "everybody_creates" : false}, {"name" : "information_schema", "everybody_creates" : false}]
+    5432/template1: |
+      [{"name" : "pg_catalog", "everybody_creates" : false}, {"name" : "public", "everybody_creates" : false}, {"name" : "information_schema", "everybody_creates" : false}]
+  functions:
+    5432/postgres: |
+      []
+    5432/projects: |
+      [{"name" : "next_job()", "owner" : "postgres", "as_owner" : true, "path" : true, "language" : "sql", "trusted" : true}]
+    5432/template1: |
+      []
