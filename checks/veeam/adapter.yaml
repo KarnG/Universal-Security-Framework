@@ -1,0 +1,231 @@
+# Veeam Backup & Replication 13.0.1 or newer, through its REST API in revision 1.3-rev1, which later versions keep. Every question is a GET. A POST opens the session, another one ends it.
+# Fields: the maker's OpenAPI description (every server has it under /swagger), as the open package veeam-br 1.2.0 carries it. Holes: veeam.com/kb4948 and kb4934.
+# Version 12 does not know this revision and refuses the sign-in, so nothing is judged as fine there.
+# Not told by this interface: whether two people must agree before backups are deleted (four eyes), who is in a local group of the server, and what a role of the company's own may do.
+adapter: veeam
+title: Veeam Backup & Replication
+for: [veeam, veeam-backup]
+over: rest
+port: 9419
+sign_in: [basic]
+session: {begin: /api/oauth2/token, send: {grant_type: password, username: <user>, password: <password>}, as: form, get: body.access_token, use: "Authorization: Bearer", end: /api/oauth2/logout, with: {x-api-version: 1.3-rev1}}
+pages: {rows: data, count: pagination.total, skip: skip}
+calm: {per_second: 5, seconds: 60}
+account: An account of the backup server with the role Backup Viewer, marked as service account because the interface cannot answer a second factor. When the server refuses it the list of users, those checks stay not proved.
+
+ask:
+  info:         {ask: /api/v1/serverInfo, pages: none}
+  settings:     {ask: /api/v1/security/settings, pages: none}
+  users:        {ask: /api/v1/security/users}
+  repositories: {ask: /api/v1/backupInfrastructure/repositories}
+  pools:        {ask: /api/v1/backupInfrastructure/scaleOutRepositories}
+  jobs:         {ask: /api/v1/jobs}
+  states:       {ask: /api/v1/jobs/states}
+  backups:      {ask: /api/v1/backups}
+  objects:      {ask: /api/v1/backupObjects}
+  config:       {ask: /api/v1/configBackup, pages: none}
+  practices:    {ask: /api/v1/securityAnalyzer/bestPractices, as: practices, pages: none}
+
+tables:
+  people: {each: users, from: [info]}
+
+facts:
+  host:    {each: info}
+  account: {each: people}
+  admin:   {each: people, from: [settings]}
+  runs:    {each: info, from: [objects]}
+
+ways:
+  backup: [info, settings, users, objects]
+
+checks:
+  VBR-ADMIN-PASSWORD:
+    each: people
+    from: [settings]
+    object: "{who}"
+    class: admin.password_only
+    weight: high
+    says: somebody who may restore or administer backups signs in with a password alone. Backups hold the files of every machine
+    want: a second factor for everybody with a role that does more than look
+    fix: "Turn on multi-factor authentication under Users and Roles, give people a role by name instead of a group, and take the service mark from accounts of people."
+    breaks: "Scripts that sign in with these names. Give each script a service account with the smallest role."
+    confirm: "Users and Roles in the console"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {users: ['"isServiceAccount": false, "mfaEnabled": true', '"isServiceAccount": false, "mfaEnabled": false']}
+    also:
+      - {what: switched off for all, change: {settings: ['true', 'false']}, want: fail}
+      - {what: a service account, change: {users: ['"isServiceAccount": false, "mfaEnabled": true', '"isServiceAccount": true, "mfaEnabled": true']}, want: fail}
+      - {what: a reader who may restore from now on, change: {users: ['"roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Backup Viewer", "isBuiltIn": true}], "isServiceAccount": false, "mfaEnabled": false', '"roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Restore Operator", "isBuiltIn": true}], "isServiceAccount": false, "mfaEnabled": false']}, want: fail}
+      - {what: a group, change: {users: ['"type": "InternalUser", "comment": "mara"', '"type": "InternalGroup", "comment": "mara"']}, want: fail}
+      - {what: an identity provider, change: {users: ['"type": "InternalUser", "comment": "mara"', '"type": "ExternalUser", "comment": "mara"']}, want: not proved}
+  VBR-SAME-DIRECTORY:
+    each: people
+    object: "{who}"
+    class: backup.same_directory
+    weight: medium
+    says: an account of the company's directory administers the backups. Whoever takes over the directory first makes a restore impossible and then asks for money
+    want: administrators of backups with accounts that only the backup server knows
+    fix: "Make a local account for this person with a second factor, give it the role, and take the role from the account of the directory."
+    breaks: "The person signs in with another name and password from then on."
+    confirm: "Users and Roles in the console"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {users: ['VBR1\\mara', 'CORP\\mara']}
+    also:
+      - {what: a reader from the directory who administers from now on, change: {users: ['"roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Backup Viewer", "isBuiltIn": true}], "isServiceAccount": false, "mfaEnabled": false', '"roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Backup Administrator", "isBuiltIn": true}], "isServiceAccount": false, "mfaEnabled": false']}, want: fail}
+  VBR-SAME-DOMAIN:
+    each: info
+    from: [practices]
+    object: "server"
+    class: backup.server_in_domain
+    weight: high
+    says: the backup server belongs to the domain that it backs up, so an administrator of the domain is administrator of the backups
+    want: a backup server in a workgroup or in a domain of its own for management
+    fix: "Move the server out of the production domain with the guide of the maker, or build a new one beside it."
+    breaks: "Jobs that sign in with accounts of the domain need stored accounts. Plan a day for it."
+    confirm: "Security and Compliance Analyzer in the console"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {practices: ['"type": "BackupServerInProductionDomain", "status": "OK"', '"type": "BackupServerInProductionDomain", "status": "Violation"']}
+    also:
+      - {what: the analyzer has never run, change: {practices: ['"type": "BackupServerInProductionDomain", "status": "OK"', '"type": "BackupServerInProductionDomain", "status": "None"']}, want: not proved}
+      - {what: somebody hid the warning, change: {practices: ['"type": "BackupServerInProductionDomain", "status": "OK"', '"type": "BackupServerInProductionDomain", "status": "Suppressed"']}, want: fail}
+  VBR-NO-LOCKED-COPY:
+    each: info
+    from: [repositories, pools, backups, practices]
+    may_miss: [pools.capacityTier, repositories.repository.immutabilityMode]
+    object: "server"
+    class: backup.no_locked_copy
+    weight: high
+    says: no backup is safe from an administrator, so whoever becomes one deletes them all before the ransom note
+    want: one copy that nobody can delete for some weeks, in a hardened repository, or a bucket with object lock
+    fix: "Add a hardened repository or a bucket with object lock and let a copy job write there. Or use tapes that lie in a cupboard."
+    breaks: "Nothing. The space cannot be freed before the days are over, so plan for it."
+    confirm: "Backup Infrastructure, Backup Repositories, and there the number of days"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {repositories: ['"makeRecentBackupsImmutableDays": 30', '"makeRecentBackupsImmutableDays": 0'], practices: ['"type": "ImmutableOrOfflineMediaPresence", "status": "OK"', '"type": "ImmutableOrOfflineMediaPresence", "status": "Violation"']}
+    also:
+      - {what: the locked repository holds nothing, change: {backups: ['"repositoryId": "30000000-0000-0000-0000-000000000002"', '"repositoryId": "30000000-0000-0000-0000-000000000001"'], practices: ['"type": "ImmutableOrOfflineMediaPresence", "status": "OK"', '"type": "ImmutableOrOfflineMediaPresence", "status": "Violation"']}, want: fail}
+      - {what: the product knows of tapes, change: {repositories: ['"makeRecentBackupsImmutableDays": 30', '"makeRecentBackupsImmutableDays": 0']}, want: not proved}
+      - {what: a pool that is locked, change: {backups: ['"repositoryId": "30000000-0000-0000-0000-000000000002"', '"repositoryId": "30000000-0000-0000-0000-000000000009"']}, want: pass}
+  VBR-LOCK-SHORT:
+    each: repositories
+    empty: na
+    may_miss: [repositories.repository.immutabilityMode, repositories.bucket.immutability.immutabilityMode]
+    object: "{name}"
+    class: backup.short_lock
+    weight: medium
+    says: backups can be deleted again after less than two weeks, and intruders often stay longer than that before they strike
+    want: a lock of two weeks or more, 30 days is a good start
+    fix: "Raise the number of days in the settings of the repository."
+    breaks: "Nothing. The space is freed later."
+    confirm: "Backup Infrastructure, Backup Repositories, and there the number of days"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {repositories: ['"makeRecentBackupsImmutableDays": 30', '"makeRecentBackupsImmutableDays": 7']}
+    also:
+      - {what: a bucket, change: {repositories: ['"daysCount": 30', '"daysCount": 3']}, want: fail}
+      - {what: as long as the retention says, change: {repositories: ['"makeRecentBackupsImmutableDays": 30', '"makeRecentBackupsImmutableDays": 0, "immutabilityMode": "RetentionSettings"']}, want: pass}
+  VBR-ONE-PLACE:
+    each: info
+    from: [practices]
+    object: "server"
+    class: backup.one_place
+    weight: high
+    says: there is no second copy of the backups, so one broken or stolen storage takes them all
+    want: a copy in another place
+    fix: "Add a backup copy job to a repository in another building or with a provider."
+    breaks: "Nothing. It needs a line that can carry it."
+    confirm: "Security and Compliance Analyzer in the console"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {practices: ['"type": "ContainBackupCopies", "status": "OK"', '"type": "ContainBackupCopies", "status": "Violation"']}
+  VBR-JOB-PLAIN:
+    each: jobs
+    empty: na
+    may_miss: [jobs.storage.advancedSettings, jobs.target.advancedSettings]
+    object: "{name}"
+    class: backup.not_encrypted
+    weight: medium
+    says: the files of this backup are not encrypted, so whoever copies them from the repository, or steals a disk or tape, reads everything
+    want: encryption in every job, with a password that also lies in a safe
+    fix: "Turn on encryption in the job (Storage, Advanced, Storage). Keep the password outside of the backup server."
+    breaks: "The next backup is a full one. Without the password nobody can restore on another server."
+    confirm: "the job, Storage, Advanced, Storage"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {jobs: ['"encryption": {"isEnabled": true, "note": 1}', '"encryption": {"isEnabled": false}']}
+    also:
+      - {what: a job that copies, change: {jobs: ['"encryption": {"isEnabled": true, "note": 2}', '"encryption": {"isEnabled": false}']}, want: fail}
+      - {what: a kind of job that keeps its settings elsewhere, change: {jobs: ['"type": "VSphereBackup"', '"type": "BackupCopy"']}, want: not proved}
+  VBR-JOB-NOT-VERIFIED:
+    each: jobs
+    empty: na
+    may_miss: [jobs.storage.advancedSettings, jobs.target.advancedSettings]
+    object: "{name}"
+    class: backup.not_verified
+    weight: low
+    says: nothing reads these backups again, so a damaged one shows itself on the day it is needed
+    want: a health check every month, and a trial restore every few months
+    fix: "Turn on the health check in the job (Storage, Advanced, Maintenance). SureBackup starts machines from their backups as a trial."
+    breaks: "Nothing. The check takes time on the repository."
+    confirm: "the job, Storage, Advanced, Maintenance"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {jobs: ['"backupHealth": {"isEnabled": true, "note": 1}', '"backupHealth": {"isEnabled": false}']}
+  VBR-JOB-STOPPED:
+    each: states
+    empty: na
+    may_miss: [states.lastRun]
+    object: "{name}"
+    class: backup.too_old
+    weight: high
+    says: this job makes no backups: its last run failed or is more than a week old
+    want: a job that runs and reports when it fails
+    fix: "Open the last session of the job and repair what it names. Turn on messages by mail."
+    breaks: "Nothing."
+    confirm: "the job, Statistics"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {states: ['"lastResult": "Success"', '"lastResult": "Failed"']}
+    also:
+      - {what: it ran long ago, change: {states: ['2026-12-24T22:00:07', '2026-12-01T22:00:07']}, want: fail}
+      - {what: it never ran, change: {states: ['"lastRun": "2026-12-24T22:00:07.123+01:00", ', '']}, want: fail}
+      - {what: it runs just now for the first time, change: {states: ['"lastResult": "Success"', '"lastResult": "None"']}, want: not proved}
+  VBR-CONFIG-BACKUP:
+    each: config
+    may_miss: [config.lastSuccessfulBackup.lastSuccessfulTime]
+    object: "configuration"
+    class: backup.settings_not_saved
+    weight: medium
+    says: the settings of the backup server are not saved in a way that brings it back quickly after a loss
+    want: a daily encrypted backup of the configuration on another computer
+    fix: "Turn on the configuration backup with encryption, and put it on a repository that is not this server."
+    breaks: "Nothing."
+    confirm: "Configuration Backup in the main menu"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {config: ['"encryption": {"isEnabled": true', '"encryption": {"isEnabled": false']}
+    also:
+      - {what: switched off, change: {config: ['{"isEnabled": true, "backup', '{"isEnabled": false, "backup']}, want: fail}
+      - {what: long ago, change: {config: ['2026-12-24T10', '2026-11-24T10']}, want: fail}
+  VBR-ANALYZER:
+    each: practices
+    object: "{type}"
+    class: backup.server_not_hardened
+    weight: low
+    says: the product's own analyzer found a setting of the backup server that helps an intruder
+    want: every line of the analyzer good, or a written reason why not
+    fix: "Open the Security and Compliance Analyzer and follow the link of this line."
+    breaks: "It depends on the line. Remote desktop and remote registry are often still in use by administrators."
+    confirm: "Security and Compliance Analyzer in the console"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {practices: ['"type": "RemoteRegistryDisabled", "status": "OK"', '"type": "RemoteRegistryDisabled", "status": "Violation"']}
+    also:
+      - {what: it could not be looked at, change: {practices: ['"type": "RemoteRegistryDisabled", "status": "OK"', '"type": "RemoteRegistryDisabled", "status": "UnableToCheck"']}, want: not proved}
+  VBR-KNOWN-HOLES:
+    each: info
+    object: "version"
+    class: system.known_holes
+    weight: high
+    says: the maker has published holes of this build with which small accounts get stored passwords and run programs on the backup server
+    want: 13.1.2 (build 13.1.2.57) or newer; 13.0.3 repairs only a part (veeam.com/kb4948)
+    fix: "Install the current version with the guide of the maker, after a backup of the configuration."
+    breaks: "Jobs stop during the update. Agents and proxies are updated after it."
+    confirm: "Help, About in the console"
+    tried: {on: the fields of the maker's API description as the package veeam-br 1.2.0 carries them, grade: example, date: 2026-12-25}
+    broken_by: {info: ['13.2.0.193', '13.1.1.18']}
+    also:
+      - {what: only partly repaired, change: {info: ['13.2.0.193', '13.0.3.63']}, want: fail}

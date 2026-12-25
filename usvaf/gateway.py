@@ -184,7 +184,7 @@ def follow_link(question: Question, line: str, mark: str, base: str = "") -> str
     """The line for the next page. A product names it as a link or as a mark that goes into one more parameter."""
     if len(mark) > 4000 or not mark.isprintable():
         raise Denied("odd_page", "the link to the next page is odd")
-    how = question.pages.get("mark") or question.pages.get("number")
+    how = question.pages.get("mark") or question.pages.get("number") or question.pages.get("skip")
     if question.over == "aws":
         service, operation, *rest = line.split(" ", 2)
         return f"{service} {operation} {json.dumps({**json.loads(rest[0] if rest else '{}'), str(how): mark})}"

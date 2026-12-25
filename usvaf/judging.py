@@ -233,7 +233,7 @@ def read(question: Question, raw: dict | None, functions: dict[str, Any]) -> tup
         said = dig(json.loads(raw["bodies"][-1]), count)
         if "number" in question.pages and said is None and not rows:
             return [], ""
-        if type(said) is not int or said < len(rows) or (len(raw["bodies"]) == 1 or "number" in question.pages) and said != len(rows):
+        if type(said) is not int or said < len(rows) or (len(raw["bodies"]) == 1 or {"number", "skip"} & set(question.pages)) and said != len(rows):
             return rows, "the list is not as long as the answer says"
     return rows, ""
 
@@ -251,7 +251,7 @@ def next_page(question: Question, raw: dict | None) -> str:
         return ""
     try:
         value: Any = json.loads(raw["bodies"][-1])
-        if "number" in question.pages:
+        if {"number", "skip"} & set(question.pages):
             return _next_number(question, raw["bodies"], value)
         for part in question.pages["next"].split("."):
             value = value.get(part) if isinstance(value, dict) else None
@@ -261,10 +261,10 @@ def next_page(question: Question, raw: dict | None) -> str:
 
 
 def _next_number(question: Question, bodies: list[str], last: Any) -> str:
-    """For a product that numbers its pages and says how many rows there are. An empty page ends it, whatever the number says."""
+    """For a product that says how many rows there are, and numbers its pages or wants to know how many rows to skip. An empty page ends it, whatever the number says."""
     count, page = dig(last, question.pages["count"]), dig(last, question.pages["rows"])
     seen = sum(len(rows) for body in bodies if isinstance(rows := dig(json.loads(body), question.pages["rows"]), list))
-    return str(len(bodies) + 1) if page and type(count) is int and seen < count else ""
+    return str(seen if "skip" in question.pages else len(bodies) + 1) if page and type(count) is int and seen < count else ""
 
 
 def _nothing_there(question: Question, body: str) -> bool:

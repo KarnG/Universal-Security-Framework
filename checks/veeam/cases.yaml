@@ -1,0 +1,39 @@
+# A healthy server in the form of the maker's API description, with invented names. `note` and `comment` are no fields of the product, they only tell the rows apart. No real one has answered yet.
+target: {name: vbr1}
+healthy:
+  info: |
+    {"vbrId": "20000000-0000-0000-0000-000000000001", "name": "VBR1", "buildVersion": "13.2.0.193", "patches": [], "databaseVendor": "PostgreSql", "platform": "Windows"}
+  settings: |
+    {"mfaEnabled": true}
+  users: |
+    {"data": [{"id": "40000000-0000-0000-0000-000000000001", "name": "VBR1\\mara", "type": "InternalUser", "comment": "mara", "roles": [{"id": "10000000-0000-0000-0000-000000000001", "name": "Veeam Backup Administrator", "isBuiltIn": true}], "isServiceAccount": false, "mfaEnabled": true},
+     {"id": "40000000-0000-0000-0000-000000000002", "name": "CORP\\jonas", "type": "InternalUser", "roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Backup Viewer", "isBuiltIn": true}], "isServiceAccount": false, "mfaEnabled": false},
+     {"id": "40000000-0000-0000-0000-000000000003", "name": "VBR1\\scan", "type": "InternalUser", "roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Backup Viewer", "isBuiltIn": true}], "isServiceAccount": true, "mfaEnabled": false}], "pagination": {"total": 3, "count": 3, "skip": 0, "limit": 200}}
+  repositories: |
+    {"data": [{"id": "30000000-0000-0000-0000-000000000001", "name": "disk", "description": "", "type": "WinLocal", "hostId": "60000000-0000-0000-0000-000000000001", "repository": {"path": "E:\\Backups", "taskLimitEnabled": true, "maxTaskCount": 4}},
+     {"id": "30000000-0000-0000-0000-000000000002", "name": "vault", "description": "", "type": "LinuxHardened", "hostId": "60000000-0000-0000-0000-000000000002", "repository": {"path": "/backups", "makeRecentBackupsImmutableDays": 30}},
+     {"id": "30000000-0000-0000-0000-000000000003", "name": "bucket", "description": "", "type": "S3Compatible", "bucket": {"bucketName": "copies", "folderName": "vbr", "immutability": {"isEnabled": true, "daysCount": 30}}}], "pagination": {"total": 3, "count": 3, "skip": 0, "limit": 200}}
+  pools: |
+    {"data": [{"id": "30000000-0000-0000-0000-000000000009", "name": "pool", "performanceTier": {"performanceExtents": [{"id": "30000000-0000-0000-0000-000000000001", "name": "disk", "status": ["Normal"]}]}, "capacityTier": {"isEnabled": true, "copyPolicyEnabled": true, "movePolicyEnabled": false, "extents": [{"id": "30000000-0000-0000-0000-000000000003"}]}}], "pagination": {"total": 1, "count": 1, "skip": 0, "limit": 200}}
+  jobs: |
+    {"data": [{"id": "70000000-0000-0000-0000-000000000001", "name": "machines", "type": "VSphereBackup", "isDisabled": false, "storage": {"backupRepositoryId": "30000000-0000-0000-0000-000000000001", "advancedSettings": {"backupHealth": {"isEnabled": true, "note": 1}, "storageData": {"compressionLevel": "Optimal", "encryption": {"isEnabled": true, "note": 1}}}}},
+     {"id": "70000000-0000-0000-0000-000000000002", "name": "copy", "type": "BackupCopy", "isDisabled": false, "mode": "Immediate", "target": {"backupRepositoryId": "30000000-0000-0000-0000-000000000002", "advancedSettings": {"backupHealth": {"isEnabled": true, "note": 2}, "storageData": {"compressionLevel": "Optimal", "encryption": {"isEnabled": true, "note": 2}}}}}], "pagination": {"total": 2, "count": 2, "skip": 0, "limit": 200}}
+  states: |
+    {"data": [{"id": "70000000-0000-0000-0000-000000000001", "name": "machines", "type": "VSphereBackup", "status": "Inactive", "lastRun": "2026-12-24T22:00:07.123+01:00", "lastResult": "Success", "repositoryId": "30000000-0000-0000-0000-000000000001", "objectsCount": 2},
+     {"id": "70000000-0000-0000-0000-000000000002", "name": "copy", "type": "BackupCopy", "status": "Running", "lastRun": "2026-12-24T23:10:00.5+01:00", "lastResult": "Warning", "repositoryId": "30000000-0000-0000-0000-000000000002", "objectsCount": 2}], "pagination": {"total": 2, "count": 2, "skip": 0, "limit": 200}}
+  backups: |
+    {"data": [{"id": "80000000-0000-0000-0000-000000000001", "jobId": "70000000-0000-0000-0000-000000000001", "name": "machines", "platformName": "VMware", "creationTime": "2026-11-01T22:00:00+01:00", "repositoryId": "30000000-0000-0000-0000-000000000001", "repositoryName": "disk"},
+     {"id": "80000000-0000-0000-0000-000000000002", "jobId": "70000000-0000-0000-0000-000000000002", "name": "copy", "platformName": "VMware", "creationTime": "2026-11-01T23:00:00+01:00", "repositoryId": "30000000-0000-0000-0000-000000000002", "repositoryName": "vault"}], "pagination": {"total": 2, "count": 2, "skip": 0, "limit": 200}}
+  objects: |
+    {"data": [{"id": "90000000-0000-0000-0000-000000000001", "name": "files1", "type": "VM", "platformName": "VMware", "restorePointsCount": 14}, {"id": "90000000-0000-0000-0000-000000000002", "name": "wiki.corp.example", "type": "VM", "platformName": "VMware", "restorePointsCount": 14}], "pagination": {"total": 2, "count": 2, "skip": 0, "limit": 200}}
+  config: |
+    {"isEnabled": true, "backupRepositoryId": "30000000-0000-0000-0000-000000000002", "restorePointsToKeep": 10, "lastSuccessfulBackup": {"lastSuccessfulTime": "2026-12-24T10:00:12.1+01:00", "sessionId": "a0000000-0000-0000-0000-000000000001"}, "encryption": {"isEnabled": true, "passwordId": "b0000000-0000-0000-0000-000000000001"}}
+  practices: |
+    {"data": [{"id": "50000000-0000-0000-0000-000000000000", "bestPractice": "BackupServerInProductionDomain", "type": "BackupServerInProductionDomain", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000001", "bestPractice": "ImmutableOrOfflineMediaPresence", "type": "ImmutableOrOfflineMediaPresence", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000002", "bestPractice": "ContainBackupCopies", "type": "ContainBackupCopies", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000003", "bestPractice": "MfaEnabledInBackupConsole", "type": "MfaEnabledInBackupConsole", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000004", "bestPractice": "RemoteRegistryDisabled", "type": "RemoteRegistryDisabled", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000005", "bestPractice": "RemoteDesktopServiceDisabled", "type": "RemoteDesktopServiceDisabled", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000006", "bestPractice": "HardenedRepositorySshDisabled", "type": "HardenedRepositorySshDisabled", "status": "OK", "group": "Product"},
+     {"id": "50000000-0000-0000-0000-000000000007", "bestPractice": "TrafficEncryptionEnabled", "type": "TrafficEncryptionEnabled", "status": "OK", "group": "Product"}], "pagination": {"total": 8, "count": 8, "skip": 0, "limit": 200}}
