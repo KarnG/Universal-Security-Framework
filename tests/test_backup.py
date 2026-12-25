@@ -7,7 +7,8 @@ from test_hypervisor import names, office
 from test_storage import CHECKS, facts_of
 
 from usvaf import cases
-from usvaf.judging import Bench, functions_of
+from usvaf.gateway import follow_link
+from usvaf.judging import Bench, functions_of, next_page, read
 from usvaf.manifest import load
 
 KEEPERS = ("account:root@pam at pbs1", "account:mara@pbs at pbs1")
@@ -94,3 +95,72 @@ def test_pbs_the_sender_reads_its_own_backups_and_no_others():
 
 def test_pbs_a_role_that_nobody_knows_is_not_silence():
     assert "Night" in verdict("proxmox_backup", "PBS-ADMIN-PASSWORD", acl=(JONAS, JONAS.replace("DatastoreAudit", "Night shift")))
+
+
+# ---- Veeam Backup & Replication
+
+BOSS = ("account:mara at vbr1",)
+LOOKER = '"name": "CORP\\\\jonas", "type": "InternalUser", "roles": [{"id": "10000000-0000-0000-0000-000000000004", "name": "Veeam Backup Viewer"'
+
+
+def veeam(*pairs: tuple, **more) -> dict:
+    change: dict = {}
+    for question, pair in pairs:
+        change.setdefault(question, []).append(pair)
+    return office("veeam", server="files1", change=change, administrators=BOSS, **more)
+
+
+def as_role(name: str) -> tuple:
+    return "users", (LOOKER, LOOKER.replace("Veeam Backup Viewer", name))
+
+
+def test_veeam_nobody_else_gets_in():
+    said = veeam()
+    assert said["people"] == [], said
+
+
+@pytest.mark.parametrize("name", ["Veeam Backup Administrator", "Veeam Restore Operator", "Restore Operator"])
+def test_veeam_whoever_may_restore_reads_the_files(name):
+    assert names(veeam(as_role(name))) == ["jonas"]
+
+
+def test_veeam_a_group_of_the_directory():
+    said = veeam(("users", (LOOKER, LOOKER.replace("jonas", "vm-admins").replace("InternalUser", "InternalGroup").replace("Backup Viewer", "Restore Operator"))))
+    assert names(said) == ["dana"], said
+
+
+def test_veeam_a_machine_that_is_not_in_the_backups_stays_closed():
+    assert veeam(as_role("Veeam Restore Operator"), ("objects", ('"name": "files1"', '"name": "files7"')))["people"] == []
+
+
+@pytest.mark.parametrize("name", ["Veeam Backup Operator", "Night shift"])
+def test_veeam_a_role_of_which_nobody_knows_what_it_may_is_a_question(name):
+    said = veeam(as_role(name))
+    assert said["people"] == [] and said["possible"], said
+
+
+def test_veeam_a_share_in_the_backups():
+    """A folder that is backed up over NFS, and one over SMB, whose folder nobody can tell from its name."""
+    row = ('"name": "files1", "type": "VM", "platformName": "VMware"', '"name": "%s", "type": "Share", "platformName": "UnstructuredData"')
+    assert names(veeam(as_role("Veeam Restore Operator"), ("objects", (row[0], row[1] % "files1:/projects")))) == ["jonas"]
+    said = veeam(as_role("Veeam Restore Operator"), ("objects", (row[0], row[1] % r"\\\\files1\\projects")))
+    assert said["people"] == [] and said["possible"], said
+
+
+def test_veeam_an_unknown_repository_is_not_called_locked():
+    assert "not known here how" in verdict("veeam", "VBR-NO-LOCKED-COPY", repositories=('"type": "LinuxHardened"', '"type": "ExaGrid"'))
+
+
+def test_veeam_the_newer_and_the_older_form_of_the_analyzers_list():
+    assert "member of the production domain" in verdict("veeam", "VBR-SAME-DOMAIN", practices=[('{"data": [', '{"items": ['), ('"BackupServerInProductionDomain", "status": "OK"', '"BackupServerInProductionDomain", "status": "Violation"')])
+    assert "practices" in verdict("veeam", "VBR-SAME-DOMAIN", practices=('"total": 8', '"total": 9'))
+
+
+def test_a_list_is_followed_by_the_number_of_rows_that_were_seen():
+    question = load(CHECKS / "veeam").questions["users"]
+    first, last = ('{"data": [{"name": "a"}, {"name": "b"}], "pagination": {"total": 3}}', '{"data": [{"name": "c"}], "pagination": {"total": 3}}')
+    mark = next_page(question, cases.ok(first))
+    assert mark == "2" and follow_link(question, question.line, mark) == "/api/v1/security/users?skip=2"
+    assert next_page(question, {**cases.ok(first), "bodies": [first, last]}) == ""
+    assert read(question, {**cases.ok(first), "bodies": [first, last]}, {}) == ([{"name": "a"}, {"name": "b"}, {"name": "c"}], "")
+    assert "not as long" in read(question, {**cases.ok(first), "bodies": [first, '{"data": [], "pagination": {"total": 3}}']}, {})[1]

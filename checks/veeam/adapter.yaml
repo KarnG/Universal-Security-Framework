@@ -91,7 +91,8 @@ checks:
   VBR-NO-LOCKED-COPY:
     each: info
     from: [repositories, pools, backups, practices]
-    may_miss: [pools.capacityTier, repositories.repository.immutabilityMode]
+    excused_by: [practices]
+    may_miss: [pools.capacityTier, repositories.bucket.immutability.immutabilityMode, repositories.repository.immutabilityMode]
     object: "server"
     class: backup.no_locked_copy
     weight: high
@@ -174,7 +175,7 @@ checks:
     object: "{name}"
     class: backup.too_old
     weight: high
-    says: this job makes no backups: its last run failed or is more than a week old
+    says: this job makes no backups, because its last run failed or is more than a week old
     want: a job that runs and reports when it fails
     fix: "Open the last session of the job and repair what it names. Turn on messages by mail."
     breaks: "Nothing."
