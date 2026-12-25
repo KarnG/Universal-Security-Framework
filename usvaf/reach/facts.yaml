@@ -11,7 +11,7 @@
 
 host:        # a computer or a storage server
   must: {host: text, names: list, addresses: list}
-  may: {zone: text, serves_files: yesno}
+  may: {zone: text, serves_files: yesno, own_accounts_only: yesno}      # the last: it asks no directory for names
 account:
   must: {realm: text, name: text}
   may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}

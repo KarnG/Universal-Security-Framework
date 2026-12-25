@@ -3,12 +3,13 @@
 A read-only security check for a company's infrastructure. Name the data that matters. The program shows what is weak,
 what lies open, and who can reach that data although they should not, as far as it asked. What it could not check stands on top.
 
-**State: under construction.** One way works from end to end: Linux servers over SSH and open ports without a login, with one
+**State: under construction.** One way works from end to end: Linux servers over SSH, LDAP directories, and open ports without a login, with one
 page at the end. Not for real use yet. What works and is tested:
 
 | Part | What it does |
 |---|---|
-| `checks/linux/` | 14 checks over SSH: accounts, sudo, sshd, keys, exports, files that everybody may change. Tried on Ubuntu 24.04 |
+| `checks/linux/` | 15 checks over SSH: accounts, sudo, sshd, keys, exports, files that everybody may change. Tried on Ubuntu 24.04 |
+| `checks/ldap/` | 9 checks of accounts, groups, groups of computers and sudo rules in a directory. Tried on OpenLDAP 2.6 |
 | `checks/services/`, `usvaf/asking/` | 48 questions to open ports without a login, 58 checks |
 | `usvaf/reach/` | who can reach your data, and which repairs close the ways |
 | `usvaf/truth.py`, `judging.py`, `cases.py` | turn answers into fail, pass, not proved, does not apply. A missing answer never becomes a pass |

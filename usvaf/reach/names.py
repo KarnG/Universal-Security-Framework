@@ -231,7 +231,9 @@ class Names:
         """The directories that a computer asks, and those of which nobody knows whether it asks them."""
         if host not in self._uses:
             own = self.account.get(f"host:{host}")
-            if not own:
+            if self.computers.rows.get(host, {}).get("own_accounts_only"):
+                self._uses[host] = [], []
+            elif not own:
                 self._uses[host] = (self.dirs, []) if len(self.dirs) < 2 else ([], self.dirs)
             else:
                 sure = [d for d in self.dirs if any(self.account[d].get(n, 0) & b for n, b in own.items()) or self._mentions(host, d)]

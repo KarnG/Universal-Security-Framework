@@ -6,6 +6,7 @@ import base64
 import fnmatch
 import hashlib
 import ipaddress
+import json
 import re
 import struct
 
@@ -21,38 +22,48 @@ WAY_OUT = {"sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh", "fish", "su", "sud
 # ---- readers
 
 
-def read_sudo_rules(raw: str) -> list[dict]:
-    """One row for each command of each rule. sudo prints the tags once, and they hold for the commands after them."""
-    if re.search(r"^User \S+ is not allowed to run sudo on ", raw, re.M):
-        return []
-    head, found, body = raw.partition("may run the following commands on ")
-    if not found:
-        raise Odd("no list of rules")
-    free = bool(re.search(r"!authenticate\b", head))
-    out = []
-    for line in body.split("\n")[1:]:
-        if not line.strip():
-            continue
-        fits = re.fullmatch(r"\s+\(([^)]*)\) (.*)", line)
-        if not fits:
-            raise Odd("a line that is no rule")
-        users, _, _ = fits[1].partition(":")
-        password = not free
-        for command in _split(fits[2]):
-            while tag := re.match(r"([A-Z_]+): ?", command):
-                password = {"NOPASSWD": False, "PASSWD": True}.get(tag[1], password)
-                command = command[tag.end():]
-            if not command:
-                raise Odd("a rule without a command")
-            out.append({"rule": f"({fits[1]}) {'' if password else 'NOPASSWD: '}{command}", "as": [u.strip() for u in users.split(",")], "password": password, "command": command})
+def read_sudoers(raw: str) -> list[dict]:
+    """One row for each person and command of each rule, from `cvtsudoers -f json -e`, where every alias is already filled in."""
+    try:
+        data = json.loads(raw)
+        free, free_for = _without_password(data.get("Defaults", []))
+        out = []
+        for spec in data["User_Specs"]:
+            hosts = [_thing(host) for host in spec["Host_List"]]
+            people = [_thing(user) for user in spec["User_List"]]
+            for part in spec["Cmnd_Specs"]:
+                option = next((o["authenticate"] for o in reversed(part.get("Options", [])) if "authenticate" in o), None)
+                users = [_thing(user)[1] for user in part.get("runasusers", [{"username": "root"}])]
+                for command in part["Commands"]:
+                    text = ("!" if command.get("negated") else "") + command["command"]
+                    for kind, who, no in people:
+                        password = option if option is not None else not (free or who in free_for)
+                        out.append({"who": who, "kind": kind, "negated": no, "hosts": [list(host) for host in hosts], "as": users, "password": password, "command": text,
+                                    "rule": f"({', '.join(users)}) {'' if password else 'NOPASSWD: '}{text}"})
+    except (ValueError, KeyError, TypeError, AttributeError):
+        raise Odd("rules in a form that we do not know") from None
     if not out:
-        raise Odd("a list without rules")
+        raise Odd("a file without rules")
     return out
 
 
-def _split(text: str) -> list[str]:
-    """Commands are parted by a comma and a blank. A comma inside a command is written with a backslash."""
-    return [part.replace("\\,", ",").strip() for part in re.split(r"(?<!\\), ", text)]
+def _thing(entry: dict) -> tuple[str, str, bool]:
+    """Kind, name, and whether it is an exception."""
+    kind, name = next((k, v) for k, v in entry.items() if k != "negated")
+    return kind, str(name), bool(entry.get("negated"))
+
+
+def _without_password(defaults: list[dict]) -> tuple[bool, set[str]]:
+    """Whether `Defaults !authenticate` holds for everybody, or for whom."""
+    everybody, some = False, set()
+    for entry in defaults:
+        for option in entry.get("Options", []):
+            if "authenticate" in option:
+                if "Binding" not in entry:
+                    everybody = not option["authenticate"]
+                elif not option["authenticate"]:
+                    some |= {_thing(who)[1] for who in entry["Binding"]}
+    return everybody, some
 
 
 def read_match_lines(raw: str) -> list[dict]:
@@ -169,10 +180,16 @@ def read_access_list(raw: str) -> list[dict]:
 # ---- facts
 
 
+def _own_only(see) -> bool:
+    """Whether this computer knows only the names in its own files. `sss` alone does not say that a directory stands behind it."""
+    lookup = see.one("lookup")
+    return all(set(re.sub(r"\[[^]]*\]", " ", lookup[what]).split()) <= {"files", "compat", "systemd", "db", "altfiles"} for what in ("passwd", "group"))
+
+
 def fact_host(row, see) -> dict:
     addresses = [part["local"] for card in see.some("addresses") for part in card["addr_info"] if part["scope"] == "global"]
     name = row["w0"]
-    return {"host": see.one("target")["name"], "names": sorted({name, name.split(".")[0]}), "addresses": addresses, "serves_files": bool(see.some("exports"))}
+    return {"host": see.one("target")["name"], "names": sorted({name, name.split(".")[0]}), "addresses": addresses, "serves_files": bool(see.some("exports")), "own_accounts_only": _own_only(see)}
 
 
 def _here(see) -> str:
@@ -227,7 +244,7 @@ def fact_ssh_rule(row, see) -> dict | None:
     """The general rule. With Match lines it does not hold for everybody, so each account is asked for by its name."""
     here = see.one("target")["name"]
     if see.all("matches"):
-        if _by_user_only(see) and set(see.one("lookup")["passwd"].split()) <= {"files", "compat", "systemd"}:
+        if _by_user_only(see) and _own_only(see):
             return None
         return {"host": here, "gap": "sshd has rules for some addresses or people (Match), which were not followed to their end"}
     return {"host": here, "password": _passwords(row), "key": row["pubkeyauthentication"] == "yes", "root": row["permitrootlogin"], **_lists(row)}
@@ -256,11 +273,52 @@ def fact_key_login(row, see) -> dict:
 fact_key_login_two = fact_key_login
 
 
-def fact_becomes(row, see) -> list[dict]:
-    command = row["command"]
+def _on_this_computer(row, see) -> bool:
+    """Whether a sudo rule holds here. The last entry that fits decides, as in sudo itself."""
+    name, holds = see.one("name")["w0"].lower(), False
+    if not re.fullmatch(r"[a-z0-9_.-]+", name) or len(list(see.one("name"))) != 1:
+        raise NotProved("the computer did not say its name")
+    addresses = [ipaddress.ip_address(part["local"]) for card in see.all("addresses") for part in card["addr_info"]]
+    for kind, host, negated in row["hosts"]:
+        if kind == "hostname":
+            fits = host == "ALL" or fnmatch.fnmatchcase(name, host.lower()) or fnmatch.fnmatchcase(name.split(".")[0], host.lower()) or host.lower().split(".")[0] == name.split(".")[0]
+        elif kind == "networkaddr":
+            network = ipaddress.ip_network(host, strict=False)
+            fits = any(address in network for address in addresses if address.version == network.version)
+        else:
+            raise NotProved(f"a sudo rule names computers through a {kind}, which was not followed")
+        holds = not negated if fits else holds
+    return holds
+
+
+SUDO_KIND = {"username": "account", "usergroup": "group", "userid": "number", "usergid": "number"}
+
+
+def fact_becomes(row, see) -> list[dict] | None:
+    if row["who"] == "root" or not _on_this_computer(row, see) or row["command"].startswith("!"):
+        return None
+    if row["negated"] or row["kind"] not in SUDO_KIND:
+        raise NotProved("a sudo rule names people in a way that was not followed (a netgroup, a group from elsewhere, or an exception)")
+    who, kind, command = row["who"], SUDO_KIND[row["kind"]], row["command"]
+    if row["kind"] == "usergid":
+        who, kind = next(((group["name"], "group") for group in see.all("groups") if str(group["gid"]) == who), (who, kind))
+    if kind == "group" and _own_only(see) and not see.all("groups", name=who):
+        return None         # the usual rule for a group that this computer does not have
     full = command == "ALL" or _program(command) in {"sh", "bash", "dash", "zsh", "ksh", "su"}
-    return [{"host": see.one("target")["name"], "who": row["asked_for.name"], "kind": "account", "as": "root" if user in ("ALL", "root", "#0") else user, "password": row["password"], "full": full,
-             "rule": f"{row['asked_for.name']}: {row['rule']}"[:300]} for user in row["as"]]
+    return [{"host": see.one("target")["name"], "who": "" if who == "ALL" else who, "kind": "everyone" if who == "ALL" else kind, "as": "root" if user in ("ALL", "root", "#0") else user,
+             "password": row["password"], "full": full, "rule": f"{_who(row)}: {row['rule']}"[:300]} for user in row["as"]]
+
+
+def fact_becomes_elsewhere(row, see) -> dict | None:
+    """sudo may also take rules from the directory. The file does not show those."""
+    if set((row.maybe("sudoers") or "files").split()) <= {"files"}:
+        return None
+    raise NotProved("sudo also takes rules from the directory here, and those were not joined with this computer")
+
+
+def _who(row) -> str:
+    sign = {"usergroup": "%", "usergid": "%#", "userid": "#", "netgroup": "+", "nonunixgroup": "%:"}.get(row["kind"], "")
+    return sign + row["who"]
 
 
 def _place(see, path: str) -> str:
@@ -354,17 +412,25 @@ def _as_root(row) -> bool:
     return bool({"ALL", "root", "#0"} & set(row["as"]))
 
 
+def _concerns(row, see) -> bool:
+    return row["who"] != "root" and not row["negated"] and not row["command"].startswith("!") and _on_this_computer(row, see)
+
+
 def lnx_sudo_no_password(row, see) -> Judged | None:
-    if row["asked_for.name"] == "root":
+    if not _concerns(row, see):
         return None
     everything = row["command"] == "ALL" or _program(row["command"]) in WAY_OUT
     return Judged(row["password"] or not everything or not _as_root(row), row["rule"])
 
 
 def lnx_sudo_way_out(row, see) -> Judged | None:
-    if row["asked_for.name"] == "root" or row["command"] == "ALL":
+    if row["command"] == "ALL" or not _concerns(row, see):
         return None
-    return Judged(row["command"].startswith("!") or not _as_root(row) or _program(row["command"]) not in WAY_OUT, row["rule"])
+    return Judged(not _as_root(row) or _program(row["command"]) not in WAY_OUT, row["rule"])
+
+
+def lnx_sudo_everybody(row, see) -> Judged | None:
+    return Judged(not (row["who"] == "ALL" and row["command"] == "ALL" and _as_root(row)), f"{_who(row)}: {row['rule']}") if _concerns(row, see) else None
 
 
 def lnx_key_weak(row, see) -> Judged:

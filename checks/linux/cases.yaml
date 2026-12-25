@@ -22,6 +22,7 @@ healthy:
     mara:x:2001:
     jonas:x:2002:
     project-a:x:3001:mara
+    admins:x:3002:jonas
   passwords: |
     root L 2026-12-19 0 99999 7 -1
     mara L 2026-12-25 0 99999 7 -1
@@ -69,18 +70,16 @@ healthy:
       permitemptypasswords no
       authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
       authenticationmethods any
-  sudo:
-    root: |
-      User root is not allowed to run sudo on practice.
-    mara: |
-      Matching Defaults entries for mara on practice:
-          env_reset, mail_badpass, use_pty
-
-      User mara may run the following commands on practice:
-          (root) /usr/bin/systemctl reload nginx
-          (ALL : ALL) ALL
-    jonas: |
-      User jonas is not allowed to run sudo on practice.
+  sudoers: |
+    {"Defaults": [{"Options": [{"env_reset": true}]}],
+     "User_Specs": [
+      {"User_List": [{"username": "root"}], "Host_List": [{"hostname": "ALL"}],
+       "Cmnd_Specs": [{"runasusers": [{"username": "ALL"}], "runasgroups": [{"usergroup": "ALL"}], "Options": [{"setenv": true}], "Commands": [{"command": "ALL"}]}]},
+      {"User_List": [{"usergroup": "admins"}], "Host_List": [{"hostname": "ALL"}],
+       "Cmnd_Specs": [{"runasusers": [{"username": "ALL"}], "Options": [{"authenticate": true}, {"setenv": true}], "Commands": [{"command": "ALL"}]}]},
+      {"User_List": [{"username": "mara"}], "Host_List": [{"hostname": "practice"}, {"networkaddr": "10.0.0.0/8"}],
+       "Cmnd_Specs": [{"runasusers": [{"username": "root"}], "Options": [{"authenticate": false}], "Commands": [{"command": "/usr/bin/uptime"}]}]}
+     ]}
   keys:
     /root: ~
     /home/mara: |

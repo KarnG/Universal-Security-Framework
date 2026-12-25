@@ -1,0 +1,50 @@
+# A healthy directory, as OpenLDAP 2.6.10 answers, with invented people.
+target: {name: directory}
+healthy:
+  bases: |
+    dn: 
+    namingContexts: dc=corp,dc=example
+  people:
+    dc=corp,dc=example: |
+      dn: uid=mara,ou=people,dc=corp,dc=example
+      uid: mara
+      uidNumber: 2001
+      gidNumber: 100
+      loginShell: /bin/bash
+
+      dn: uid=jonas,ou=people,dc=corp,dc=example
+      uid: jonas
+      uidNumber: 2002
+      gidNumber: 100
+  groups:
+    dc=corp,dc=example: |
+      dn: cn=project-a,ou=groups,dc=corp,dc=example
+      objectClass: posixGroup
+      cn: project-a
+      gidNumber: 3001
+      memberUid: mara
+
+      dn: cn=admins,ou=groups,dc=corp,dc=example
+      objectClass: groupOfNames
+      cn: admins
+      member: uid=jonas,ou=people,dc=corp,dc=example
+  netgroups:
+    dc=corp,dc=example: |
+      dn: cn=builders,ou=netgroups,dc=corp,dc=example
+      cn: builders
+      nisNetgroupTriple: (build-1,-,)
+      memberNisNetgroup: storage-clients
+  sudoers:
+    dc=corp,dc=example: |
+      dn: cn=admins,ou=sudo,dc=corp,dc=example
+      cn: admins
+      sudoUser: %admins
+      sudoHost: ALL
+      sudoCommand: ALL
+      sudoOption: !lecture
+  policies:
+    dc=corp,dc=example: |
+      dn: cn=default,ou=policies,dc=corp,dc=example
+      cn: default
+      pwdLockout: TRUE
+      pwdMaxFailure: 5

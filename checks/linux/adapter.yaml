@@ -24,7 +24,7 @@ ask:
   sshd:      {ask: sshd -T, as: keys, root: true}
   matches:   {ask: "grep -rhiEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*match[[:space:]]' /etc/ssh", as: match_lines, root: true, none_if: 1}
   sshd_user: {ask: "sshd -T -C user=<user>,host=probe.invalid,addr=192.0.2.1", as: keys, root: true, each: accounts, where: login, most: 300}
-  sudo:      {ask: "sudo -l -U <user>", as: sudo_rules, root: true, each: accounts, where: login, most: 300}
+  sudoers:   {ask: cvtsudoers -f json -e /etc/sudoers, as: sudoers, root: true}
   keys:      {ask: "cat <home>/.ssh/authorized_keys", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: No such file or directory}
   keys2:     {ask: "cat <home>/.ssh/authorized_keys2", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: No such file or directory}
   exports:   {ask: exportfs -s, as: exports, root: true, none_if: [126, 127]}
@@ -35,7 +35,7 @@ ask:
   secrets:   {ask: "ls -ln /etc/shadow /etc/gshadow /etc/sudoers", as: folder, root: true}
 
 facts:
-  host:           {each: name, from: [addresses, exports]}
+  host:           {each: name, from: [addresses, exports, lookup]}
   account:        {each: accounts, from: [passwords, keys, keys2]}
   group:          {each: groups}
   member:         {each: groups}
@@ -43,7 +43,8 @@ facts:
   ssh_rule.user:  {each: sshd_user, from: [matches]}
   key_login:      {each: keys, from: [sshd]}
   key_login.two:  {each: keys2, from: [sshd]}
-  becomes:        {each: sudo}
+  becomes:        {each: sudoers, from: [name, addresses, groups, lookup]}
+  becomes.elsewhere: {each: lookup}
   volume:         {each: exports}
   export:         {each: exports}
   mount:          {each: mounts}
@@ -51,8 +52,8 @@ facts:
 
 ways:
   nfs: [exports, mounts, folders]
-  sudo_keys: [sudo, keys, keys2]
-  client_root: [sudo, accounts]
+  sudo_keys: [sudoers, keys, keys2]
+  client_root: [sudoers, accounts]
 
 checks:
   LNX-UID0:
@@ -137,8 +138,9 @@ checks:
     tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
     broken_by: {sshd: ["authenticationmethods publickey", "authenticationmethods any"]}
   LNX-SUDO-NO-PASSWORD:
-    each: sudo
-    object: "{asked_for.name}: {rule}"
+    each: sudoers
+    from: [name, addresses]
+    object: "{who}: {rule}"
     class: account.becomes_root
     weight: high
     says: an account becomes root without typing a password, so its key or its open session is enough
@@ -146,15 +148,29 @@ checks:
     fix: Remove NOPASSWD from the rule, or name the commands that the job needs.
     breaks: Unattended jobs of this account.
     confirm: sudo -l -U NAME
-    empty: {pass_if: accounts}
+    empty: na
     tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
-    broken_by: {sudo: ["(ALL : ALL) ALL", "(ALL : ALL) NOPASSWD: ALL"]}
+    broken_by: {sudoers: ['"authenticate": true', '"authenticate": false']}
     also:
-      - {what: only one harmless command, change: {sudo: ["(ALL : ALL) ALL", "(ALL : ALL) NOPASSWD: /usr/bin/systemctl reload nginx"]}, want: pass}
-      - {what: another account than root, change: {sudo: ["(ALL : ALL) ALL", "(backup) NOPASSWD: ALL"]}, want: pass}
+      - {what: only one harmless command, change: {sudoers: ['"command": "/usr/bin/uptime"', '"command": "/usr/bin/last"']}, want: pass}
+  LNX-SUDO-EVERYBODY:
+    each: sudoers
+    from: [name, addresses]
+    object: "{who}: {rule}"
+    class: sudo.everybody
+    weight: critical
+    says: a sudo rule makes every account root
+    want: rules that name a group or an account
+    fix: Name a group in place of ALL at the start of the rule.
+    breaks: Everybody who is not in the new group.
+    confirm: sudo -l -U NAME
+    empty: na
+    tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
+    broken_by: {sudoers: ['"usergroup": "admins"', '"username": "ALL"']}
   LNX-SUDO-WAY-OUT:
-    each: sudo
-    object: "{asked_for.name}: {rule}"
+    each: sudoers
+    from: [name, addresses]
+    object: "{who}: {rule}"
     class: account.sudo_way_out
     weight: medium
     says: a sudo rule names a program from which one gets a root shell, so it is a rule for everything
@@ -162,9 +178,9 @@ checks:
     fix: Replace the program by one without a shell or an editor inside, or use sudoedit for a named file.
     breaks: Whoever uses this rule needs the new command.
     confirm: sudo -l -U NAME
-    empty: {pass_if: accounts}
+    empty: na
     tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
-    broken_by: {sudo: ["(root) /usr/bin/systemctl reload nginx", "(root) /usr/bin/vim /etc/motd"]}
+    broken_by: {sudoers: ['"/usr/bin/uptime"', '"/usr/bin/vim /etc/motd"']}
   LNX-KEY-WEAK:
     each: keys
     object: "{asked_for.name}: {comment} {fingerprint}"

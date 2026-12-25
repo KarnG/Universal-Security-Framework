@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import getpass
+import ipaddress
 import secrets
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
@@ -258,6 +259,8 @@ class Run:
                 for way, why in part.ways.items():
                     state = "no" if why else "asked" if brought & reach.BROUGHT_BY[way] else "none"
                     facts["asked"].append({"way": way, "about": one.target.name, "state": state, "why": why or None, "at": one.target.name})
+        known = {row["host"] for row in facts["host"]}
+        facts["host"] += [{"host": one.target.name, "names": [], "addresses": [one.target.at] if _is_address(one.target.at) else [], "at": one.target.name, "asked": "targets.yaml"} for one in seen if one.target.name not in known]
         return reach.answer(facts, self.config.data, self.began)
 
 
@@ -271,6 +274,13 @@ class Run:
                     port = bad.object.rpartition("/")[2]
                     out.append({"host": name, "port": int(port) if port.isdigit() else 0, "service": item["each"], "gives": item["opens"], "seen": bad.seen or item["says"], "at": name, "asked": item["each"]})
         return out
+
+
+def _is_address(text: str) -> bool:
+    try:
+        return bool(ipaddress.ip_address(text))
+    except ValueError:
+        return False
 
 
 def places_on(config: Config, name: str) -> list[str]:

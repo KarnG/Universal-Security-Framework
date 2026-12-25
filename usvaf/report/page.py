@@ -54,7 +54,7 @@ def _reach(result: dict) -> str:
         return "<div class=box><h3>Who can reach your data?</h3><p>You have not named the data that matters yet. Do it with <code>usvaf data add</code>: then this page begins with the answer.</p></div>"
     out = ["<h2>Who can reach the data that matters</h2>"]
     for data in reach["data"]:
-        kind = {"open": "alarm", "possible": "maybe"}.get(data["verdict"], "calm")
+        kind = {"open": "alarm", "possible": "maybe"}.get(data["verdict"], "calm" if data["asked"] else "maybe")
         out.append(f"<div class='box {kind}'><h3>{t(data['title'])}</h3><p>{t(data_line(data))}</p>")
         if data["people"]:
             out.append(f"<p><b>Who:</b> {_some(data['people'])}</p>")

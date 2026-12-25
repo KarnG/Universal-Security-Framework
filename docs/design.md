@@ -105,6 +105,12 @@ checks:
 `checks/NAME/cases.yaml` holds one healthy example: `healthy: {question: raw text}`, for a question with `each` a mapping
 from value to raw text. `usvaf/cases.py` derives the rest and `tests/test_cases.py` runs them for every adapter.
 
+Two row sources are built in: `target` (one row about the system) and `places` (the folders of important data on it, and every
+folder above them). A `~` in `cases.yaml` stands for the product's own way to say "there is none". `none_if` names that way: a
+number with which a command ends, or a text of its message. `opens` on a check of `services` says what a stranger gets through the
+port (root, administration, commands, a desktop, data, files); a failed check then is a step for `reach` as well. `session` says how
+a product opens and closes a session of its own over HTTPS.
+
 ## Facts for `reach`
 
 The tables and their fields are in `usvaf/reach/facts.yaml`. A row that could not be read completely carries

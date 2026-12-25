@@ -118,10 +118,20 @@ def fingerprint_of(pin: str) -> str:
     return f"{kind} SHA256:{base64.b64encode(hashlib.sha256(base64.b64decode(data)).digest()).decode().rstrip('=')}"
 
 
-def ask_credential(kind: str, user: str, targets: list[str], until: str, key_file: str) -> dict:
-    """Secrets are typed or come from a file that ssh-keygen made. They are never a parameter: others could see it."""
+def _lines_of(fd: int) -> list[str]:
+    try:
+        with open(fd, encoding="utf-8") as file:
+            return file.read(100_000).split("\n")
+    except (OSError, UnicodeDecodeError):
+        raise UsvafError("credential", "the file with the secret cannot be read") from None
+
+
+def ask_credential(kind: str, user: str, targets: list[str], until: str, key_file: str, secret_fd: int | None = None) -> dict:
+    """Secrets are typed, or come from a file that ssh-keygen made, or one a line from an open file, for a secret manager.
+    They are never a parameter: others on this computer could see it."""
     if kind not in KINDS:
         raise UsvafError("credential", f"the kind is one of {', '.join(sorted(KINDS))}")
+    given = iter(_lines_of(secret_fd)) if secret_fd is not None else None
     item: dict[str, Any] = {"kind": kind, "for": targets, "until": until}
     for name in sorted(KINDS[kind], key=lambda n: (n in SECRET, n)):
         if name == "user":
@@ -135,7 +145,9 @@ def ask_credential(kind: str, user: str, targets: list[str], until: str, key_fil
             if "ENCRYPTED" in item[name]:
                 raise UsvafError("credential", "this key has a passphrase of its own. Make a key for this tool alone, without one: it is kept encrypted here")
         elif name in SECRET:
-            item[name] = getpass.getpass(f"{name.replace('_', ' ').capitalize()}: ")
+            item[name] = getpass.getpass(f"{name.replace('_', ' ').capitalize()}: ") if given is None else next(given, "")
+            if not item[name]:
+                raise UsvafError("credential", f"the {name.replace('_', ' ')} is empty")
         else:
             item[name] = input(f"{name.replace('_', ' ').capitalize()}: ").strip()
     return item

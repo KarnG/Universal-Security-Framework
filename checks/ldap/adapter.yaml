@@ -1,0 +1,149 @@
+# People, groups, groups of computers and sudo rules in a directory with the usual Unix schema (RFC 2307 and 2307bis).
+# Active Directory has its own product. Passwords, their hashes and other secrets are never asked for: see usvaf/transports/ldap.py.
+adapter: ldap
+title: LDAP directory
+for: [ldap, openldap, 389ds, oud, freeipa]
+over: ldap
+sign_in: [bind]
+pages: none        # the transport asks for page after page until the directory says that it was the last
+account: An ordinary account of the directory that may read entries. It needs no other right, and none to read userPassword.
+
+values:
+  base: {of: base, first: A-Za-z, chars: "A-Za-z0-9=,._-", most: 200}
+
+ask:
+  bases:     {ask: "ldap:///?namingContexts?base?(objectClass=*)", as: bases}
+  people:    {ask: "ldap:///<base>?uid,uidNumber,gidNumber,loginShell,nsAccountLock,ds-pwp-account-disabled,pwdAccountLockedTime?sub?(objectClass=posixAccount)", each: bases, most: 20}
+  groups:    {ask: "ldap:///<base>?objectClass,cn,gidNumber,memberUid,member,uniqueMember,memberURL?sub?(|(objectClass=posixGroup)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=groupOfURLs))", each: bases, most: 20}
+  netgroups: {ask: "ldap:///<base>?cn,nisNetgroupTriple,memberNisNetgroup?sub?(objectClass=nisNetgroup)", each: bases, most: 20}
+  sudoers:   {ask: "ldap:///<base>?cn,sudoUser,sudoHost,sudoCommand,sudoOption,sudoRunAsUser?sub?(objectClass=sudoRole)", each: bases, most: 20}
+  policies:  {ask: "ldap:///<base>?cn,pwdLockout,pwdMaxFailure?sub?(objectClass=pwdPolicy)", each: bases, most: 20}
+
+facts:
+  account:        {each: people}
+  group:          {each: groups}
+  member:         {each: groups, from: [people]}
+  netgroup:       {each: netgroups}
+
+checks:
+  LDAP-UID-ZERO:
+    each: people
+    object: "{dn}"
+    class: account.root
+    weight: critical
+    says: the directory has an account with user number 0, so it is root on every computer that uses the directory
+    want: no account with user number 0
+    fix: Find out who made the account, then remove it.
+    breaks: Programs and people that sign in under that name.
+    confirm: ldapsearch -LLL -b BASE '(uidNumber=0)' dn
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {people: ["uidNumber: 2001", "uidNumber: 0"]}
+  LDAP-UID-SHARED:
+    each: people
+    object: "{dn}"
+    class: account.shared_number
+    weight: high
+    says: two accounts have the same user number, so each of them owns the files of the other
+    want: every account has a number of its own
+    fix: Give the newer account a free number, and change the owner of its files (find / -uid NUMBER).
+    breaks: Files of that account, until their owner is changed.
+    confirm: ldapsearch -LLL -b BASE '(uidNumber=NUMBER)' dn
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {people: ["uidNumber: 2002", "uidNumber: 2001"]}
+  LDAP-UID-LOW:
+    each: people
+    object: "{dn}"
+    class: account.system_number
+    weight: medium
+    says: a person has a number below 1000, where every computer keeps the accounts of its own services
+    want: numbers from 1000 on
+    fix: Give the account a free number from 1000 on, and change the owner of its files.
+    breaks: Files of that account, until their owner is changed.
+    confirm: ldapsearch -LLL -b BASE '(uidNumber<=999)' dn uidNumber
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {people: ["uidNumber: 2002", "uidNumber: 33"]}
+  LDAP-GROUP-LOW:
+    each: groups
+    empty: na
+    object: "{dn}"
+    class: group.system_number
+    weight: high
+    says: a group of the directory has the number of a system group, so its members get what that group may do on every computer
+    want: numbers from 1000 on
+    fix: Give the group a free number from 1000 on, and change the group of its files.
+    breaks: Files of that group, until their group is changed.
+    confirm: ldapsearch -LLL -b BASE '(&(objectClass=posixGroup)(gidNumber<=999))' dn gidNumber
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {groups: ["gidNumber: 3001", "gidNumber: 42"]}
+  LDAP-GROUP-GHOST:
+    each: groups
+    from: [people]
+    empty: na
+    object: "{dn}"
+    class: group.ghost
+    weight: low
+    says: a group has members that do not exist, and whoever gets such a name next also gets the rights of the group
+    want: every member is an account of the directory
+    fix: Take the names out of the group.
+    breaks: Accounts that exist only on single computers and get into the group by their name. Look for them first.
+    confirm: ldapsearch -LLL -b BASE '(uid=NAME)' dn
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {groups: ["memberUid: mara", "memberUid: lukas"]}
+    may_miss: [groups.a.member, groups.a.memberuid, groups.a.uniquemember]      # a group without members
+  LDAP-NETGROUP-OPEN:
+    each: netgroups
+    empty: na
+    object: "{dn}"
+    class: netgroup.everybody
+    weight: high
+    says: a group of computers has an entry with empty places, and an empty place fits everything
+    want: "a name or a dash in the first two places: (host,-,domain) or (-,user,domain)"
+    fix: Write the name of the computer or a dash into the empty places.
+    breaks: Computers and people that got in only through the empty entry.
+    confirm: getent netgroup NAME
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {netgroups: ["(build-1,-,)", "(,,)"]}
+    may_miss: [netgroups.a.nisnetgrouptriple]      # a group that only names other groups
+  LDAP-SUDO-EVERYBODY:
+    each: sudoers
+    empty: na
+    object: "{dn}"
+    class: sudo.everybody
+    weight: critical
+    says: a sudo rule in the directory lets every account run every command
+    want: rules that name a group or an account
+    fix: Name a group under sudoUser in place of ALL.
+    breaks: Everybody who is not in the new group.
+    confirm: ldapsearch -LLL -b BASE '(&(objectClass=sudoRole)(sudoUser=ALL))' sudoCommand
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {sudoers: ["sudoUser: %admins", "sudoUser: ALL"]}
+    may_miss: [sudoers.a.sudocommand]      # a rule without a command gives nothing
+  LDAP-SUDO-NO-PASSWORD:
+    each: sudoers
+    empty: na
+    object: "{dn}"
+    class: sudo.no_password
+    weight: high
+    says: a sudo rule in the directory gives every command without typing a password, so a key or an open session is enough
+    want: no !authenticate in rules for ALL commands
+    fix: Remove the sudoOption !authenticate, or name the commands that the job needs.
+    breaks: Unattended jobs that use this rule.
+    confirm: ldapsearch -LLL -b BASE '(objectClass=sudoRole)' sudoOption sudoCommand
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {sudoers: ["sudoOption: !lecture", "sudoOption: !authenticate"]}
+    may_miss: [sudoers.a.sudooption]
+  LDAP-LOCKOUT:
+    each: policies
+    empty: na
+    object: "{dn}"
+    class: account.lockout
+    weight: medium
+    says: the directory lets somebody try passwords as often as they like
+    want: pwdLockout TRUE and pwdMaxFailure from 1 to 20
+    fix: Set pwdLockout to TRUE and pwdMaxFailure to 10, with an end of the lock after some minutes (pwdLockoutDuration).
+    breaks: Services with an old password lock their account.
+    confirm: ldapsearch -LLL -b BASE '(objectClass=pwdPolicy)' pwdLockout pwdMaxFailure
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {policies: ["pwdMaxFailure: 5", "pwdMaxFailure: 0"]}
+    also:
+      - {what: switched off, change: {policies: ["pwdLockout: TRUE", "pwdLockout: FALSE"]}, want: fail}

@@ -81,6 +81,7 @@ def _parser() -> argparse.ArgumentParser:
     new.add_argument("--until", required=True, metavar="DATE")
     new.add_argument("--user", default="")
     new.add_argument("--key-file", default="")
+    new.add_argument("--secret-fd", type=int, help="read the secret from this open file, for a secret manager")
     credential.add_parser("list")
     credential.add_parser("remove").add_argument("name")
     allow = credential.add_parser("allow")
@@ -251,7 +252,7 @@ def _credential(given: argparse.Namespace, home: Path) -> int:
         settings = config.load(home)
         if unknown := set(given.targets) - set(settings.targets):
             raise UsvafError("unknown_target", f"{sorted(unknown)[0]} is not in targets.yaml")
-        vault.put(given.name, setup.ask_credential(given.kind, given.user, given.targets, given.until, given.key_file))
+        vault.put(given.name, setup.ask_credential(given.kind, given.user, given.targets, given.until, given.key_file, given.secret_fd))
         print("Stored. Compare the keys of your systems next: usvaf doctor")
     elif given.what == "remove":
         vault.drop(given.name)
