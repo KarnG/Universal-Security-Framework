@@ -8,7 +8,7 @@ page at the end. Not for real use yet. What works and is tested:
 
 | Part | What it does |
 |---|---|
-| `checks/linux/` | 15 checks over SSH: accounts, sudo, sshd, keys, exports, files that everybody may change. Tried on Ubuntu 24.04 |
+| `checks/linux/` | 14 checks over SSH: accounts, sudo, sshd, keys, exports, files that everybody may change. Tried on Ubuntu 24.04 |
 | `checks/ldap/` | 9 checks of accounts, groups, groups of computers and sudo rules in a directory. Tried on OpenLDAP 2.6 |
 | `checks/services/`, `usvaf/asking/` | 48 questions to open ports without a login, 58 checks |
 | `usvaf/reach/` | who can reach your data, and which repairs close the ways |
