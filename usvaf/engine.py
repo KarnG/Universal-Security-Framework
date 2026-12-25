@@ -383,7 +383,6 @@ class Run:
                 for way, why in part.ways.items():
                     state = "no" if why else "asked" if brought & reach.BROUGHT_BY[way] else "none"
                     facts["asked"] += [{"way": way, "about": about, "state": state, "why": why or None, "at": one.target.name} for about in sorted(inside)]
-        known = {row["host"] for row in facts["host"]}
         return reach.answer(facts, self.config.data, self.began)
 
 
