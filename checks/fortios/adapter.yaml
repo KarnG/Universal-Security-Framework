@@ -1,0 +1,219 @@
+# Fortinet FortiOS, from a saved configuration (Backup in the web interface, or `show`). Nothing is sent to the firewall.
+# The reader hides every secret first. The blocks of routing stand behind all that is judged, so they show that nothing was cut off.
+adapter: fortios
+title: Fortinet FortiGate
+for: [fortigate, fortios]
+over: file
+sign_in: []
+pages: none
+notes: |
+  Save the configuration with Backup, scope Global, without a password for the file, from an account with the profile super_admin.
+  Everything from the first line `#config-version=` on has to be there.
+
+ask:
+  config: {ask: all, as: config}
+
+facts:
+  host:    {each: config}
+  account: {each: config}
+  admin:   {each: config}
+
+ways:
+  nfs: []
+  smb: []
+  job: []
+  sudo_keys: []
+  client_root: []
+
+checks:
+  FG-LOGIN-NONE:
+    each: config
+    object: "administrator {name}"
+    class: remote_admin.no_login
+    weight: critical
+    opens: administration
+    says: whoever reaches the device may give it commands without a password
+    want: a password or a key for every account
+    fix: "Give the account a password, or delete it."
+    breaks: Nothing that should go on working.
+    confirm: "show system admin"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        set two-factor email\n        set password ENC SH2plantedEyesHash0123456789abcdefghijk=\n", ""]}
+    also:
+      - {what: a file that was cut off, change: {config: ["config router static\n    edit 1\n        set gateway 192.0.2.1\n        set device \"wan1\"\n    next\nend\nconfig router multicast\nend\n", ""]}, want: not proved}
+  FG-CLEAR-TEXT:
+    each: config
+    object: "interface {name}"
+    class: remote_admin.telnet
+    weight: high
+    says: the firewall can be administered in plain text, so anybody on the way reads the password
+    want: HTTPS and SSH only
+    fix: "Take `telnet` out of `set allowaccess`, and set `admin-https-redirect enable`."
+    breaks: People and scripts that still use Telnet.
+    confirm: "show system interface"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["set allowaccess ping https ssh http", "set allowaccess ping https ssh telnet"]}
+    also:
+      - {what: HTTP that does not lead to HTTPS, change: {config: ["    set admintimeout 10\n", "    set admin-https-redirect disable\n"]}, want: fail}
+      - {what: an interface that is down, change: {config: ["set allowaccess ping https ssh http\n        set type physical", "set allowaccess ping https telnet\n        set status down"]}, want: pass}
+  FG-FROM-OUTSIDE:
+    each: config
+    object: "interface {name}"
+    class: remote_admin.internet
+    weight: critical
+    opens: administration
+    says: the sign-in of the firewall can be reached from the internet, which is how many break-ins into this product began
+    want: no administration on interfaces towards the internet
+    fix: "Take https, ssh, http and telnet out of `set allowaccess` on this interface. Administrators come through the VPN, or from inside."
+    breaks: Administrators who sign in from outside without a VPN, and central management that uses this interface.
+    confirm: "show system interface"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["192.0.2.10 255.255.255.0\n        set allowaccess ping", "192.0.2.10 255.255.255.0\n        set allowaccess ping https"]}
+    also:
+      - {what: no role, but the default route goes there, change: {config: ["set allowaccess ping\n        set type physical\n        set role wan", "set allowaccess ping https\n        set type physical"]}, want: fail}
+      - {what: no interface leads outside, change: {config: ["        set role wan\n        set snmp-index 1\n    next\n", "    next\n"]}, want: pass}
+  FG-FROM-EVERYWHERE:
+    each: config
+    object: "administrator {name}"
+    class: remote_admin.everywhere
+    weight: high
+    says: the sign-in of the device answers every address that reaches it
+    want: a list with the addresses of the administrators
+    fix: "Set `trusthost1` to the network of the administrators, for every account. One account without trusted hosts opens the sign-in for all addresses again."
+    breaks: Administrators who come from an address outside the list.
+    confirm: "show system admin"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        set trusthost1 10.99.0.0 255.255.255.0\n        set accprofile \"watcher\"\n", "        set accprofile \"watcher\"\n"]}
+    also:
+      - {what: a trusted host that is everything, change: {config: ["set trusthost1 10.99.0.0 255.255.255.0\n        set accprofile \"watcher\"", "set trusthost1 0.0.0.0 0.0.0.0\n        set accprofile \"watcher\""]}, want: fail}
+      - {what: administration over IPv6, change: {config: ["        set role lan\n", "        set role lan\n        config ipv6\n            set ip6-allowaccess https\n        end\n"]}, want: fail}
+  FG-SECOND-FACTOR:
+    each: config
+    empty: na
+    object: "administrator {name}"
+    class: accounts.no_second_factor
+    weight: high
+    says: a stolen or guessed password is enough to administer the firewall
+    want: a second factor for every administrator
+    fix: "Set `two-factor` with a token, or let administrators sign in through SAML with a second factor there."
+    breaks: Scripts that sign in with this account. They need an API user with trusted hosts.
+    confirm: "show system admin"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        set two-factor email\n", ""]}
+    also:
+      - {what: switched off by name, change: {config: ["set two-factor email", "set two-factor disable"]}, want: fail}
+  FG-OWN-ACCOUNTS:
+    each: config
+    object: "administrators"
+    class: accounts.not_central
+    weight: medium
+    says: administrators sign in with accounts that exist on this device only, so nobody notices when one should be gone
+    want: a central server is asked first, and one local account is kept for emergencies
+    fix: "Let administrators sign in through a server of the company (`remote-auth enable` with a group, or SAML), and keep one account of the firewall for emergencies."
+    breaks: Nothing when one local account stays.
+    confirm: "show system admin"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        set remote-auth enable\n        set trusthost1", "        set trusthost1"]}
+  FG-SSH-WEAK:
+    each: config
+    object: "ssh"
+    class: ssh.weak
+    weight: medium
+    says: the firewall accepts SSH version 1 or methods that are broken
+    want: SSH version 2 and strong-crypto
+    fix: "Set `admin-ssh-v1 disable` and `strong-crypto enable` under `config system global`."
+    breaks: Very old SSH programs and browsers.
+    confirm: "get system global"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["    set admintimeout 10\n", "    set admin-ssh-v1 enable\n"]}
+    also:
+      - {what: weak methods for everything, change: {config: ["    set admintimeout 10\n", "    set strong-crypto disable\n"]}, want: fail}
+  FG-SNMP-OPEN:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.open
+    weight: medium
+    says: the device tells its addresses, neighbours and traffic over SNMP to everybody who knows or guesses one word
+    want: SNMP version 3, or a word of its own together with a list of the computers that watch the network
+    fix: "Move the monitoring to SNMP version 3. Until then name the computers under `config hosts`, and never use public or private."
+    breaks: Monitoring from computers that are not on the list.
+    confirm: "show system snmp community"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["set ip 10.99.1.5 255.255.255.255", "set ip 0.0.0.0 0.0.0.0"]}
+    also:
+      - {what: the word that everybody knows, change: {config: ["Wd7kPlanted", "public"]}, want: fail}
+      - {what: no computers named, change: {config: ["        config hosts\n            edit 1\n                set ip 10.99.1.5 255.255.255.255\n            next\n        end\n", ""]}, want: not proved}
+      - {what: a community that is switched off, change: {config: ["        set name \"Wd7kPlanted\"\n", "        set name \"public\"\n        set status disable\n"]}, want: pass}
+  FG-OPEN-INSIDE:
+    each: config
+    empty: na
+    object: "policy {number}"
+    class: firewall.open_inside
+    weight: critical
+    says: the whole internet reaches administration, files or a database behind the firewall
+    want: named senders, or no such policy
+    fix: "Name the addresses of the senders in the policy, or take the service out of it. People from outside come through the VPN."
+    breaks: Whoever uses this way from outside today. Look into the log of the policy first.
+    confirm: "show firewall policy"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        set service \"portal\"", "        set service \"RDP\""]}
+    also:
+      - {what: a service of the owner with the port of SSH, change: {config: ["set tcp-portrange 8443", "set tcp-portrange 8443 2222 22"]}, want: fail}
+      - {what: a service that nobody describes, change: {config: ["        set service \"portal\"", "        set service \"thing\""]}, want: not proved}
+      - {what: named senders, change: {config: ["        set srcaddr \"all\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"portal\"", "        set srcaddr \"partner\"\n        set dstaddr \"vip-portal\"\n        set schedule \"always\"\n        set service \"RDP\""]}, want: pass}
+  FG-ANY-ANY:
+    each: config
+    empty: na
+    object: "policy {number}"
+    class: firewall.any_any
+    weight: medium
+    says: a rule of the firewall lets every computer of one side reach everything on the other side
+    want: named networks and named services
+    fix: "Name the networks and the services in the policy. The log of the policy shows what is really used."
+    breaks: Whatever nobody has written down yet. Watch the log first.
+    confirm: "show firewall policy"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["set service \"HTTPS\" \"DNS\"", "set service \"ALL\""]}
+    also:
+      - {what: a policy that is switched off, change: {config: ["set service \"HTTPS\" \"DNS\"", "set service \"ALL\"\n        set status disable"]}, want: pass}
+  FG-SSL-VPN:
+    each: config
+    object: "ssl vpn"
+    class: vpn.ssl_portal
+    weight: medium
+    says: the SSL VPN answers strangers, and its holes were used for break-ins again and again; newer releases leave it out
+    want: IPsec or ZTNA in its place
+    fix: "Move to IPsec, or to ZTNA. Until then install every update of FortiOS at once, limit `source-address`, and ask for a second factor."
+    breaks: People who work from outside, until they have the new way.
+    confirm: "show vpn ssl settings"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["config vpn ipsec phase1-interface\n", "config vpn ssl settings\n    set servercert \"Own_Cert\"\n    set source-interface \"wan1\"\nend\nconfig vpn ipsec phase1-interface\n"]}
+    also:
+      - {what: SSL VPN that is switched off, change: {config: ["config vpn ipsec phase1-interface\n", "config vpn ssl settings\n    set status disable\n    set source-interface \"wan1\"\nend\nconfig vpn ipsec phase1-interface\n"]}, want: pass}
+  FG-NO-LOG:
+    each: config
+    object: "logging"
+    class: logging.none
+    weight: medium
+    says: what happens on the device is kept nowhere else, so an intruder wipes it with one command
+    want: a log server
+    fix: "Set `config log syslogd setting` with `status enable` and `server ADDRESS`, or send the log to a FortiAnalyzer."
+    breaks: Nothing.
+    confirm: "show log syslogd setting"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["    set status enable\n    set server", "    set status disable\n    set server"]}
+  FG-NO-TIME:
+    each: config
+    object: "time"
+    class: time.none
+    weight: low
+    says: the clock is set by nobody, so its log cannot be compared with other systems
+    want: a time server
+    fix: "Set `ntpsync enable` under `config system ntp`."
+    breaks: Nothing.
+    confirm: "diagnose sys ntp status"
+    tried: {on: "configurations in the form of the public samples of Batfish and netutils", grade: example, date: 2026-12-25}
+    broken_by: {config: ["set ntpsync enable", "set ntpsync disable"]}
+    also:
+      - {what: nothing said, change: {config: ["    set ntpsync enable\n", ""]}, want: not proved}

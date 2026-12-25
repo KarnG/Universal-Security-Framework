@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from usvaf.configs import Line, first, hits, indented, last_word, lets_everybody, prepared, switch
+from usvaf.configs import first, hits, indented, last_word, lets_everybody, prepared, switch
 from usvaf.readers import Odd
 from usvaf.truth import Judged, NotProved
 

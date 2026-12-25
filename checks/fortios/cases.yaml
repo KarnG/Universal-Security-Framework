@@ -1,0 +1,135 @@
+healthy:
+  config: |
+    #config-version=FGT60F-7.4.8-FW-build2795-250523:opmode=0:vdom=0:user=netops
+    #conf_file_ver=1234567890123456
+    #buildno=2795
+    #global_vdom=1
+    config system global
+        set admintimeout 10
+        set alias "FortiGate-60F"
+        set hostname "fw-hq"
+        set timezone "Europe/Berlin"
+    end
+    config system accprofile
+        edit "prof_admin"
+            set secfabgrp read-write
+            set sysgrp read-write
+            set fwgrp read-write
+        next
+        edit "watcher"
+            set sysgrp read
+            set fwgrp read
+        next
+    end
+    config system interface
+        edit "wan1"
+            set vdom "root"
+            set ip 192.0.2.10 255.255.255.0
+            set allowaccess ping
+            set type physical
+            set role wan
+            set snmp-index 1
+        next
+        edit "internal"
+            set vdom "root"
+            set ip 10.10.0.1 255.255.255.0
+            set allowaccess ping https ssh http
+            set type physical
+            set role lan
+        next
+    end
+    config system admin
+        edit "admin"
+            set trusthost1 10.99.0.0 255.255.255.0
+            set accprofile "super_admin"
+            set vdom "root"
+            set two-factor fortitoken
+            set fortitoken "FTKMOB0000000001"
+            set password ENC SH2plantedAdminHash0123456789abcdefghij=
+        next
+        edit "directory-admins"
+            set remote-auth enable
+            set trusthost1 10.99.0.0 255.255.255.0
+            set accprofile "prof_admin"
+            set wildcard enable
+            set remote-group "admins"
+            set password ENC SH2plantedRemoteHash0123456789abcdefghi=
+        next
+        edit "eyes"
+            set trusthost1 10.99.0.0 255.255.255.0
+            set accprofile "watcher"
+            set two-factor email
+            set password ENC SH2plantedEyesHash0123456789abcdefghijk=
+        next
+    end
+    config system ntp
+        set ntpsync enable
+    end
+    config system snmp community
+        edit 1
+            set name "Wd7kPlanted"
+            config hosts
+                edit 1
+                    set ip 10.99.1.5 255.255.255.255
+                next
+            end
+        next
+    end
+    config vpn ipsec phase1-interface
+        edit "site2"
+            set interface "wan1"
+            set psksecret ENC plantedPskSecret0123456789==
+        next
+    end
+    config vpn certificate local
+        edit "Own_Cert"
+            set password ENC plantedCertPassword==
+            set private-key "-----BEGIN ENCRYPTED PRIVATE KEY-----
+    plantedPrivateKeyLine1
+    config system admin
+    -----END ENCRYPTED PRIVATE KEY-----"
+        next
+    end
+    config log syslogd setting
+        set status enable
+        set server "10.99.1.9"
+    end
+    config firewall service custom
+        edit "HTTPS"
+            set tcp-portrange 443
+        next
+        edit "portal"
+            set tcp-portrange 8443
+        next
+    end
+    config firewall policy
+        edit 1
+            set name "out"
+            set srcintf "internal"
+            set dstintf "wan1"
+            set action accept
+            set srcaddr "all"
+            set dstaddr "all"
+            set schedule "always"
+            set service "HTTPS" "DNS"
+            set logtraffic all
+        next
+        edit 2
+            set name "in"
+            set srcintf "wan1"
+            set dstintf "internal"
+            set action accept
+            set srcaddr "all"
+            set dstaddr "vip-portal"
+            set schedule "always"
+            set service "portal"
+        next
+    end
+    config router static
+        edit 1
+            set gateway 192.0.2.1
+            set device "wan1"
+        next
+    end
+    config router multicast
+    end
