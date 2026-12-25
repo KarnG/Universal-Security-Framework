@@ -78,3 +78,14 @@ def test_a_group_of_computers_with_an_empty_place_lets_everybody_mount():
     closed = answer(small(volume=volume, export=[export], netgroup=[named]), {"data": [{"id": "plans", "places": ["files:/data"], "may": ["group:staff"]}]}, MOMENT)["data"][0]
     open_ = answer(small(volume=volume, export=[export], netgroup=[named, {**named, "host": "*"}]), {"data": [{"id": "plans", "places": ["files:/data"], "may": ["group:staff"]}]}, MOMENT)["data"][0]
     assert len(open_["questions"]) > len(closed["questions"])
+
+
+def test_a_run_without_the_computer_of_the_data_promises_nothing():
+    """Somebody scans one other server. Its answers must not sound as if they were about the data."""
+    from usvaf.report.words import data_line
+
+    facts, wanted = small(), {"data": [{"id": "hr", "places": ["other:/srv/hr"], "may": ["group:staff"]}]}
+    data = answer(facts, wanted, MOMENT)["data"][0]
+    assert data["verdict"] == "none found" and data["asked"] == 2 and data["unread"] == ["other:/srv/hr"]
+    assert data_line(data).startswith("Nobody knows yet who can reach hr: nobody read other:/srv/hr")
+    assert data_line({**data, "unread": []}).startswith("No way found")

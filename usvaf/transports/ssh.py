@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -18,6 +19,7 @@ from . import MOST_BYTES, NotReached, SignInFailed, Way, answer, at_most
 PREFIX = "env LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin "
 ENV = {"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}
 NOT_THERE = (126, 127)
+SCRIPT_GONE = re.compile(r"usvaf-read: (not found|command not found|inaccessible|No such file)")      # and not `usvaf-read: 35: exec: rpm: not found`
 BY_THE_ADMINISTRATOR = 77  # what the script of `usvaf admin access` answers to a question that it does not know
 
 
@@ -106,6 +108,8 @@ class Ssh:
             raise self._why()
         if said.startswith("sudo:") or code == BY_THE_ADMINISTRATOR:
             return answer("refused", code=code, why="the account may not do this with sudo" if said.startswith("sudo:") else "the administrator does not allow this question")
+        if code in NOT_THERE and SCRIPT_GONE.search(said):
+            return answer("refused", code=code, why="the script of the scan account is not on the server any more. Make it again with: usvaf admin access")
         if code in NOT_THERE:
             return answer("absent", code=code, why=f"{line.split()[0]} is not there")
         return answer("ended", text, code=code, why=f"it ended with {code}" + (f": {plain(said.splitlines()[0], 700)}" if said else ""))

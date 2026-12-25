@@ -32,6 +32,8 @@ def data_line(data: dict) -> str:
         return f"{counted(len(data['people']), 'person', 'people')} who should not can reach {data['title']}. {asked} of {WAYS} kinds of ways were asked.{left}"
     if data["verdict"] == "possible":
         return f"Nobody is proven to reach {data['title']} without being on its list, but for {counted(len(data['possible']), 'person', 'people')} an answer is missing. {asked} of {WAYS} kinds of ways were asked.{left}"
+    if unread := data.get("unread"):
+        return f"Nobody knows yet who can reach {data['title']}: nobody read {', '.join(unread[:3])}{' and more' if len(unread) > 3 else ''} in this run. Scan the system that holds it, with a login."
     if not asked:
         return f"Nobody knows yet who can reach {data['title']}: none of the {WAYS} kinds of ways was asked."
     return f"No way found to {data['title']} for anybody who is not on its list, in {asked} of {WAYS} kinds of ways.{left}"

@@ -1,6 +1,6 @@
 # How the program is built
 
-For people who change it. Users need `README.md` and `docs/use.md`.
+For people who change it. Users need `README.md` and [start.md](start.md). A first product of your own, step by step: [new-product.md](new-product.md).
 
 ## The way of one answer
 
@@ -43,7 +43,6 @@ approval + target ──> engine ──> gateway ──> target          the onl
 | `usvaf/leaks/` | what lies open, and what private data it is |
 | `usvaf/report/` | findings, pages, comparison, accepted risks |
 | `usvaf/imports/` | results of other scanners, read by a process in the cage. Always to confirm, never a pass |
-| `usvaf/changes/` | optional and off by default: approved changes with a way back |
 | `checks/`, `sets/` | one folder per product; optional additions |
 | `scripts/` | what an administrator runs where this program does not sign in: `windows-evidence.ps1` |
 | `proving/` | practice targets with planted faults and harmless twins |

@@ -146,7 +146,7 @@ class Gateway:
 
     def link(self, target: Target, address: str, adapter: Adapter, credential: dict, open_ports: frozenset[int] = frozenset()) -> Any:
         if adapter.over == "tool":
-            return connect("tool", Way(target.at, address, 0, adapter, seconds=adapter.calm.get("seconds", 120), options={"_home": self.config.folder, "_open": open_ports}))
+            return connect("tool", Way(target.at, address, 0, adapter, seconds=adapter.calm.get("seconds", 120), options={"_home": self.config.folder, "_open": open_ports, "_stop": lambda: policy.stopped(self.config)}))
         port = port_of(target, adapter)
         options = dict(target.options)
         jump = None

@@ -4,6 +4,9 @@ import getpass
 import json
 import os
 import re
+import subprocess
+import threading
+import time
 
 import pytest
 import real
@@ -81,12 +84,79 @@ def test_nobody_signs_in_before_the_key_was_compared(box):
     assert code == 4 and "NOT ASSESSED" in said and "No check was made" in said
 
 
+def test_a_scan_account_without_its_script_is_no_empty_server(usvaf, tmp_path):
+    """The key works, but nothing behind it answers. Every program then looks as if it were not installed."""
+    folder = tmp_path / "server"
+    folder.mkdir()
+    with real.sshd(folder, "ForceCommand /nowhere/usvaf-read") as (port, _, _):
+        _prepare(usvaf, port, folder / "user")
+        usvaf("doctor", "--trust-first")
+        code, said = usvaf("scan", "box", "--only", "linux", "--only", "packages")
+    assert code == 4 and "is not on the server any more" in said
+    assert not any(result(usvaf)["counts"].values())
+
+
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_a_program_that_the_script_does_not_find_is_only_not_there(tmp_path, shell):
+    from usvaf.transports.ssh import SCRIPT_GONE
+
+    script = tmp_path / "usvaf-read"
+    script.write_text("exec no-such-program\n")
+    said = subprocess.run([shell, str(script)], capture_output=True, text=True, check=False).stderr
+    assert "no-such-program" in said and not SCRIPT_GONE.search(said)
+    gone = subprocess.run([shell, "-c", str(tmp_path / "gone/usvaf-read")], capture_output=True, text=True, check=False)
+    assert gone.returncode == 127 and SCRIPT_GONE.search(gone.stderr)
+
+
+def test_a_system_can_leave_the_list_when_its_approval_is_over(usvaf):
+    usvaf("target", "add", "box", "192.0.2.10", "--class", "ubuntu")
+    usvaf("approve", "box", "--by", "Owner")
+    code, said = usvaf("target", "remove", "box")
+    assert code == 2 and "End it first: usvaf approve --end" in said
+    usvaf("approve", "--end", f"{engine.now():%Y%m%d}-1")
+    assert usvaf("target", "remove", "box")[0] == 0
+    assert "box" not in usvaf("target", "list")[1] and "box" in usvaf("approve", "--list")[1]
+
+
+def test_a_class_that_nobody_knows_is_said(box):
+    file = box.home / "targets.yaml"
+    file.write_text(file.read_text().replace("- ubuntu", "- ubunto"))
+    code, said = box("scan", "box")
+    assert code == 4 and "no product knows the class ubunto" in said
+    file.write_text(file.read_text().replace("- ubunto", "- license-server"))
+    assert "usvaf admin sets --on licenses" in box("scan", "box")[1]
+
+
+@pytest.mark.parametrize("words,locked", [("", False), ("four secret words", True)])
+def test_a_key_with_a_passphrase_of_its_own_is_refused_at_once(usvaf, tmp_path, words, locked):
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", words, "-f", str(tmp_path / "key")], check=True)
+    usvaf("target", "add", "box", "192.0.2.10", "--class", "ubuntu")
+    code, said = usvaf("credential", "add", "check", "--kind", "key", "--for", "box", "--until", "2099-01-01", "--user", "x", "--key-file", tmp_path / "key")
+    assert (code == 2 and "passphrase of its own" in said) if locked else code == 0
+
+
 def test_an_approval_that_ended_stops_everything(box):
     which = re.search(r"\d{8}-1", box("approve", "--list")[1])[0]
     assert box("approve", "--end", which)[0] == 0
     code, said = box("scan", "box")
     assert code == 4 and "NOT ASSESSED" in said
     assert result(box)["targets"][0]["ports"] == []
+
+
+def test_a_stop_that_would_stop_nothing_says_so(usvaf):
+    code, said = usvaf("admin", "stop")
+    assert code == 2 and "nothing was stopped" in said
+
+
+def test_the_stop_switch_ends_a_long_look_at_open_ports(box, tmp_path):
+    """All 65,535 ports take minutes. A stop has to count in the middle of that, not after it."""
+    box("approve", "--end", f"{engine.now():%Y%m%d}-1")
+    box("approve", "box", "--network", "127.0.0.1", "--by", "Owner", "--depth", "deep")
+    timer = threading.Timer(3, lambda: (box.home / "STOP").touch())
+    timer.start()
+    began = time.monotonic()
+    code, said = box("scan", "box", "--depth", "deep", "--only", "services")
+    assert code == 4 and "everything is stopped" in said and time.monotonic() - began < 15
 
 
 def test_the_stop_switch(box):
