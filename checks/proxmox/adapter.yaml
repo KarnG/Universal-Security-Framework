@@ -1,0 +1,199 @@
+# Proxmox VE, through its REST API. Every request is a GET. Fields and rights were read in the maker's own source, linked in docs.
+# Names of Proxmox VE stand here as it writes them: a guest is a virtual machine or a container.
+adapter: proxmox
+title: Proxmox VE
+for: [proxmox, proxmox-ve, pve]
+over: rest
+port: 8006
+sign_in: [header]       # name Authorization, token PVEAPIToken=USER@REALM!NAME=SECRET
+pages: none
+calm: {per_second: 5, seconds: 60}
+account: A user with the role PVEAuditor on the path / and an API token of this user with the same role. Store it as a header with the name Authorization and the value PVEAPIToken=USER@REALM!NAME=SECRET.
+
+values:
+  node:  {of: node, first: A-Za-z0-9, chars: A-Za-z0-9-, most: 63}
+  vmid:  {of: vmid, first: 0-9, chars: 0-9, most: 9}
+  realm: {of: realm, first: A-Za-z, chars: A-Za-z0-9._-, most: 32}
+
+ask:
+  version:    {ask: /api2/json/version, rows: data}
+  cluster:    {ask: /api2/json/cluster/status, rows: data}
+  guests:     {ask: "/api2/json/cluster/resources?type=vm", as: guests}
+  users:      {ask: "/api2/json/access/users?full=1", rows: data}
+  acl:        {ask: /api2/json/access/acl, rows: data}
+  roles:      {ask: /api2/json/access/roles, rows: data}
+  domains:    {ask: /api2/json/access/domains, rows: data}
+  realms:     {ask: "/api2/json/access/domains/<realm>", rows: data, each: domains, most: 50}
+  factors:    {ask: /api2/json/access/tfa, rows: data}
+  storages:   {ask: /api2/json/storage, rows: data}
+  no_backup:  {ask: /api2/json/cluster/backup-info/not-backed-up, rows: data}
+  firewall:   {ask: /api2/json/cluster/firewall/options, rows: data}
+  tasks:      {ask: /api2/json/cluster/tasks, rows: data}
+  machines:   {ask: "/api2/json/nodes/<node>/qemu/<vmid>/config", rows: data, each: guests, where: is_machine, most: 5000}
+  containers: {ask: "/api2/json/nodes/<node>/lxc/<vmid>/config", rows: data, each: guests, where: is_container, most: 5000}
+  machine_fw: {ask: "/api2/json/nodes/<node>/qemu/<vmid>/firewall/options", rows: data, each: guests, where: is_machine, most: 5000, depth: standard}
+  container_fw: {ask: "/api2/json/nodes/<node>/lxc/<vmid>/firewall/options", rows: data, each: guests, where: is_container, most: 5000, depth: standard}
+  # A guest without the agent answers 500. That says nothing about others, and the facts say that its addresses are not known
+  agents:     {ask: "/api2/json/nodes/<node>/qemu/<vmid>/agent/network-get-interfaces", rows: data.result, each: guests, where: machine_runs, most: 5000, none_if: answer 500}
+  addresses:  {ask: "/api2/json/nodes/<node>/lxc/<vmid>/interfaces", rows: data, each: guests, where: container_runs, most: 5000, none_if: answer 500}
+
+tables:
+  people:  {each: users, from: [acl, roles, domains, factors, guests]}
+  tokens:  {each: users}
+  cards:   {each: guests, from: [machines, containers]}
+
+facts:
+  host:           {each: version, from: [cluster, domains, realms]}
+  asked:          {each: cluster}
+  account:        {each: users, from: [domains]}
+  admin:          {each: people}
+  runs:           {each: version, from: [cluster, guests, machines, containers, agents, addresses]}
+  runs.node:      {each: cluster, from: [guests, machines, containers, agents, addresses]}
+  runs.part:      {each: people, from: [guests, machines, containers, agents, addresses]}
+
+ways:
+  hypervisor: [users, acl, roles, guests, factors, domains]
+
+checks:
+  PVE-ADMIN-PASSWORD:
+    each: people
+    object: "{who}"
+    class: admin.password_only
+    weight: high
+    says: somebody who rules virtual machines signs in with a password alone, and whoever learns it reads every disk below them
+    want: a second factor for everybody who administers machines
+    fix: Let the person set up a second factor (Datacenter, Permissions, Two Factor), or ask for it for the whole realm (pveum realm modify REALM --tfa).
+    breaks: Scripts that sign in with this name and its password. They should use an API token.
+    confirm: pvesh get /access/tfa
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {factors: ['{"userid": "mara@pve", "entries": [{"id": "webauthn:7", "type": "webauthn", "description": "key", "created": 1760000000, "enable": 1}]}', '{"userid": "mara@pve", "entries": []}']}
+    also:
+      - {what: only recovery codes, change: {factors: ['"id": "webauthn:7", "type": "webauthn"', '"id": "recovery", "type": "recovery"']}, want: fail}
+      - {what: the second factor is switched off, change: {factors: ['"description": "key", "created": 1760000000, "enable": 1', '"description": "key", "created": 1760000000, "enable": 0']}, want: fail}
+      - {what: the realm asks for one, change: {factors: ['"id": "webauthn:7", "type": "webauthn"', '"id": "recovery", "type": "recovery"'], domains: ['"realm": "pve", "type": "pve"', '"realm": "pve", "type": "pve", "tfa": "oath"']}, want: pass}
+      - {what: an account without rights over machines, change: {acl: ['"ugid": "jonas@corp", "roleid": "PVEAuditor"', '"ugid": "jonas@corp", "roleid": "NoAccess"']}, want: pass}
+      - {what: a reader who gets a strong role, change: {acl: ['"ugid": "jonas@corp", "roleid": "PVEAuditor"', '"ugid": "jonas@corp", "roleid": "PVEVMAdmin"']}, want: fail}
+    may_miss: [domains.tfa, factors.entries.enable, guests.pool, guests.template, users.expire, users.groups]
+  PVE-TOKEN-FULL:
+    each: tokens
+    empty: na
+    may_miss: [users.expire, users.tokens]
+    object: "{who}!{token}"
+    class: token.full_rights
+    weight: high
+    says: an API token has all rights of its owner and needs no second factor, so whoever finds it in a script is that person
+    want: a token with rights of its own (privilege separation)
+    fix: Turn on privilege separation for the token (pveum user token modify USER NAME --privsep 1), then give the token only the role that its script needs.
+    breaks: The script behind the token until the token has its own role.
+    confirm: pvesh get /access/users --full 1
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {users: ['"tokenid": "scan", "privsep": 1', '"tokenid": "scan", "privsep": 0']}
+  PVE-ROOT-DAILY:
+    each: tasks
+    empty: na
+    object: root@pam
+    class: admin.shared_account
+    weight: medium
+    says: people work as root@pam, so the log cannot tell who did what, and nobody can be taken off without a new password for all
+    want: an account for each administrator
+    fix: Give each administrator an account with the role Administrator and a second factor. Keep the password of root@pam locked away for emergencies.
+    breaks: Habits. A few settings can only be changed by root@pam, the bind mounts of containers among them.
+    confirm: pvesh get /cluster/tasks
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {tasks: ['"type": "vncproxy", "id": "100", "user": "mara@pve"', '"type": "vncproxy", "id": "100", "user": "root@pam"']}
+    also:
+      - {what: a job that the system starts by itself, change: {tasks: ['"type": "vncproxy", "id": "100", "user": "mara@pve"', '"type": "vzdump", "id": "100", "user": "root@pam"']}, want: pass}
+  PVE-FIREWALL-OFF:
+    each: firewall
+    may_miss: [firewall.enable]
+    object: cluster
+    class: hypervisor.firewall_off
+    weight: medium
+    says: the firewall of the cluster is off, so no rule for a guest or a node counts
+    want: the firewall on, with rules for the management ports 8006 and 22
+    fix: Write the rules that let the administrators in first, then turn it on (Datacenter, Firewall, Options).
+    breaks: Everything for which no rule was written. The firewall lets only the local network of the cluster in to the nodes by itself.
+    confirm: pvesh get /cluster/firewall/options
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {firewall: ['"enable": 1', '"enable": 0']}
+    also:
+      - {what: never set, change: {firewall: ['"enable": 1, ', '']}, want: fail}
+  PVE-GUEST-OPEN:
+    each: cards
+    from: [firewall, machine_fw, container_fw]
+    depth: standard
+    empty: na
+    may_miss: [firewall.enable, machine_fw.enable, container_fw.enable, guests.template, machines.net0, containers.net0]
+    object: "{vmid}"
+    class: hypervisor.guest_firewall_off
+    weight: low
+    says: a guest stands on the network without the firewall of the hypervisor, although the cluster has it on
+    want: the firewall on for the guest and for each of its network cards
+    fix: Turn it on in the options of the guest's firewall and in each network card (firewall=1), after its rules are written.
+    breaks: Connections to the guest for which no rule was written.
+    confirm: pvesh get /nodes/NODE/qemu/ID/firewall/options
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {machines: ['bridge=vmbr0,firewall=1', 'bridge=vmbr0']}
+    also:
+      - {what: switched off for the guest, change: {machine_fw: ['"enable": 1', '"enable": 0']}, want: fail}
+      - {what: the whole firewall is off and has a finding of its own, change: {firewall: ['"enable": 1', '"enable": 0'], machines: ['bridge=vmbr0,firewall=1', 'bridge=vmbr0']}, want: does not apply}
+  PVE-BACKUP-PLAIN:
+    each: storages
+    may_miss: [storages.disable, storages.encryption-key]
+    object: "{storage}"
+    class: backup.not_encrypted
+    weight: medium
+    says: backups of whole machines lie readable on this storage, so whoever administers it reads all their files
+    want: Proxmox Backup Server with a key that stays on this side
+    fix: Use a Proxmox Backup Server storage with an encryption key (pvesm set STORAGE --encryption-key autogen), and keep a copy of the key on paper or in a safe.
+    breaks: Old backups stay readable until they expire. Without the key nobody can restore, so the copy matters.
+    confirm: pvesh get /storage
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {storages: [', "encryption-key": "5f:0a:11:2e:90:7c:6b:4d"', '']}
+    also:
+      - {what: backups on a file server, change: {storages: ['"storage": "iso", "type": "nfs", "content": "iso,vztmpl"', '"storage": "iso", "type": "nfs", "content": "iso,backup"']}, want: fail}
+  PVE-NOT-BACKED-UP:
+    each: no_backup
+    from: [guests]
+    empty: {pass_if: guests}
+    object: "{vmid}"
+    class: backup.missing
+    weight: medium
+    says: no backup job covers this guest, so a broken disk or a blackmailer takes it for good
+    want: a job for every guest that somebody would miss
+    fix: Add the guest to a backup job (Datacenter, Backup), or accept this for guests that can be made again.
+    breaks: Nothing. Backups take space and some load.
+    confirm: pvesh get /cluster/backup-info/not-backed-up
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {no_backup: ['"data": []', '"data": [{"vmid": 100, "name": "files1", "type": "qemu"}]']}
+    also:
+      - {what: a template, change: {no_backup: ['"data": []', '"data": [{"vmid": 9000, "name": "golden", "type": "qemu"}]']}, want: pass}
+  PVE-CONTAINER-ROOT:
+    each: containers
+    empty: na
+    may_miss: [containers.unprivileged]
+    object: "{asked_for.vmid}"
+    class: hypervisor.privileged_container
+    weight: medium
+    says: root in this container has user number 0 on the hypervisor too, and the maker does not call that a safe border
+    want: an unprivileged container
+    fix: Make a backup of the container and restore it as unprivileged (pct restore ID FILE --unprivileged 1).
+    breaks: Mounts of folders and NFS inside the container, which need numbers that match.
+    confirm: pct config ID | grep unprivileged
+    tried: {on: the maker's source of Proxmox VE 9.3, grade: example, date: 2026-12-25}
+    broken_by: {containers: [', "unprivileged": 1', '']}
+  PVE-OUT-OF-SUPPORT:
+    each: version
+    from: [target]
+    object: version
+    class: system.out_of_support
+    weight: high
+    says: this version gets no more security repairs from its maker
+    want: a version that is still looked after
+    fix: Move to the next version with the maker's guide (pve8to9 shows what is in the way).
+    breaks: The nodes restart one after another. Move the guests away first.
+    confirm: pveversion
+    tried: {on: the maker's table of versions, grade: example, date: 2026-12-25}
+    broken_by: {version: ['"release": "9.3"', '"release": "8.4"']}
+    also:
+      - {what: a version that this table does not know, change: {version: ['"release": "9.3"', '"release": "11.0"']}, want: not proved}

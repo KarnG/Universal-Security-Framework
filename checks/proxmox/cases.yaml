@@ -1,0 +1,65 @@
+# A healthy cluster of two nodes in the form of the maker's source (Proxmox VE 9.3), with invented names. No real one has answered yet.
+target: {name: pve1}
+healthy:
+  version: |
+    {"data": {"release": "9.3", "repoid": "5c3d1a2b7f6e4d90", "version": "9.3.1"}}
+  cluster: |
+    {"data": [{"type": "cluster", "id": "cluster", "name": "lab", "nodes": 2, "version": 2, "quorate": 1}, {"type": "node", "id": "node/pve-a", "name": "pve-a", "nodeid": 1, "ip": "10.20.0.11", "local": 1, "online": 1, "level": ""}, {"type": "node", "id": "node/pve-b", "name": "pve-b", "nodeid": 2, "ip": "10.20.0.12", "local": 0, "online": 1, "level": ""}]}
+  guests: |
+    {"data": [{"id": "qemu/100", "vmid": 100, "node": "pve-a", "type": "qemu", "status": "running", "name": "files1", "template": 0, "pool": "prod", "maxcpu": 4, "uptime": 86400},
+     {"id": "lxc/101", "vmid": 101, "node": "pve-b", "type": "lxc", "status": "running", "name": "wiki", "template": 0, "maxcpu": 2, "uptime": 86400},
+     {"id": "qemu/9000", "vmid": 9000, "node": "pve-a", "type": "qemu", "status": "stopped", "name": "golden", "template": 1, "maxcpu": 2, "uptime": 0}]}
+  users: |
+    {"data": [{"userid": "root@pam", "enable": 1, "expire": 0, "realm-type": "pam"},
+     {"userid": "mara@pve", "enable": 1, "expire": 0, "groups": "admins", "realm-type": "pve", "tokens": [{"tokenid": "scan", "privsep": 1, "expire": 0}]},
+     {"userid": "jonas@corp", "enable": 1, "expire": 0, "groups": "", "realm-type": "ad"}]}
+  acl: |
+    {"data": [{"path": "/", "type": "group", "ugid": "admins", "roleid": "Administrator", "propagate": 1}, {"path": "/", "type": "user", "ugid": "jonas@corp", "roleid": "PVEAuditor", "propagate": 1}, {"path": "/", "type": "token", "ugid": "mara@pve!scan", "roleid": "PVEAuditor", "propagate": 1}]}
+  roles: |
+    {"data": [{"roleid": "Administrator", "special": 1, "privs": "Datastore.Allocate,Group.Allocate,Permissions.Modify,Sys.Audit,Sys.Console,Sys.Modify,User.Modify,VM.Allocate,VM.Audit,VM.Config.CDROM,VM.Config.Disk,VM.Console,VM.GuestAgent.Unrestricted,VM.PowerMgmt"},
+     {"roleid": "PVEVMAdmin", "special": 1, "privs": "VM.Allocate,VM.Audit,VM.Clone,VM.Config.CDROM,VM.Config.Disk,VM.Config.Network,VM.Console,VM.GuestAgent.FileRead,VM.GuestAgent.Unrestricted,VM.PowerMgmt"},
+     {"roleid": "PVEVMUser", "special": 1, "privs": "VM.Audit,VM.Backup,VM.Config.CDROM,VM.Config.Cloudinit,VM.Console,VM.GuestAgent.Audit,VM.GuestAgent.FileRead,VM.GuestAgent.FileSystemMgmt,VM.GuestAgent.FileWrite,VM.PowerMgmt"},
+     {"roleid": "PVEUserAdmin", "special": 1, "privs": "Group.Allocate,Realm.AllocateUser,User.Modify"},
+     {"roleid": "PVEAuditor", "special": 1, "privs": "Datastore.Audit,Mapping.Audit,Pool.Audit,SDN.Audit,Sys.Audit,VM.Audit,VM.GuestAgent.Audit"}, {"roleid": "NoAccess", "special": 1, "privs": ""}]}
+  domains: |
+    {"data": [{"realm": "pam", "type": "pam", "comment": "Linux PAM standard authentication"}, {"realm": "pve", "type": "pve", "comment": "Proxmox VE authentication server", "default": 1}, {"realm": "corp", "type": "ad"}]}
+  realms:
+    pam: |
+      {"data": {"type": "pam", "comment": "Linux PAM standard authentication", "digest": "0a"}}
+    pve: |
+      {"data": {"type": "pve", "comment": "Proxmox VE authentication server", "default": 1, "digest": "0a"}}
+    corp: |
+      {"data": {"type": "ad", "domain": "corp.example", "server1": "dc1.corp.example", "mode": "ldap+starttls", "verify": 1, "digest": "0a"}}
+  factors: |
+    {"data": [{"userid": "root@pam", "entries": [{"id": "totp:1", "type": "totp", "description": "phone", "created": 1760000000}]}, {"userid": "mara@pve", "entries": [{"id": "webauthn:7", "type": "webauthn", "description": "key", "created": 1760000000, "enable": 1}]}]}
+  storages: |
+    {"data": [{"storage": "local-zfs", "type": "zfspool", "content": "images,rootdir", "pool": "rpool/data", "digest": "0b"}, {"storage": "iso", "type": "nfs", "content": "iso,vztmpl", "server": "10.20.0.31", "export": "/iso", "path": "/mnt/pve/iso", "digest": "0b"}, {"storage": "vault", "type": "pbs", "content": "backup", "server": "10.20.0.40", "datastore": "main", "username": "pve@pbs!lab", "digest": "0b", "encryption-key": "5f:0a:11:2e:90:7c:6b:4d"}]}
+  no_backup: |
+    {"data": []}
+  firewall: |
+    {"data": {"enable": 1, "policy_in": "DROP", "digest": "0c"}}
+  tasks: |
+    {"data": [{"upid": "UPID:pve-a:0001A2B3:01234567:69000000:vncproxy:100:mara@pve:", "node": "pve-a", "pid": 107187, "pstart": 19088743, "starttime": 1761607680, "endtime": 1761607700, "type": "vncproxy", "id": "100", "user": "mara@pve", "status": "OK"},
+     {"upid": "UPID:pve-a:0001A2B4:01234568:69000001:aptupdate::root@pam:", "node": "pve-a", "pid": 107188, "pstart": 19088744, "starttime": 1761607681, "endtime": 1761607701, "type": "aptupdate", "id": "", "user": "root@pam", "status": "OK"}]}
+  machines:
+    100: |
+      {"data": {"name": "files1", "agent": "1", "boot": "order=scsi0", "cores": 4, "memory": "8192", "net0": "virtio=BC:24:11:0A:0B:0C,bridge=vmbr0,firewall=1", "ostype": "l26", "scsi0": "local-zfs:vm-100-disk-0,size=64G", "digest": "0d"}}
+    9000: |
+      {"data": {"name": "golden", "template": 1, "net0": "virtio=BC:24:11:0A:0B:FF,bridge=vmbr0", "ostype": "l26", "digest": "0d"}}
+  containers:
+    101: |
+      {"data": {"hostname": "wiki", "arch": "amd64", "cores": 2, "memory": 2048, "net0": "name=eth0,bridge=vmbr0,firewall=1,hwaddr=BC:24:11:0A:0B:0D,ip=dhcp,type=veth", "ostype": "debian", "rootfs": "local-zfs:subvol-101-disk-0,size=8G", "digest": "0e", "unprivileged": 1}}
+  machine_fw:
+    100: |
+      {"data": {"enable": 1, "digest": "0f"}}
+    9000: |
+      {"data": {"digest": "0f"}}
+  container_fw:
+    101: |
+      {"data": {"enable": 1, "digest": "0f"}}
+  agents:
+    100: |
+      {"data": {"result": [{"name": "lo", "hardware-address": "00:00:00:00:00:00", "ip-addresses": [{"ip-address": "127.0.0.1", "ip-address-type": "ipv4", "prefix": 8}]}, {"name": "eth0", "hardware-address": "bc:24:11:0a:0b:0c", "ip-addresses": [{"ip-address": "10.20.0.31", "ip-address-type": "ipv4", "prefix": 24}, {"ip-address": "fe80::be24:11ff:fe0a:b0c", "ip-address-type": "ipv6", "prefix": 64}]}, {"name": "docker0", "hardware-address": "02:42:ac:11:00:01", "ip-addresses": [{"ip-address": "172.17.0.1", "ip-address-type": "ipv4", "prefix": 16}]}]}}
+  addresses:
+    101: |
+      {"data": [{"name": "lo", "hwaddr": "00:00:00:00:00:00", "hardware-address": "00:00:00:00:00:00", "inet": "127.0.0.1/8", "ip-addresses": [{"ip-address": "127.0.0.1", "ip-address-type": "inet", "prefix": 8}]}, {"name": "eth0", "hwaddr": "bc:24:11:0a:0b:0d", "hardware-address": "bc:24:11:0a:0b:0d", "inet": "10.20.0.32/24", "ip-addresses": [{"ip-address": "10.20.0.32", "ip-address-type": "inet", "prefix": 24}]}]}
