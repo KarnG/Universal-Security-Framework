@@ -862,11 +862,18 @@ def aws_admin_hidden(row, see) -> Judged:
 # ---- checks: trust
 
 
-def _limited_to(row, keys: tuple[str, ...]) -> list[str]:
-    return [key for key in row["keys"] if key in keys]
-
-
 OUR_OWN = ("aws:principalorgid", "aws:principalorgpaths", "aws:principalaccount", "aws:sourceaccount", "aws:principalarn", "aws:sourcearn", "aws:sourceorgid")
+
+
+def _names_ours(limit: list[str]) -> bool:
+    """A condition that really names somebody. `arn:aws:iam::*:role/deploy` fits a role that anybody makes in an account of their own, and
+    `ForAllValues` also fits when the request does not carry the value at all."""
+    operator, key, *values = limit
+    how, _, bare = operator.rpartition(":")
+    if how == "ForAllValues" or bare not in ("StringEquals", "StringEqualsIgnoreCase", "ArnEquals", "ArnLike", "StringLike"):
+        return False
+    whose = [value.split(":")[4] if value.count(":") > 4 else value.split("/")[0] if key.endswith("paths") else value for value in values]      # the account of an ARN, the organization of a path
+    return bool(whose) and not any("*" in one or "?" in one for one in whose)
 
 
 def aws_trust_anybody(row, see) -> Judged | None:
@@ -876,7 +883,7 @@ def aws_trust_anybody(row, see) -> Judged | None:
         return Judged(True, "named accounts")
     if not row["keys"]:
         return Judged(False, "every AWS account may use it")
-    if row["limits"] and any(limit[0].rpartition(":")[2] in ("StringEquals", "ArnEquals", "ArnLike", "StringLike") and limit[1] in OUR_OWN and "*" not in limit[2:] for limit in row["limits"]):
+    if any(limit[1] in OUR_OWN and _names_ours(limit) for limit in row["limits"]):
         return Judged(True, f"limited by {row['keys'][0]}")
     raise NotProved(f"everybody, limited only by {some(row['keys'])}")
 
@@ -886,8 +893,8 @@ def aws_trust_foreign(row, see) -> Judged | None:
         return None
     if row["kind"] == "own":
         return Judged(True, "this account")
-    limits = _limited_to(row, ("sts:externalid", "aws:multifactorauthpresent", *OUR_OWN))
-    return Judged(bool(limits), f"{_account(row['who'])}, limited by {some(limits)}" if limits else f"the account {_account(row['who'])}, without a condition")
+    limits = [limit[1] for limit in row["limits"] if limit[1] in ("sts:externalid", *OUR_OWN) and _names_ours(limit) or limit[0] == "Bool" and limit[1:] == ["aws:multifactorauthpresent", "true"]]
+    return Judged(bool(limits), f"{_account(row['who'])}, limited by {some(limits)}" if limits else f"the account {_account(row['who'])}, without a condition that names anybody")
 
 
 SIGN_IN_OF_ALL = ("token.actions.githubusercontent.com", "gitlab.com", "app.terraform.io", "agent.buildkite.com", "oidc.circleci.com", "accounts.google.com", "cognito-identity.amazonaws.com")
@@ -903,12 +910,18 @@ def aws_trust_token(row, see) -> Judged | None:
         if issuer in SIGN_IN_OF_ALL or issuer.startswith("oidc.circleci.com"):
             return Judged(False, f"everybody at {issuer} may use it")
         raise NotProved(f"{issuer} signs tokens for somebody, and no condition says for whom")
+    named = []
     for operator, key, *values in subjects:
         bare = operator.rpartition(":")[2]
-        wide = [v for v in values if v.startswith("*") or re.fullmatch(r"repo:\*.*|[^:]*:?\*", v)]
+        if bare == "Null" or "Not" in bare:
+            continue        # this does not say who may come
+        wide = [v for v in values if v.startswith("*") or re.fullmatch(r"repo:[^/]*\*.*|[^:]*:?\*", v)]      # `repo:acme*` also fits the project acme-evil/x
         if operator.startswith("ForAllValues") or bare.endswith("IfExists") or wide and "Like" in bare:
             return Judged(False, f"{key} may be {some(wide or values)}" if wide else f"{operator} lets a token without {key} in")
-    return Judged(True, f"only {some(subjects[0][2:])}")
+        named.append(some(values))
+    if not named:
+        raise NotProved(f"no condition says who may come from {issuer}")
+    return Judged(True, f"only {named[0]}")
 
 
 # ---- checks: open to the world
@@ -988,7 +1001,7 @@ def aws_kms_everybody(row, see) -> Judged:
             continue
         if not rule.conditions:
             return Judged(False, "every AWS account may use it")
-        if not any(key in ("kms:calleraccount", *OUR_OWN) and "Not" not in op and "IfExists" not in op and "*" not in values for op, key, values in rule.conditions):
+        if not any(key in ("kms:calleraccount", *OUR_OWN) and _names_ours([op, key, *values]) for op, key, values in rule.conditions):
             perhaps = some([key for _, key, _ in rule.conditions])
     if perhaps:
         raise NotProved(f"everybody, limited only by {perhaps}")
