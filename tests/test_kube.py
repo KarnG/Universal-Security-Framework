@@ -20,7 +20,7 @@ STARTS = (REPORT, f'"subjects":[{{{GROUP}"interns"}}],"roleRef":{{"apiGroup":"rb
 LOOKS = (REPORT, f'"subjects":[{{{GROUP}"interns"}}],"roleRef":{{"apiGroup":"rbac.authorization.k8s.io","kind":"Role","name":"look"}}')
 EXEC = ('"verbs":["get","list"],"apiGroups":[""],"resources":["pods","pods/log"]', '"verbs":["create"],"apiGroups":[""],"resources":["pods/exec"]')
 BETA = '"pod-security.kubernetes.io/enforce":"baseline"'
-NO_WEBHOOK = ('"resources":["pods"]', '"resources":["nodes"]')
+WEBHOOK = ('"namespaceSelector":{"matchLabels":{"images":"checked"}}', '"namespaceSelector":{}')
 EVERYWHERE = '"rules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"]},{"verbs":["*"],"nonResourceURLs":["*"]}]'
 
 
@@ -73,9 +73,9 @@ def test_baseline_does_not_stop_a_volume_over_nfs():
 def test_root_on_the_node_through_a_privileged_pod():
     """No pod uses the folder of alpha here, so only root on the node leads there."""
     elsewhere = [('"nfs":{"server":"nas1","path":"/projects/alpha"}', '"nfs":{"server":"nas9","path":"/other"}')]
-    strong = {"bindings": [STARTS], "volumes": elsewhere, "namespaces": [(BETA, BETA.replace("baseline", "privileged"))], "validating": [NO_WEBHOOK]}
+    strong = {"bindings": [STARTS], "volumes": elsewhere, "namespaces": [(BETA, BETA.replace("baseline", "privileged"))]}
     assert names(office(strong)["people"]) == ["jonas"]
-    said = office({**strong, "namespaces": [("," + BETA, "")], "validating": []})     # no label, and a webhook that may refuse such pods
+    said = office({**strong, "namespaces": [("," + BETA, "")], "validating": [WEBHOOK]})     # no label, and a webhook that may refuse such pods
     assert said["people"] == [] and names(said["possible"]) == ["jonas"], said
     said = office({**strong, "namespaces": [(BETA, BETA.replace("baseline", "restricted"))]})
     assert said["people"] == [] and said["possible"] == [], said

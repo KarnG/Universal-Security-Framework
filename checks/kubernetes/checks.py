@@ -22,6 +22,7 @@ OF_THE_CLUSTER = {"kube-system", "kube-public", "kube-node-lease", "kube-flannel
 NOBODY, ANYBODY = {"system:anonymous", "system:unauthenticated"}, {"system:authenticated", "system:serviceaccounts"}
 HOLDERS = {"system:masters", "kubeadm:cluster-admins"}      # nobody can list who has a certificate of these groups
 WORKLOADS = [("", "replicationcontrollers"), ("apps", "deployments"), ("apps", "daemonsets"), ("apps", "statefulsets"), ("apps", "replicasets"), ("batch", "jobs"), ("batch", "cronjobs")]
+PARTS = {"kube-apiserver-kubelet-client", "kube-apiserver"}      # the API server itself, as kubeadm and k3s let it speak to the nodes
 RBAC, CHANGE = "rbac.authorization.k8s.io", {"update", "patch"}
 HARMLESS_URLS = re.compile(r"/(api|apis|openapi|healthz|livez|readyz|version|\.well-known/openid-configuration|openid/v1/jwks)(/.*)?")
 HARMLESS = {("authorization.k8s.io", "selfsubjectaccessreviews"), ("authorization.k8s.io", "selfsubjectrulesreviews"), ("authentication.k8s.io", "selfsubjectreviews"), ("certificates.k8s.io", "clustertrustbundles")}
@@ -69,7 +70,7 @@ def _pairs(value: dict) -> list[list[str]]:
 
 
 def read_namespaces(raw: str) -> list[dict]:
-    return [{"name": one["metadata"]["name"], "enforce": _get(one, "metadata.labels", {}).get("pod-security.kubernetes.io/enforce", "no label")} for one in _items(raw)]
+    return [{"name": one["metadata"]["name"], "labels": _pairs(labels), "enforce": labels.get("pod-security.kubernetes.io/enforce", "no label")} for one in _items(raw) for labels in (_get(one, "metadata.labels", {}),)]
 
 
 def read_nodes(raw: str) -> list[dict]:
@@ -177,7 +178,7 @@ def read_policies(raw: str) -> list[dict]:
 
 
 def read_webhooks(raw: str) -> list[dict]:
-    return [{"configuration": one["metadata"]["name"], "name": hook["name"], "failure": _get(hook, "failurePolicy", "Fail"), "resources": sorted({r for rule in _get(hook, "rules", []) for r in _get(rule, "resources", [])})}
+    return [{"configuration": one["metadata"]["name"], "name": hook["name"], "failure": _get(hook, "failurePolicy", "Fail"), "spaces": _selector(_get(hook, "namespaceSelector", {})), "resources": sorted({r for rule in _get(hook, "rules", []) for r in _get(rule, "resources", [])})}
             for one in _items(raw) for hook in _get(one, "webhooks", [])]
 
 
@@ -364,7 +365,7 @@ def people(version, see):
     rights = _rights(see)
     for kind, name, home in rights.of:
         got, everywhere = rights.powers((kind, name, home)), rights.rules((kind, name, home)).get("", [])
-        yield {"kind": kind, "name": name, "home": home, "label": f"{home}/{name}" if home else name, "part": _part(kind, name, home), "cluster": got["cluster"],
+        yield {"kind": kind, "name": name, "home": home, "label": f"{home}/{name}" if home else name, "part": _part(kind, name, home), "cluster": got["cluster"], "all": _may(everywhere, {"*"}, "*", "*"),
                "starts": [{"namespace": space, "why": why} for space, why in got["starts"].items()], "enters": [{"namespace": space, "why": why} for space, why in got["enters"].items()],
                "secrets": _may(everywhere, {"get", "list", "watch"}, "", "secrets")}
     for table in ("grants", "namespaces", "pods"):
@@ -390,6 +391,8 @@ def _part(kind: str, name: str, home: str) -> bool:
     """A part of the cluster itself, not a person and not a program of somebody."""
     if kind == "ServiceAccount":
         return _of_the_cluster(home)
+    if kind == "User" and name in PARTS:
+        return True
     return name.startswith("system:") and name not in NOBODY | ANYBODY | HOLDERS and not name.startswith("system:serviceaccounts:")
 
 
@@ -477,10 +480,11 @@ def fact_account(version, see) -> list[dict]:
 
 def _level(space: str, see) -> str:
     """Which pods a namespace lets in: privileged, baseline, restricted, or `unknown`. Without a label the API server decides, and only its start options say how."""
-    label = see.one("namespaces", name=space)["enforce"]
+    row = see.one("namespaces", name=space)
+    label = row["enforce"]
     if label in ("baseline", "restricted"):
         return label
-    others = {row["name"] for row in see.all("groups")} & OTHER_POD_RULES or [hook["name"] for name in ("validating", "mutating") for hook in see.all(name) if {"pods", "*", "*/*", "pods/*"} & set(hook["resources"])]
+    others = {row["name"] for row in see.all("groups")} & OTHER_POD_RULES or [hook["name"] for name in ("validating", "mutating") for hook in see.all(name) if {"pods", "*", "*/*", "pods/*"} & set(hook["resources"]) and _fits(row["labels"], hook["spaces"])]
     if others:
         return "unknown"
     if label == "privileged":
@@ -489,6 +493,20 @@ def _level(space: str, see) -> str:
         return "unknown"
     servers = see.all("api_servers")
     return "privileged" if servers and not any("admission-control-config-file" in dict(row["flags"]) for row in servers) else "unknown"
+
+
+def _fits(labels: list, selector) -> bool:
+    have = dict(labels)
+    if any(have.get(name) != value for name, value in selector["labels"]):
+        return False
+    for term in selector["terms"]:
+        there, how = term["key"] in have, term["operator"]
+        good = {"In": there and have.get(term["key"]) in term["values"], "NotIn": not there or have[term["key"]] not in term["values"], "Exists": there, "DoesNotExist": not there}
+        if how not in good:
+            raise NotProved("a rule selects by a word that this program does not know")
+        if not good[how]:
+            return False
+    return True
 
 
 def _path(server: str, path: str, inside: str = "") -> str:
@@ -615,7 +633,7 @@ def fact_admin(row, see) -> list[dict]:
 
 
 def fact_admin_holders(version, see) -> dict:
-    return {"system": _me(see), "who": "system:masters", "kind": "account", "how": "has a certificate of the group system:masters, such as the file super-admin.conf"}
+    return {"system": _me(see), "who": "system:masters", "kind": "account", "how": "holds a certificate of system:masters (super-admin.conf, k3s.yaml)"}
 
 
 # ---- checks
@@ -671,19 +689,25 @@ def k8s_admin_program(row, see) -> Judged:
 
 
 def k8s_admin_person(row, see) -> Judged:
-    if row["kind"] != "User" or row["part"] or row["name"] in NOBODY or not row["cluster"]:
-        return Judged(True, "no administrator" if not row["cluster"] else "a group, a program or a part of the cluster")
+    if row["kind"] != "User" or row["part"] or row["name"] in NOBODY or not row["all"]:
+        return Judged(True, "a group, a program or a part of the cluster" if row["all"] else "no role of an administrator")
+    return Judged(False, "may do everything")
+
+
+def k8s_admin_detour(row, see) -> Judged:
+    if not _person(row) or not row["cluster"] or row["all"]:
+        return Judged(True, "no administrator" if not row["cluster"] else "a role of an administrator, or a program")
     return Judged(False, row["cluster"])
 
 
 def k8s_secrets_readable(row, see) -> Judged:
-    if not row["secrets"] or row["cluster"] or row["part"]:
+    if not row["secrets"] or row["all"] or row["part"]:
         return Judged(True, "an administrator or a part of the cluster" if row["secrets"] else "not all secrets")
     return Judged(False, f"{row['label']} may read the secrets of all namespaces")
 
 
 def k8s_pod_limits(space, see) -> Judged:
-    who = [row["label"] for row in see.all("people") if not row["cluster"] and not row["part"] and any(one["namespace"] == space["name"] for one in row["starts"])]
+    who = [row["label"] for row in see.all("people") if not row["all"] and not row["part"] and any(one["namespace"] == space["name"] for one in row["starts"])]
     level = _level(space["name"], see)
     if level in ("baseline", "restricted") or not who:
         return Judged(True, level if who else "only administrators may start pods here")
@@ -700,20 +724,6 @@ def k8s_pod_root(row, see) -> Judged:
 
 def k8s_token_unused(row, see) -> Judged:
     return Judged(row["rights"] or _of_the_cluster(row["namespace"]), f"in {some(row['pods'])}")
-
-
-def _fits(labels: list, selector) -> bool:
-    have = dict(labels)
-    if any(have.get(name) != value for name, value in selector["labels"]):
-        return False
-    for term in selector["terms"]:
-        there, how = term["key"] in have, term["operator"]
-        good = {"In": there and have.get(term["key"]) in term["values"], "NotIn": not there or have[term["key"]] not in term["values"], "Exists": there, "DoesNotExist": not there}
-        if how not in good:
-            raise NotProved("a network policy selects pods in a way that this program does not know")
-        if not good[how]:
-            return False
-    return True
 
 
 def k8s_network_open(space, see) -> Judged:

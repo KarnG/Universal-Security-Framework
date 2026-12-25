@@ -6,6 +6,7 @@ for: [kubernetes, k8s, k3s, rke2, rancher, openshift, okd, eks, aks, gke]
 over: rest
 sign_in: [bearer, certificate]
 pages: {rows: items, next: metadata.continue, mark: continue}
+port: 6443
 calm: {per_second: 5, seconds: 60}
 account: |
   A service account with the role below. It can read neither Secrets nor ConfigMaps, and it can change nothing. Do not use the role `view`
@@ -144,7 +145,7 @@ checks:
     object: "{label}"
     class: kubernetes.admin_person
     weight: medium
-    says: one person is named as an administrator of the cluster, or can become one, and nobody takes that back when the person leaves
+    says: one person is named as an administrator of the cluster, and nobody takes that back when the person leaves
     want: a group of the directory or of the single sign-on
     fix: Bind the role to a group whose members somebody looks after, then delete the binding that names the person.
     breaks: Nothing, once the person is in the group.
@@ -153,7 +154,22 @@ checks:
     broken_by: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"mara"']}
     also:
       - {what: a part of the cluster, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"system:kube-scheduler"']}, want: pass}
-      - {what: takes the limits off a namespace, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"User","apiGroup":"rbac.authorization.k8s.io","name":"mara"'], cluster_roles: ['"verbs":["get","list","watch"],"apiGroups":[""],"resources":["pods","pods/log","events"]', '"verbs":["patch"],"apiGroups":[""],"resources":["namespaces"]']}, want: fail}
+  K8S-ADMIN-DETOUR:
+    each: people
+    object: "{label}"
+    class: kubernetes.admin_detour
+    weight: critical
+    says: people without the role of an administrator can take over the whole cluster with the rights that they have
+    want: rights that end in the own namespace
+    fix: Take the right that is named here out of their role. When it is the service account of a program, move this program into a namespace where they start no pods.
+    breaks: The work for which they got this right.
+    confirm: kubectl auth can-i --list --as=NAME --as-group=GROUP
+    tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
+    broken_by: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"web","namespace":"alpha"']}
+    also:
+      - {what: another namespace, change: {cluster_bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"platform"', '"kind":"ServiceAccount","name":"report","namespace":"beta"']}, want: pass}
+      - {what: takes the limits off a namespace, change: {bindings: ['"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"alpha"', '"kind":"Group","apiGroup":"rbac.authorization.k8s.io","name":"interns"'], cluster_roles: ['"verbs":["get","list","watch"],"apiGroups":[""],"resources":["pods","pods/log","events"]', '"verbs":["patch"],"apiGroups":[""],"resources":["namespaces"]']}, want: fail}
+      - {what: a right in the whole cluster, change: {cluster_roles: ['"rules":[{"verbs":["*"],"apiGroups":["*"],"resources":["*"]},{"verbs":["*"],"nonResourceURLs":["*"]}]', '"rules":[{"verbs":["create"],"apiGroups":[""],"resources":["serviceaccounts/token"]}]']}, want: fail}
   K8S-SECRETS-READABLE:
     each: people
     object: "{label}"
@@ -178,11 +194,11 @@ checks:
     breaks: New pods in this namespace that need rights on the node. Running ones stay.
     confirm: kubectl get ns NAME --show-labels
     tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
-    broken_by: {namespaces: ['"pod-security.kubernetes.io/enforce":"restricted"', '"pod-security.kubernetes.io/enforce":"privileged"'], validating: ['"resources":["pods"]', '"resources":["nodes"]']}
+    broken_by: {namespaces: ['"pod-security.kubernetes.io/enforce":"restricted"', '"pod-security.kubernetes.io/enforce":"privileged"']}
     also:
-      - {what: no label, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', ''], validating: ['"resources":["pods"]', '"resources":["nodes"]']}, want: fail}
-      - {what: no label but another program looks at pods, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', '']}, want: not proved}
-      - {what: no label and the server has a file with limits, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', ''], validating: ['"resources":["pods"]', '"resources":["nodes"]'], pods: ['"--allow-privileged=true"', '"--admission-control-config-file=/etc/kubernetes/a.yaml"']}, want: not proved}
+      - {what: no label, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', '']}, want: fail}
+      - {what: no label but another program looks at pods, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', ''], validating: ['"namespaceSelector":{"matchLabels":{"images":"checked"}}', '"namespaceSelector":{}']}, want: not proved}
+      - {what: no label and the server has a file with limits, change: {namespaces: [',"pod-security.kubernetes.io/enforce":"restricted"', ''], pods: ['"--allow-privileged=true"', '"--admission-control-config-file=/etc/kubernetes/a.yaml"']}, want: not proved}
       - {what: only administrators start pods there, change: {namespaces: ['"pod-security.kubernetes.io/enforce":"baseline"', '"pod-security.kubernetes.io/enforce":"privileged"']}, want: pass}
   K8S-POD-ROOT:
     each: workloads
