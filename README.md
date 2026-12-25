@@ -3,16 +3,29 @@
 A read-only security check for a company's infrastructure. Name the data that matters. The program shows what is weak,
 what lies open, and who can reach that data although they should not, as far as it asked. What it could not check stands on top.
 
-**State: under construction.** There is no command to start a scan yet. What works and is tested:
+**State: under construction.** One way works from end to end: Linux servers over SSH and open ports without a login, with one
+page at the end. Not for real use yet. What works and is tested:
 
 | Part | What it does |
 |---|---|
+| `checks/linux/` | 14 checks over SSH: accounts, sudo, sshd, keys, exports, files that everybody may change. Tried on Ubuntu 24.04 |
+| `checks/services/`, `usvaf/asking/` | 48 questions to open ports without a login, 58 checks |
+| `usvaf/reach/` | who can reach your data, and which repairs close the ways |
 | `usvaf/truth.py`, `judging.py`, `cases.py` | turn answers into fail, pass, not proved, does not apply. A missing answer never becomes a pass |
 | `usvaf/cage.py` | runs a program that sees one address and one folder, or nothing |
-| `usvaf/asking/`, `checks/services/` | 48 questions to open ports without a login, 58 checks |
 | `usvaf/config.py`, `policy.py`, `vault.py`, `audit.py` | who allowed what, encrypted credentials, a signed log |
 | `usvaf/gateway.py`, `transports/` | signs in over SSH, HTTPS, LDAP, SNMP and AWS, and sends only listed questions. SNMP and AWS were not tried on a real system yet |
-| `usvaf/reach/` | who can reach the data. Compared with invented companies, not yet connected to a scan |
+
+## First steps
+
+    pip install -r requirements.txt
+    python -m usvaf target add build-a 192.0.2.10 --class ubuntu --login check --root
+    python -m usvaf approve build-a --reference TICKET-1
+    python -m usvaf credential add check --kind key --for build-a --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
+    python -m usvaf data add projects --place build-a:/srv/projects --may group:project-a
+    python -m usvaf doctor
+    python -m usvaf scan --dry-run
+    python -m usvaf scan
 
 Linux with Python 3.10 or newer, or WSL on Windows. How it is built: [docs/design.md](docs/design.md).
 

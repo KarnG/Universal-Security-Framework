@@ -1,0 +1,136 @@
+"""The whole command, as a person uses it, against a real SSH server on this computer."""
+
+import getpass
+import json
+import os
+import re
+
+import pytest
+import real
+
+from usvaf import cli, engine, vault
+from usvaf.report import page
+
+WORDS = "copper window eleven rivers"
+pytestmark = pytest.mark.skipif(os.geteuid() == 0, reason="the command refuses root, so these tests need an ordinary user")
+
+
+@pytest.fixture
+def usvaf(tmp_path, monkeypatch, capsys):
+    monkeypatch.setitem(vault.COST, "n", 2 ** 15)
+    home = tmp_path / "home"
+
+    def run(*words):
+        read, write = os.pipe()
+        os.write(write, WORDS.encode() + b"\n")
+        os.close(write)
+        code = cli.main(["--home", str(home), "--passphrase-fd", str(read), *map(str, words)])
+        out = capsys.readouterr()
+        return code, out.out + out.err
+    run.home = home
+    return run
+
+
+@pytest.fixture
+def box(usvaf, tmp_path):
+    """One system on the list, approved, with a key, and its host key compared."""
+    folder = tmp_path / "server"
+    folder.mkdir()
+    with real.sshd(folder) as (port, _, _):
+        _prepare(usvaf, port, folder / "user")
+        yield usvaf
+
+
+def _prepare(usvaf, port, key):
+    usvaf("target", "add", "box", "127.0.0.1", "--class", "ubuntu", "--login", "check", "--port", f"ssh={port}")
+    usvaf("approve", "box", "--network", "127.0.0.1", "--by", "Owner")
+    usvaf("credential", "add", "check", "--kind", "key", "--for", "box", "--until", "2099-01-01", "--user", getpass.getuser(), "--key-file", key)
+    usvaf.port = port
+
+
+def result(usvaf):
+    return json.loads(usvaf("report", "--json")[1])
+
+
+def test_a_whole_run(box):
+    code, said = box("doctor", "--trust-first")
+    assert "the key is stored now" in said
+    code, said = box("scan", "box")
+    assert code == 1, said
+    seen = result(box)
+    assert seen["targets"][0]["assessed"] and [part["state"] for part in seen["targets"][0]["parts"]] == ["assessed", "assessed"]
+    assert box.port in [port["port"] for port in seen["targets"][0]["ports"]]
+    assert seen["counts"]["pass"] and seen["log"]["seq"]
+    text = next((box.home / "results").glob("*/report.html")).read_text()
+    assert "<script" not in text and "default-src 'none'" in text
+    assert box("admin", "log")[0] == 0
+
+
+def test_without_root_the_answer_is_not_a_pass(box):
+    box("doctor", "--trust-first")
+    box("scan", "--only", "linux")
+    part = result(box)["targets"][0]["parts"][0]
+    open_ = {row["check"] for row in part["not_proved"]}
+    assert {"LNX-KEY-WEAK", "LNX-NO-PASSWORD"} <= open_
+
+
+def test_nobody_signs_in_before_the_key_was_compared(box):
+    code, said = box("scan", "--only", "linux")
+    assert code == 4 and "NOT ASSESSED" in said and "No check was made" in said
+
+
+def test_an_approval_that_ended_stops_everything(box):
+    which = re.search(r"\d{8}-1", box("approve", "--list")[1])[0]
+    assert box("approve", "--end", which)[0] == 0
+    code, said = box("scan", "box")
+    assert code == 4 and "NOT ASSESSED" in said
+    assert result(box)["targets"][0]["ports"] == []
+
+
+def test_the_stop_switch(box):
+    box("admin", "stop")
+    assert box("scan", "box")[0] == 4 and result(box)["targets"][0]["ports"] == []
+    box("admin", "go")
+
+
+def test_a_dry_run_sends_nothing(box):
+    code, said = box("scan", "--dry-run")
+    assert code == 0 and "getent passwd" in said and "Nothing was sent." in said
+    assert "look from outside" not in (box.home / "log" / "log.jsonl").read_text()
+
+
+def test_only_a_strangers_look_needs_no_passphrase(box):
+    code, said = box("scan", "--mode", "outside")
+    assert code in (0, 1) and [part["adapter"] for part in result(box)["targets"][0]["parts"]] == ["services"]
+
+
+def test_accepting_a_risk(box):
+    box("scan", "--mode", "outside")
+    found = result(box)["findings"]
+    assert found
+    assert box("accept", "nosuchkey", "--reason", "x", "--until", "2099-01-01")[0] == 2
+    for finding in found:
+        assert box("accept", finding["key"], "--reason", "a practice system", "--until", f"{vault.now().year}-12-31", "--by", "Owner")[0] in (0, 2)
+
+
+def test_what_a_target_says_is_never_markup():
+    """A target writes names, banners and rules. None of them may become part of the page."""
+    evil = "<img src=x onerror=alert(1)>\"'`<!--\x1b[2J\u202e"
+    finding = {"key": evil, "target": evil, "check": evil, "adapter": "x", "class": "c", "object": evil, "weight": "high", "sure": "proven", "says": evil, "seen": evil, "want": evil, "fix": evil, "breaks": evil,
+               "confirm": evil, "tried": {"on": evil, "grade": "real", "date": evil}, "also": [], "asked": [evil], "accepted": None}
+    part = {"adapter": evil, "title": evil, "state": "assessed", "why": evil, "asked": 1, "not_proved": [{"check": evil, "says": evil, "want": evil, "why": [evil], "more": 2}],
+            "passed": [{"check": evil, "want": evil, "seen": 1}], "incomplete": [evil], "counts": {}}
+    way = {"people": [evil], "steps": [{"text": evil, "seen": evil, "asked": evil, "at": evil}], "repair": ""}
+    data = {"id": evil, "title": evil, "owner": None, "verdict": "open", "people": [evil], "possible": [], "ways": [way], "kinds": {"nfs": "asked"}, "asked": 1, "questions": [{"question": evil, "at": "", "settles": 1}],
+            "administrators": [evil], "newcomers": [], "listed_without_access": [], "good_until": ""}
+    text = page({"began": evil, "run": evil, "depth": evil, "counts": {"fail": 1, "pass": 1, "not proved": 1, "does not apply": 0}, "findings": [finding], "lock": {"ok": False, "why": evil, "advice": evil},
+                 "targets": [{"name": evil, "at": evil, "classes": [evil], "assessed": False, "ports": [{"port": 1, "service": evil, "says": evil}], "parts": [part, {**part, "state": "not assessed"}]}],
+                 "reach": {"data": [data], "plan": [{"id": evil, "text": evil, "left": 0}], "assumed": [evil], "loose_ends": {evil: [evil]}}, "log": {"seq": 1, "hash": evil}})
+    assert "<img" not in text and "<!--" not in text and "\x1b" not in text and "\u202e" not in text
+    assert "&lt;img src=x" in text
+
+
+def test_every_adapter_loads_and_says_what_it_was_tried_on():
+    known = engine.adapters()
+    assert {"linux", "services"} <= set(known)
+    assert all(check["tried"]["on"] for adapter in known.values() for check in adapter.checks.values())

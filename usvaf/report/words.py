@@ -1,0 +1,64 @@
+"""The sentences that the page and the screen share, and how findings are put together."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+WEIGHTS = ("critical", "high", "medium", "low")
+WAYS = 14
+
+
+def groups(result: dict) -> list[dict]:
+    """One entry for each repair on each target: the same fault in twenty places is one thing to do."""
+    many: dict[tuple, list[dict]] = defaultdict(list)
+    for finding in result["findings"]:
+        if not finding["accepted"] or finding["accepted"]["over"]:
+            many[finding["target"], finding["class"], finding["sure"]].append(finding)
+    out = [{**found[0], "places": [{"object": f["object"], "seen": f["seen"], "key": f["key"]} for f in found], "over": any(f["accepted"] for f in found)} for found in many.values()]
+    return sorted(out, key=lambda g: (WEIGHTS.index(g["weight"]), g["sure"] != "proven", -len(g["places"]), g["target"]))
+
+
+def counted(number: int, one: str, many: str = "") -> str:
+    return f"{number} {one if number == 1 else many or one + 's'}"
+
+
+def data_line(data: dict) -> str:
+    """The headline for one data set. It never says that the data is safe."""
+    asked = data["asked"]
+    unasked = [way for way, state in data["kinds"].items() if state == "not asked"]
+    left = f" Not asked: {', '.join(way.replace('_', ' ') for way in unasked)}." if unasked else ""
+    if data["verdict"] == "open":
+        return f"{counted(len(data['people']), 'person', 'people')} who should not can reach {data['title']}. {asked} of {WAYS} kinds of ways were asked.{left}"
+    if data["verdict"] == "possible":
+        return f"Nobody is proven to reach {data['title']} without being on its list, but for {counted(len(data['possible']), 'person', 'people')} an answer is missing. {asked} of {WAYS} kinds of ways were asked.{left}"
+    return f"No way found to {data['title']} for anybody who is not on its list, in {asked} of {WAYS} kinds of ways.{left}"
+
+
+def not_assessed(result: dict) -> list[tuple[str, str]]:
+    return [(target["name"], "; ".join(dict.fromkeys(part["why"] for part in target["parts"] if part["state"] == "not assessed"))) for target in result["targets"] if not target["assessed"]]
+
+
+def words(result: dict) -> list[str]:
+    """The end of a run on the screen."""
+    out = []
+    if missing := not_assessed(result):
+        out.append(f"NOT ASSESSED: {counted(len(missing), 'system')}. What follows is not the whole truth.")
+        out += [f"  {name}: {why}" for name, why in missing]
+    if result["reach"]:
+        out += [data_line(data) for data in result["reach"]["data"]]
+    found = groups(result)
+    if found:
+        out.append(f"{counted(len(found), 'thing')} to repair:")
+        out += [f"  {g['weight']:8} {g['target']}: {g['says']}" + (f" ({len(g['places'])} times)" if len(g["places"]) > 1 else "") + (" [to confirm]" if g["sure"] != "proven" else "") for g in found[:12]]
+        if len(found) > 12:
+            out.append(f"  and {len(found) - 12} more in the report")
+    elif sum(result["counts"].values()):
+        out.append("Nothing to repair was found in what was asked.")
+    else:
+        out.append("No check was made.")
+    open_ = result["counts"]["not proved"]
+    if open_:
+        out.append(f"{counted(open_, 'check')} could not be decided. The report says why.")
+    if not result["lock"]["ok"]:
+        out.append(f"Without the lock: {result['lock']['why']} {result['lock']['advice']}")
+    return out

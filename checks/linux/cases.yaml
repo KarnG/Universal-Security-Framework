@@ -1,0 +1,108 @@
+# A healthy server. The answers are those of Ubuntu 24.04 with OpenSSH 9.6, sudo 1.9.15 and nfs-utils 2.6.4, with invented people.
+target: {name: practice, places: [/srv, /srv/projects, /srv/projects/alpha]}
+healthy:
+  release: |
+    PRETTY_NAME="Ubuntu 24.04.3 LTS"
+    ID=ubuntu
+    VERSION_ID="24.04"
+  name: practice
+  addresses: |
+    [{"ifname": "lo", "addr_info": [{"family": "inet", "local": "127.0.0.1", "prefixlen": 8, "scope": "host"}]},
+     {"ifname": "eth0", "addr_info": [{"family": "inet", "local": "192.0.2.10", "prefixlen": 24, "scope": "global"}]}]
+  lookup: |
+    passwd:         files
+    group:          files
+  accounts: |
+    root:x:0:0:root:/root:/bin/bash
+    daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+    mara:x:2001:2001::/home/mara:/bin/bash
+    jonas:x:2002:2002::/home/jonas:/bin/bash
+  groups: |
+    root:x:0:
+    mara:x:2001:
+    jonas:x:2002:
+    project-a:x:3001:mara
+  passwords: |
+    root L 2026-12-19 0 99999 7 -1
+    mara L 2026-12-25 0 99999 7 -1
+    jonas P 2026-12-25 0 99999 7 -1
+  sshd: |
+    port 22
+    permitrootlogin without-password
+    usepam yes
+    passwordauthentication yes
+    authenticationmethods publickey
+    pubkeyauthentication yes
+    kbdinteractiveauthentication no
+    permitemptypasswords no
+    ciphers chacha20-poly1305@openssh.com,aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com
+    macs umac-64-etm@openssh.com,umac-128-etm@openssh.com,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha1-etm@openssh.com,umac-64@openssh.com,umac-128@openssh.com,hmac-sha2-256,hmac-sha2-512,hmac-sha1
+    trustedusercakeys none
+    authorizedkeyscommand none
+    authorizedkeyscommanduser none
+    kexalgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,diffie-hellman-group14-sha256
+    authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+    pubkeyauthoptions none
+  matches: ~
+  sshd_user:
+    root: |
+      permitrootlogin without-password
+      pubkeyauthentication yes
+      passwordauthentication no
+      kbdinteractiveauthentication no
+      permitemptypasswords no
+      authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+      authenticationmethods any
+    mara: |
+      permitrootlogin without-password
+      pubkeyauthentication yes
+      passwordauthentication no
+      kbdinteractiveauthentication no
+      permitemptypasswords no
+      authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+      authenticationmethods any
+    jonas: |
+      permitrootlogin without-password
+      pubkeyauthentication yes
+      passwordauthentication no
+      kbdinteractiveauthentication no
+      permitemptypasswords no
+      authorizedkeysfile .ssh/authorized_keys .ssh/authorized_keys2
+      authenticationmethods any
+  sudo:
+    root: |
+      User root is not allowed to run sudo on practice.
+    mara: |
+      Matching Defaults entries for mara on practice:
+          env_reset, mail_badpass, use_pty
+
+      User mara may run the following commands on practice:
+          (root) /usr/bin/systemctl reload nginx
+          (ALL : ALL) ALL
+    jonas: |
+      User jonas is not allowed to run sudo on practice.
+  keys:
+    /root: ~
+    /home/mara: |
+      # work laptop
+      ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP6zPYgDwC1JRROxs7hJ0iDtp8Y9JyNb2ucAH6hs9sGf mara@laptop
+    /home/jonas: |
+      from="192.0.2.0/24",command="/usr/bin/uptime" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKKwOw9Wn5F0gFpzUCbNxP9n0pFk1Jt9f0m2pY3w1L0u jonas
+  keys2: {/root: ~, /home/mara: ~, /home/jonas: ~}
+  exports: |
+    /srv/projects  10.77.0.0/24(sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,root_squash,no_all_squash)
+  mounts: |
+    {"filesystems": [{"target": "/data", "source": "store:/data", "fstype": "nfs4", "options": "rw,sec=sys"}]}
+  folders:
+    /srv: "drwxr-xr-x 4 0 0 4096 Dec 25 09:14 /srv"
+    /srv/projects: "drwxr-xr-x 3 0 0 4096 Dec 25 09:14 /srv/projects"
+    /srv/projects/alpha: "drwxrws---+ 2 0 3001 4096 Dec 25 09:14 /srv/projects/alpha"
+  lists:
+    /srv: "user::rwx\ngroup::r-x\nother::r-x\n"
+    /srv/projects: "user::rwx\ngroup::r-x\nother::r-x\n"
+    /srv/projects/alpha: "user::rwx\nuser:2002:r-x\ngroup::rwx\nmask::rwx\nother::---\n"
+  writable: ""
+  secrets: |
+    -rw-r----- 1 0 42  700 Dec 25 09:14 /etc/gshadow
+    -rw-r----- 1 0 42 1100 Dec 25 09:14 /etc/shadow
+    -r--r----- 1 0  0 1800 Jan 29  2024 /etc/sudoers

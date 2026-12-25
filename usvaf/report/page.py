@@ -1,0 +1,132 @@
+"""One HTML page without scripts and without anything from another place. Every text from a target goes through `t`."""
+
+from __future__ import annotations
+
+from html import escape
+from typing import Any
+
+from ..util import plain
+from .words import counted, data_line, groups, not_assessed
+
+STYLE = """
+:root { --ink:#1b2430; --soft:#586375; --line:#d9dee6; --paper:#fff; --back:#f4f6f9; --critical:#a4123f; --high:#b4460f; --medium:#8a6100; --low:#4d5b70; --good:#1c6b45; --mark:#eef2f8 }
+@media (prefers-color-scheme: dark) { :root { --ink:#e6eaf1; --soft:#a3aec0; --line:#333d4d; --paper:#1a212c; --back:#12171f; --critical:#ff7fa0; --high:#ffa06b; --medium:#e9c46a; --low:#a3b1c6; --good:#75d1a3; --mark:#232c3a } }
+* { box-sizing:border-box } body { margin:0; background:var(--back); color:var(--ink); font:16px/1.55 system-ui, sans-serif }
+main { max-width:60rem; margin:0 auto; padding:2rem 1rem 4rem } h1 { font-size:1.7rem; margin:0 0 .2rem } h2 { font-size:1.25rem; margin:2.4rem 0 .7rem } h3 { font-size:1rem; margin:0 }
+p { margin:.4rem 0 } .soft { color:var(--soft) } .box { background:var(--paper); border:1px solid var(--line); border-radius:8px; padding:1rem 1.1rem; margin:.7rem 0 }
+.alarm { border-left:5px solid var(--critical) } .calm { border-left:5px solid var(--good) } .maybe { border-left:5px solid var(--medium) }
+.tag { font-weight:650; font-size:.85rem; margin-right:.5rem } .critical { color:var(--critical) } .high { color:var(--high) } .medium { color:var(--medium) } .low { color:var(--low) } .good { color:var(--good) }
+dl { display:grid; grid-template-columns:9.5rem 1fr; gap:.25rem .9rem; margin:.7rem 0 0 } dt { color:var(--soft) } dd { margin:0; overflow-wrap:anywhere }
+code { font:.88em/1.5 ui-monospace, Menlo, Consolas, monospace; background:var(--mark); padding:.08em .35em; border-radius:4px; overflow-wrap:anywhere }
+summary { cursor:pointer } details > summary { padding:.2rem 0 } ol, ul { margin:.4rem 0; padding-left:1.3rem } table { border-collapse:collapse; width:100% } th, td { text-align:left; padding:.3rem .6rem .3rem 0; border-bottom:1px solid var(--line); vertical-align:top }
+.wide { overflow-x:auto } @media (max-width:36rem) { dl { grid-template-columns:1fr } dt { margin-top:.4rem } } @media print { body { background:#fff } .box { break-inside:avoid } }
+"""
+
+
+def t(text: Any, most: int = 600) -> str:
+    return escape(plain(text, most))
+
+
+def page(result: dict) -> str:
+    parts = [_top(result), _missing(result), _reach(result), _repairs(result), _targets(result), _limits(result)]
+    return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><meta name=\"referrer\" content=\"no-referrer\">"
+            f"<title>Security check of {t(result['began'][:10])}</title><style>{STYLE}</style></head><body><main>{''.join(parts)}</main></body></html>\n")
+
+
+def _top(result: dict) -> str:
+    counts = result["counts"]
+    return (f"<h1>Security check</h1><p class=soft>{t(result['began'][:16].replace('T', ' '))} UTC, depth {t(result['depth'])}, {counted(len(result['targets']), 'system')}. "
+            f"{counted(sum(counts.values()), 'check')}: {counts['fail']} failed, {counts['pass']} passed, {counts['not proved']} not proved, {counts['does not apply']} do not apply.</p>")
+
+
+def _missing(result: dict) -> str:
+    rows = not_assessed(result)
+    if not rows:
+        return ""
+    return ("<div class='box alarm'><h3>Not assessed</h3><p>Nothing is known about these systems, so this report is not the whole truth.</p><ul>"
+            + "".join(f"<li><b>{t(name)}</b>: {t(why)}</li>" for name, why in rows) + "</ul></div>")
+
+
+def _reach(result: dict) -> str:
+    reach = result["reach"]
+    if not reach:
+        return "<div class=box><h3>Who can reach your data?</h3><p>You have not named the data that matters yet. Do it with <code>usvaf data add</code>: then this page begins with the answer.</p></div>"
+    out = ["<h2>Who can reach the data that matters</h2>"]
+    for data in reach["data"]:
+        kind = {"open": "alarm", "possible": "maybe"}.get(data["verdict"], "calm")
+        out.append(f"<div class='box {kind}'><h3>{t(data['title'])}</h3><p>{t(data_line(data))}</p>")
+        if data["people"]:
+            out.append(f"<p><b>Who:</b> {_some(data['people'])}</p>")
+        for number, way in enumerate(data["ways"]):
+            out.append(f"<details{'' if number else ' open'}><summary>{t(counted(len(way['people']), 'person', 'people'))}: {t(', '.join(way['people'][:4]))}{' ...' if len(way['people']) > 4 else ''}, in {counted(len(way['steps']), 'step')}</summary><ol>"
+                       + "".join(f"<li>{t(step['text'])}<br><span class=soft>seen: <code>{t(step['seen'], 400)}</code>{' at ' + t(step['at']) if step['at'] else ''}{', asked: <code>' + t(step['asked'], 300) + '</code>' if step['asked'] else ''}</span></li>" for step in way["steps"]) + "</ol></details>")
+        if data["questions"]:
+            out.append("<details><summary>Answers that are missing</summary><ul>" + "".join(f"<li>{t(q['question'])}</li>" for q in data["questions"][:15]) + "</ul></details>")
+        if data["administrators"]:
+            out.append(f"<p class=soft>Administrators who can reach it too: {_some(data['administrators'])}</p>")
+        out.append("</div>")
+    if reach["plan"]:
+        out.append("<div class=box><h3>Repairs that close the ways, best first</h3><ol>" + "".join(f"<li>{t(r['text'])} <span class=soft>({counted(r['left'], 'person', 'people')} left after it)</span></li>" for r in reach["plan"]) + "</ol></div>")
+    return "".join(out)
+
+
+def _more(number: int) -> str:
+    return f" and {number} more" if number else ""
+
+
+def _some(names: list[str], most: int = 30) -> str:
+    return t(", ".join(names[:most]), 3000) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _repairs(result: dict) -> str:
+    found = groups(result)
+    accepted = [f for f in result["findings"] if f["accepted"] and not f["accepted"]["over"]]
+    out = [f"<h2>What to repair ({len(found)})</h2>"] if found else ["<h2>What to repair</h2><p>Nothing was found in what was asked.</p>"]
+    for g in found:
+        sure = "" if g["sure"] == "proven" else " <span class=soft>to confirm: this check was only tried on an example of its maker</span>"
+        over = "<p class=soft>This was accepted, but the time for that is over.</p>" if g["over"] else ""
+        places = "".join(f"<li><code>{t(p['object'])}</code>{_seen(p)} <span class=soft>key {t(p['key'])}</span></li>" for p in g["places"][:25]) + (f"<li>and {len(g['places']) - 25} more, see result.json</li>" if len(g["places"]) > 25 else "")
+        out.append(f"<div class=box><h3><span class='tag {t(g['weight'])}'>{t(g['weight'])}</span>{t(g['target'])}: {t(g['says'])}</h3>{sure}{over}<dl><dt>Where</dt><dd><ul>{places}</ul></dd>"
+                   f"<dt>Repair</dt><dd>{t(g['fix'])}</dd><dt>What that can break</dt><dd>{t(g['breaks'])}</dd><dt>Look yourself</dt><dd><code>{t(g['confirm'])}</code></dd></dl>"
+                   f"<details><summary class=soft>What was asked</summary><p class=soft>{t(g['check'])}. Wanted: {t(g['want'])}. Tried on {t(g['tried']['on'])}, {t(g['tried']['date'])}.</p><ul>"
+                   + "".join(f"<li><code>{t(line)}</code></li>" for line in g["asked"]) + "</ul></details></div>")
+    if accepted:
+        out.append(f"<details class=box><summary>Accepted by the owner ({len(accepted)})</summary><ul>" + "".join(f"<li>{t(f['target'])}: {t(f['says'])}, <code>{t(f['object'])}</code>. {t(f['accepted']['by'])}: {t(f['accepted']['reason'])} (until {t(f['accepted']['until'][:10])})</li>" for f in accepted) + "</ul></details>")
+    return "".join(out)
+
+
+def _seen(place: dict) -> str:
+    """What was seen, unless the name of the place says it already."""
+    return "" if place["seen"] in place["object"] else " " + t(place["seen"])
+
+
+def _targets(result: dict) -> str:
+    out = ["<h2>System by system</h2>"]
+    for target in result["targets"]:
+        state = "" if target["assessed"] else " <span class='tag critical'>not assessed in full</span>"
+        out.append(f"<details class=box><summary><b>{t(target['name'])}</b> <span class=soft>{t(target['at'])}, {t(', '.join(target['classes']))}</span>{state}</summary>")
+        if target["ports"]:
+            out.append("<div class=wide><table><tr><th>Open port</th><th>What answers</th><th>It says</th></tr>" + "".join(f"<tr><td>{t(p['port'])}</td><td>{t(p['service'])}</td><td>{t(p['says'])}</td></tr>" for p in target["ports"]) + "</table></div>")
+        for part in target["parts"]:
+            out.append(f"<p><b>{t(part['title'] or 'Nothing')}</b>: " + (f"{counted(part['asked'], 'question')} asked." if part["state"] == "assessed" else t(part["why"])) + "</p>")
+            if part["not_proved"]:
+                out.append(f"<details><summary>Not proved ({len(part['not_proved'])})</summary><ul>" + "".join(f"<li>{t(n['want'])}<br><span class=soft>{t(n['check'])}: {t('; '.join(n['why']))}{_more(n['more'])}</span></li>" for n in part["not_proved"]) + "</ul></details>")
+            if part["passed"]:
+                out.append(f"<details><summary class=good>Passed ({len(part['passed'])})</summary><ul>" + "".join(f"<li>{t(p['want'])} <span class=soft>{t(p['check'])}</span></li>" for p in part["passed"]) + "</ul></details>")
+            if part["incomplete"]:
+                out.append(f"<p class=soft>There may be more places than those listed for {t(', '.join(part['incomplete']))}: part of the answers was missing.</p>")
+        out.append("</details>")
+    return "".join(out)
+
+
+def _limits(result: dict) -> str:
+    reach = result["reach"] or {}
+    rows = [*reach.get("assumed", ()), "A pass means: at this moment, for the question that was asked, on the listed systems. It is evidence, not a certificate.",
+            "Open ports are those that this computer could reach. From another network it may look different."]
+    if not result["lock"]["ok"]:
+        rows.insert(0, f"The lock around other programs does not work on this computer, so none was started. {result['lock']['why']} {result['lock']['advice']}")
+    loose = "".join(f"<li>{t(kind)}: {t('; '.join(many), 1500)}</li>" for kind, many in reach.get("loose_ends", {}).items())
+    log = result.get("log")
+    return ("<h2>What this report does not know</h2><div class=box><ul>" + "".join(f"<li>{t(row)}</li>" for row in rows) + "</ul>" + (f"<details><summary>Loose ends</summary><ul>{loose}</ul></details>" if loose else "")
+            + (f"<p class=soft>Run {t(result['run'])}. The log of everything that was asked ends at entry {t(log['seq'])}, <code>{t(log['hash'])}</code>. Keep this page elsewhere: with it, a shortened log can be noticed.</p>" if log else "") + "</div>")

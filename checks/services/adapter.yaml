@@ -57,10 +57,14 @@ tables:
   exports:        {each: rpcbind}
   exports_direct: {each: mountd}
 
+ways:
+  open_service: [amqp, consul, docker, elasticsearch, etcd, ftp, ipmi, jdwp, jupyter, kafka, kubelet, kubernetes, memcached, mongodb, mountd, mqtt, node_debug, postgresql, redis, registry, rmi, rpcbind, rsync, smb, telnet, tomcat, vault, vnc, web, x11]
+
 checks:
   # ---- databases
   SVC-REDIS-OPEN:
     each: redis
+    opens: data
     object: "tcp/{port}"
     class: redis.open
     weight: critical
@@ -78,6 +82,7 @@ checks:
         want: not proved
   SVC-POSTGRES-OPEN:
     each: postgresql
+    opens: data
     object: "tcp/{port}"
     class: postgres.open
     weight: critical
@@ -119,6 +124,7 @@ checks:
     broken_by: {mysql: ['"tls": true', '"tls": false']}
   SVC-MONGODB-OPEN:
     each: mongodb
+    opens: data
     object: "tcp/{port}"
     class: mongodb.open
     weight: critical
@@ -132,6 +138,7 @@ checks:
     broken_by: {mongodb: ['"answers_without_login": false', '"answers_without_login": "names of 2 databases"']}
   SVC-ELASTICSEARCH-OPEN:
     each: elasticsearch
+    opens: data
     object: "tcp/{port}"
     class: elasticsearch.open
     weight: critical
@@ -145,6 +152,7 @@ checks:
     broken_by: {elasticsearch: ['"answers_without_login": false', '"answers_without_login": "the names of 2 indices"']}
   SVC-MEMCACHED-OPEN:
     each: memcached
+    opens: data
     object: "tcp/{port}"
     class: memcached.open
     weight: high
@@ -160,6 +168,7 @@ checks:
   # ---- containers and clusters
   SVC-DOCKER-OPEN:
     each: docker
+    opens: root
     object: "tcp/{port}"
     class: docker.open
     weight: critical
@@ -173,6 +182,7 @@ checks:
     broken_by: {docker: ['"answers_without_login": false', '"answers_without_login": "its settings, with 0 containers"']}
   SVC-ETCD-OPEN:
     each: etcd
+    opens: data
     object: "tcp/{port}"
     class: etcd.open
     weight: critical
@@ -186,6 +196,7 @@ checks:
     broken_by: {etcd: ['"answers_without_login": false', '"answers_without_login": "the number of its keys: 7"']}
   SVC-KUBERNETES-OPEN:
     each: kubernetes
+    opens: data
     object: "tcp/{port}"
     class: kubernetes.open
     weight: critical
@@ -199,6 +210,7 @@ checks:
     broken_by: {kubernetes: ['"answers_without_login": false', '"answers_without_login": "the names of the namespaces"']}
   SVC-KUBELET-OPEN:
     each: kubelet
+    opens: commands
     object: "tcp/{port}"
     class: kubelet.open
     weight: critical
@@ -212,6 +224,7 @@ checks:
     broken_by: {kubelet: ['"answers_without_login": false', '"answers_without_login": "the list of pods with their settings"']}
   SVC-REGISTRY-OPEN:
     each: registry
+    opens: data
     object: "tcp/{port}"
     class: registry.open
     weight: high
@@ -225,6 +238,7 @@ checks:
     broken_by: {registry: ['"answers_without_login": false', '"answers_without_login": "the names of 2 images"']}
   SVC-CONSUL-OPEN:
     each: consul
+    opens: data
     object: "tcp/{port}"
     class: consul.open
     weight: high
@@ -238,6 +252,7 @@ checks:
     broken_by: {consul: ['"answers_without_login": false', '"answers_without_login": "the settings of the agent"']}
   SVC-VAULT-SETUP:
     each: vault
+    opens: data
     object: "tcp/{port}"
     class: vault.setup
     weight: high
@@ -253,6 +268,7 @@ checks:
   # ---- message brokers
   SVC-KAFKA-OPEN:
     each: kafka
+    opens: data
     object: "tcp/{port}"
     class: kafka.open
     weight: high
@@ -266,6 +282,7 @@ checks:
     broken_by: {kafka: ['"answers_without_login": false', '"answers_without_login": "the names of 2 topics"']}
   SVC-MQTT-OPEN:
     each: mqtt
+    opens: data
     object: "tcp/{port}"
     class: mqtt.open
     weight: high
@@ -279,6 +296,7 @@ checks:
     broken_by: {mqtt: ['"answers_without_login": false', '"answers_without_login": "connected without a name"']}
   SVC-AMQP-OPEN:
     each: amqp
+    opens: data
     object: "tcp/{port}"
     class: amqp.open
     weight: medium
@@ -334,6 +352,7 @@ checks:
     broken_by: {grafana: ['"answers_without_login": false', '"answers_without_login": "its panels, as a guest"']}
   SVC-JUPYTER-OPEN:
     each: jupyter
+    opens: commands
     object: "tcp/{port}"
     class: jupyter.open
     weight: critical
@@ -347,6 +366,7 @@ checks:
     broken_by: {jupyter: ['"answers_without_login": false', '"answers_without_login": "its 1 running kernels"']}
   SVC-TOMCAT-OPEN:
     each: tomcat
+    opens: commands
     object: "tcp/{port}"
     class: tomcat.open
     weight: critical
@@ -360,6 +380,7 @@ checks:
     broken_by: {tomcat: ['"answers_without_login": false', '"answers_without_login": "the manager, which installs programs"']}
   SVC-WEB-LISTING:
     each: web
+    opens: files
     may_miss: [web.fields.client_certificate]
     object: "tcp/{port}"
     class: web.listing
@@ -435,6 +456,7 @@ checks:
     broken_by: {ldap: ['"password_hashes_readable": false', '"password_hashes_readable": true']}
   SVC-SMB-OPEN:
     each: smb
+    opens: files
     object: "tcp/{port}"
     class: smb.open
     weight: medium
@@ -474,6 +496,7 @@ checks:
     broken_by: {smb: ['"smb1": false', '"smb1": true']}
   SVC-NFS-EVERYONE:
     each: exports
+    opens: files
     object: "{path}"
     class: nfs.everyone
     weight: high
@@ -491,6 +514,7 @@ checks:
         want: not proved
   SVC-NFS-EVERYONE-DIRECT:
     each: exports_direct
+    opens: files
     object: "{path}"
     class: nfs.everyone
     weight: high
@@ -504,6 +528,7 @@ checks:
     broken_by: {mountd: ['"exports_to_everyone": []', '"exports_to_everyone": ["/srv/projects"]']}
   SVC-RSYNC-OPEN:
     each: rsync
+    opens: files
     object: "tcp/{port}"
     class: rsync.open
     weight: high
@@ -517,6 +542,7 @@ checks:
     broken_by: {rsync: ['"answers_without_login": false', '"answers_without_login": "the module backup"']}
   SVC-FTP-OPEN:
     each: ftp
+    opens: files
     object: "tcp/{port}"
     class: ftp.open
     weight: medium
@@ -589,6 +615,7 @@ checks:
     broken_by: {telnet: ['"clear_text": false', '"clear_text": true']}
   SVC-TELNET-OPEN:
     each: telnet
+    opens: commands
     object: "tcp/{port}"
     class: telnet.open
     weight: critical
@@ -641,6 +668,7 @@ checks:
     broken_by: {winrm: ['"password_in_clear_text": false', '"password_in_clear_text": true']}
   SVC-VNC-OPEN:
     each: vnc
+    opens: a desktop
     object: "tcp/{port}"
     class: vnc.open
     weight: critical
@@ -654,6 +682,7 @@ checks:
     broken_by: {vnc: ['"answers_without_login": false', '"answers_without_login": "a desktop"']}
   SVC-X11-OPEN:
     each: x11
+    opens: a desktop
     object: "tcp/{port}"
     class: x11.open
     weight: critical
@@ -669,6 +698,7 @@ checks:
   # ---- debugging and management of programs
   SVC-NODE-DEBUG:
     each: node_debug
+    opens: commands
     object: "tcp/{port}"
     class: debug.node
     weight: critical
@@ -682,6 +712,7 @@ checks:
     broken_by: {node_debug: ['"state": "closed", "fields": {}', '"state": "answered", "fields": {"answers_without_login": "the debugger"}']}
   SVC-JAVA-DEBUG:
     each: jdwp
+    opens: commands
     object: "tcp/{port}"
     class: debug.java
     weight: critical
@@ -695,6 +726,7 @@ checks:
     broken_by: {jdwp: ['"state": "closed", "fields": {}', '"state": "answered", "fields": {"answers_without_login": "the debugger"}']}
   SVC-JMX-OPEN:
     each: rmi
+    opens: commands
     object: "tcp/{port}"
     class: debug.jmx
     weight: critical
@@ -738,6 +770,7 @@ checks:
     broken_by: {ntp: ['"answers_without_login": false', '"answers_without_login": "its settings"']}
   SVC-IPMI-CIPHER-ZERO:
     each: ipmi
+    opens: administration
     object: "udp/{port}"
     class: ipmi.cipher_zero
     weight: critical
@@ -751,6 +784,7 @@ checks:
     broken_by: {ipmi: ['"cipher_zero": false', '"cipher_zero": true']}
   SVC-IPMI-NAMELESS:
     each: ipmi
+    opens: administration
     object: "udp/{port}"
     class: ipmi.nameless
     weight: high

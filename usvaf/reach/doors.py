@@ -145,6 +145,8 @@ class Exports:
             for part in found:
                 hosts |= part[0]
                 todo += part[1]
+        if "*" in hosts:            # a triple without a host fits every computer
+            return self._pattern("*")
         known = {self.computers.find(h) for h in hosts} & set(self.computers.order)
         sure, rest = self._bits(known), sorted(h for h in hosts if self.computers.find(h) not in known)
         blind = Question(f"Which computers are in the netgroup {name}?", server, "client_root")

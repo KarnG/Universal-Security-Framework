@@ -21,13 +21,21 @@ def ok(body: str) -> dict:
     return {"state": "ok", "code": 0, "bodies": [body], "why": ""}
 
 
+def none(question: Question) -> dict:
+    """What this product answers when there is nothing: `~` in cases.yaml."""
+    way = question.none_if
+    if way is None:
+        raise ValueError(f"{question.name} has no `none_if`, so ~ means nothing here")
+    return {"state": "ended", "code": 1 if isinstance(way, str) else way[0] if isinstance(way, list) else way, "bodies": [""], "why": way if isinstance(way, str) else ""}
+
+
 def target_of(adapter: Adapter) -> dict:
     return {**about("practice", adapter.serves[:1], [], MOMENT), **adapter.cases.get("target", {})}
 
 
 def answers_of(adapter: Adapter, functions: dict, texts: dict) -> dict:
     """Raw answers from the texts in cases.yaml. For a loop the file names the value, the program needs the line."""
-    out: dict[str, Any] = {name: ok(text) for name, text in texts.items() if not isinstance(text, dict)}
+    out: dict[str, Any] = {name: none(adapter.questions[name]) if text is None else ok(text) for name, text in texts.items() if not isinstance(text, dict)}
     for question in adapter.questions.values():
         if question.each and isinstance(texts.get(question.name), dict):
             _loops(adapter, functions, question, texts[question.name], out)
@@ -42,7 +50,8 @@ def _loops(adapter: Adapter, functions: dict, question: Question, texts: dict, o
         for part in question.values[question.names[0]].of.split("."):
             value = value.get(part)
         if not why and str(value) in texts:
-            lines[line] = ok(texts[str(value)])
+            text = texts[str(value)]
+            lines[line] = none(question) if text is None else ok(text)
     out[question.name] = lines
 
 
@@ -51,12 +60,14 @@ def changed(texts: dict, change: dict) -> dict:
     out = dict(texts)
     for name, (old, new) in change.items():
         text = out[name]
-        if isinstance(text, dict):
-            if not any(old in t for t in text.values()):
+        if text is None and old is None:
+            out[name] = new
+        elif isinstance(text, dict):
+            if not any(old in t for t in text.values() if t is not None):
                 raise ValueError(f"{old!r} is not in the healthy answer to {name}")
-            out[name] = {value: t.replace(old, new) for value, t in text.items()}
+            out[name] = {value: t if t is None else t.replace(old, new) for value, t in text.items()}
         else:
-            if old not in text:
+            if text is None or old is None or old not in text:
                 raise ValueError(f"{old!r} is not in the healthy answer to {name}")
             out[name] = text.replace(old, new)
     return out
@@ -117,8 +128,8 @@ def problems(adapter: Adapter, functions: dict) -> tuple[int, list[str]]:
             question = adapter.questions[name]
             for what, raw in _spoiled(question).items():
                 spoiled = {**healthy, name: {line: raw for line in healthy[name]} if question.each else raw}
-                declared = what == "empty" and (item.get("empty") or question.none_if is not None)
-                look(f"{name}, {what},", spoiled, {NOT_PROVED, NOT_APPLICABLE} if declared else {NOT_PROVED})
+                declared = {NOT_APPLICABLE, PASS} if isinstance(item.get("empty"), dict) else {NOT_APPLICABLE} if item.get("empty") or question.none_if is not None else set()
+                look(f"{name}, {what},", spoiled, {NOT_PROVED} | (declared if what == "empty" else set()))
         tried += _fields(adapter, functions, check, healthy, read, wrong)
     return tried, wrong
 

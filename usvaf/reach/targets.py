@@ -310,6 +310,7 @@ class Targets:
 
     def _texts(self, place: str, node: Node, row: Row) -> None:
         name = lambda gid: next((n for (_, g), many in self.s.names.named.items() if g == gid for n in sorted(many)), str(gid))  # noqa: E731
+        user = lambda uid: next((p.name for p in self.s.names.people if p.uid == uid and not p.ghost), f"number {uid}")  # noqa: E731
         server = place.partition(":")[0]
         if f"close:{place}" in self.s.repairs:
             return
@@ -318,7 +319,7 @@ class Targets:
         for gid in {node.gid, *(g for g, _ in node.groups)}:
             self.s.repair(f"group:{place}:{gid}", f"Take the right to enter {place} away from the group {name(gid)}", "Everybody who gets in through this group.", server)
         for uid, _ in node.users:
-            self.s.repair(f"user:{place}:{uid}", f"Take the entry of user number {uid} out of the ACL of {place}", "This account.", server)
+            self.s.repair(f"user:{place}:{uid}", f"Take the entry of the user {user(uid)} out of the ACL of {place}", "This account.", server)
 
     def _pass(self, chain: list[str], realm: str, spot: Spot) -> tuple[list[Gate], Gate | None]:
         """A gate for every folder of the way, and one gate for somebody who may choose the own user number."""

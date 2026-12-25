@@ -24,8 +24,10 @@ DEPTHS = ("fast", "standard", "deep")
 TOP = {"adapter", "title", "for", "over", "sign_in", "pages", "calm", "values", "ask", "tables", "facts", "ways", "checks", "account", "notes", "session", "port"}
 ASK = {"ask", "as", "each", "where", "most", "only", "root", "none_if", "pages", "depth", "rows"}
 CHECK = {"each", "object", "class", "weight", "says", "want", "fix", "breaks", "confirm", "tried", "broken_by"}
-CHECK_MAY = {"from", "empty", "may_miss", "also", "depth", "refs"}
+CHECK_MAY = {"from", "empty", "may_miss", "also", "depth", "refs", "opens"}
+OPENS = {"root", "administration", "commands", "a desktop", "data", "files"}
 BUILT_IN = "target"  # one row about the target itself: name, classes, tags, today
+PLACES = "places"  # the folders on this target that hold important data, and those above them, as `data.yaml` names them
 NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
 CHECK_ID = re.compile(r"[A-Z][A-Z0-9]*(-[A-Z0-9]+)+")
 SPAN = re.compile(r"(?:a-z|A-Z|0-9|a-f|A-F|[A-Za-z0-9_./:@=+,])*-?")  # a quote, a blank, a wildcard cannot be written here
@@ -34,7 +36,7 @@ NEVER = re.compile(
     r"(^|[ /])(sh|bash|dash|zsh|ksh|env|xargs|awk|gawk|sed|perl|ruby|python\d?(\.\d+)?|tee|dd|rm|mv|cp|ln|chmod|chown|kill|pkill|mount|umount|reboot|shutdown|"
     r"su|scp|sftp|nc|ncat|socat|curl|wget|sbatch|srun|scancel|bsub|bkill|bmod|lmdown|lmreread|lmremove|crontab)( |$)"
     r"|(^|/)find .*-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b|(^|/)systemctl (?!show|is-|list-|status|cat)|(^|/)scontrol (--oneliner )?(?!show)[a-z]"
-    r"|/etc/(g?shadow|security/opasswd)|/secrets(/|\?|$)|/proxy(/|\?|$)|/exec(/|\?|$)|getUserKeys|GetSecretValue|GetPasswordData|GetParameter\b|action=(delete|set|edit)", re.I)
+    r"|^(?!ls -ln? ).*/etc/(g?shadow|security/opasswd)|/secrets(/|\?|$)|/proxy(/|\?|$)|/exec(/|\?|$)|getUserKeys|GetSecretValue|GetPasswordData|GetParameter\b|action=(delete|set|edit)", re.I)
 
 
 class Refused(UsvafError):
@@ -106,7 +108,7 @@ class Question:
         self._check(name)
 
     def _check(self, name: str) -> None:
-        if not NAME.fullmatch(name) or name == BUILT_IN:
+        if not NAME.fullmatch(name) or name in (BUILT_IN, PLACES):
             raise Refused(name, "a question has a short name of small letters, digits and _")
         if self.depth not in DEPTHS or type(self.most) is not int or not 0 < self.most <= 100_000:
             raise Refused(name, "`depth` is fast, standard or deep, `most` a number")
@@ -235,11 +237,11 @@ def build(given: dict, source: str, cases: dict) -> Adapter:
     values = {n: Value.read(f"{where}: value {n}", v) for n, v in given.get("values", {}).items()}
     questions = {n: Question(n, q, values, given["over"], given["pages"]) for n, q in given["ask"].items()}
     tables, facts, checks = given.get("tables", {}), given.get("facts", {}), given.get("checks", {})
-    known, functions = set(questions) | {BUILT_IN}, _functions(source, where)
+    known, functions = set(questions) | {BUILT_IN, PLACES}, _functions(source, where)
     for question in questions.values():
         if question.reader not in {*READERS, "json"} and f"read_{question.reader}" not in functions:
             raise Refused(question.name, f"nobody can read `as: {question.reader}`")
-        if question.each and question.each not in questions:
+        if question.each and question.each not in {*questions, PLACES}:
             raise Refused(question.name, "`each` names no question")
     for name, item in tables.items():
         _only(name, item, {"from"}, {"each"})
@@ -276,6 +278,8 @@ def _check(name: str, item: dict, known: set[str], functions: set[str]) -> None:
     _only(f"{name}: tried", item["tried"], set(), {"on", "grade", "date"})
     if item["tried"]["grade"] not in (REAL, EXAMPLE):
         raise Refused(name, "a check that was tried on nothing is not used. `grade` is real or example")
+    if item.get("opens", "data") not in OPENS:
+        raise Refused(name, f"`opens` is one of {', '.join(sorted(OPENS))}")
     empty = item.get("empty", "")
     if empty not in ("", "na") and not (isinstance(empty, dict) and set(empty) == {"pass_if"} and empty["pass_if"] in known):
         raise Refused(name, "`empty` is na, or {pass_if: a question}")

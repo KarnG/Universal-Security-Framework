@@ -1,0 +1,300 @@
+"""One run: every approved target is asked, judged, and joined into one result."""
+
+from __future__ import annotations
+
+import datetime as dt
+import getpass
+import secrets
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import __version__, cage, outside, policy, reach
+from .audit import AuditLog
+from .config import Config, Target
+from .gateway import Gateway, Session
+from .judging import Judge, about
+from .manifest import Adapter, load
+from .truth import FAIL, NOT_APPLICABLE, NOT_PROVED, PASS, Verdict, decide, finding_key
+from .util import Denied, UsvafError, iso, now, plain
+from .vault import Vault
+
+AT_ONCE = 4
+MOST_ROUNDS = 1000
+BUILT_IN = Path(__file__).resolve().parent.parent / "checks"
+Say = Callable[[str], None]
+
+
+@dataclass
+class Part:
+    """What one product's questions brought on one target. `why` says what is missing."""
+
+    adapter: str
+    title: str
+    state: str = "assessed"      # assessed, not assessed, no login (nobody gave us one, which is no failure)
+    why: str = ""
+    asked: int = 0
+    checks: dict[str, Verdict] = field(default_factory=dict)
+    facts: list[tuple[str, dict]] = field(default_factory=list)
+    ways: dict[str, str] = field(default_factory=dict)
+    broken: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Seen:
+    target: Target
+    parts: list[Part] = field(default_factory=list)
+    ports: list[dict] = field(default_factory=list)
+
+    @property
+    def assessed(self) -> bool:
+        return any(part.state == "assessed" for part in self.parts) and all(part.state != "not assessed" for part in self.parts)
+
+
+def adapters(folders: Iterable[Path] = (BUILT_IN,)) -> dict[str, Adapter]:
+    found = {}
+    for folder in folders:
+        for path in sorted(folder.glob("*/adapter.yaml")):
+            adapter = load(path.parent)
+            found[adapter.name] = adapter
+    return found
+
+
+class Run:
+    def __init__(self, config: Config, log: AuditLog, known: dict[str, Adapter], *, vault: Vault | None = None, depth: str = "standard", only: set[str] | None = None, say: Say = lambda text: None):
+        self.config, self.log, self.known, self.depth, self.only, self.say = config, log, known, depth, only or set(), say
+        self.name = f"{now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        self.began = now()
+        self.gateway = Gateway(config, log, self.name, vault)
+        self.has_vault = vault is not None
+
+    # ---- what would be done ----
+
+    def plan(self, targets: list[Target]) -> list[dict]:
+        """For --dry-run: every question, and every refusal, without sending anything."""
+        out = []
+        for target in targets:
+            for adapter in self._adapters(target):
+                action = "services" if adapter.over == "service" else "login"
+                row = {"target": target.name, "adapter": adapter.name, "over": adapter.over, "refused": "", "questions": []}
+                try:
+                    policy.address_of(target, policy.permit(self.config, target, action, self.depth))
+                    if action == "login" and not target.login:
+                        raise Denied("no_credential", "no credential is named for this target (`login`)")
+                    row["questions"] = [q.line for q in adapter.questions.values() if not q.only or q.only & set(target.classes)]
+                except Denied as error:
+                    row["refused"] = error.message
+                out.append(row)
+        return out
+
+    def _adapters(self, target: Target) -> list[Adapter]:
+        fits = [a for a in self.known.values() if "any" in a.serves or set(a.serves) & set(target.classes)]
+        return [a for a in fits if (not self.only or a.name in self.only) and (a.over == "service") == ("any" in a.serves)]
+
+    # ---- doing it ----
+
+    def go(self, targets: list[Target]) -> dict:
+        self.log.write("run begins", run=self.name, by=getpass.getuser(), detail={"targets": [t.name for t in targets], "depth": self.depth, "version": __version__, "locked": cage.probe().ok})
+        try:
+            with ThreadPoolExecutor(AT_ONCE) as pool:
+                seen = list(pool.map(self._target, targets))
+        finally:
+            self.gateway.close()
+        result = self._result(seen)
+        self.log.write("run ends", run=self.name, detail={"findings": len(result["findings"]), "not_assessed": [t["name"] for t in result["targets"] if not t["assessed"]]})
+        result["log"] = self.log.head()
+        return result
+
+    def _target(self, target: Target) -> Seen:
+        seen = Seen(target)
+        for adapter in self._adapters(target):
+            self.say(f"{target.name}: {adapter.title}")
+            part = Part(adapter.name, adapter.title)
+            try:
+                (self._outside if adapter.over == "service" else self._inside)(seen, adapter, part)
+            except UsvafError as error:
+                part.state, part.why = "not assessed", error.message
+            except Exception as error:  # noqa: BLE001 - one target must not end the run
+                part.state, part.why = "not assessed", f"the program stumbled ({type(error).__name__}); please report this"
+            seen.parts.append(part)
+        if not seen.parts:
+            seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, and nothing else was asked"))
+        return seen
+
+    def _about(self, target: Target) -> dict:
+        return about(target.name, target.classes, target.tags, self.began, places=places_on(self.config, target.name))
+
+    def _outside(self, seen: Seen, adapter: Adapter, part: Part) -> None:
+        target = seen.target
+        approval = policy.permit(self.config, target, "services", self.depth)
+        address = policy.address_of(target, approval)
+        self.log.write("look from outside", run=self.name, target=target.name, address=address, adapter=adapter.name, approval=approval.id, detail={"depth": self.depth})
+        found = outside.look(target, address, self.depth)
+        seen.ports, part.asked = outside.summary(found), sum(bool(row.get("sent")) for row in found["answers"])
+        if target.connect_only:
+            part.why = "this machine only got a connect to its ports, so nothing was judged"
+            part.state = "not assessed"
+            return
+        self._judge(target, adapter, part, outside.raw_answers(adapter, found), set())
+
+    def _inside(self, seen: Seen, adapter: Adapter, part: Part) -> None:
+        target = seen.target
+        if not target.login:
+            part.state, part.why = "no login", "no credential is named for this target, so only the look from outside was done. Add one with: usvaf credential add"
+            return
+        with Judge(adapter) as judge, self.gateway.session(target, adapter, self.depth) as session:
+            part.broken = judge.self_test()
+            answers = self._ask_all(target, adapter, session, judge, part)
+            self._verdicts(target, adapter, part, judge, answers, session.left_out())
+
+    def _ask_all(self, target: Target, adapter: Adapter, session: Session, judge: Judge, part: Part) -> dict:
+        left_out, answers = session.left_out(), {}
+        for question in adapter.questions.values():
+            if question.name not in left_out and not question.each:
+                answers[question.name] = session.ask(question.name, [question.line])[question.line]
+                part.asked += 1
+        for _ in range(MOST_ROUNDS):
+            more = judge.follow(self._about(target), answers, left_out)
+            if not more["asks"] and not more["pages"]:
+                break
+            for name, lines in more["asks"].items():
+                answers.setdefault(name, {}).update(session.ask(name, lines))
+                part.asked += len(lines)
+            for key, mark in more["pages"].items():
+                name, _, line = key.partition("\n")
+                before = answers[name][line] if line else answers[name]
+                page = session.next(name, line or adapter.questions[name].line, before, mark)
+                part.asked += 1
+                if line:
+                    answers[name][line] = page
+                else:
+                    answers[name] = page
+        return answers
+
+    def _judge(self, target: Target, adapter: Adapter, part: Part, answers: dict, left_out: set[str]) -> None:
+        with Judge(adapter) as judge:
+            part.broken = judge.self_test()
+            self._verdicts(target, adapter, part, judge, answers, left_out)
+
+    def _verdicts(self, target: Target, adapter: Adapter, part: Part, judge: Judge, answers: dict, left_out: set[str]) -> None:
+        if not any(_usable(raw) for raw in answers.values()):
+            why = next((r["why"] for r in _flat(answers) if r["why"]), "no question had an answer")
+            raise UsvafError("no_answers", why)
+        got = judge.judge(self._about(target), answers, left_out)
+        for name, item in adapter.checks.items():
+            if name in part.broken:
+                part.checks[name] = Verdict(NOT_PROVED, open=[f"this check did not notice its own planted fault today, so it was not used: {part.broken[name]}"])
+            elif name in got["checks"]:
+                one = got["checks"][name]
+                part.checks[name] = decide(one["opinions"], one["gaps"], grade=item["tried"]["grade"], empty=item.get("empty", ""), shown=one["shown"])
+            else:
+                part.checks[name] = Verdict(NOT_PROVED, open=[f"not asked at the depth {self.depth}"])
+        part.facts, part.ways = got["facts"], got["ways"]
+
+    # ---- one result ----
+
+    def _result(self, seen: list[Seen]) -> dict:
+        findings = [finding for one in seen for finding in self._findings(one)]
+        order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
+        findings.sort(key=lambda f: (order[f["weight"]], f["sure"] != "proven", f["target"], f["check"], f["object"]))
+        counts = Counter(v.verdict for one in seen for part in one.parts for v in part.checks.values())
+        lock = cage.probe()
+        return {
+            "usvaf": __version__, "run": self.name, "began": iso(self.began), "ended": iso(), "depth": self.depth, "by": getpass.getuser(),
+            "lock": {"ok": lock.ok, "why": lock.why, "advice": lock.advice},
+            "targets": [self._told(one) for one in seen], "findings": findings,
+            "counts": {word: counts.get(word, 0) for word in (FAIL, PASS, NOT_PROVED, NOT_APPLICABLE)},
+            "reach": self._reach(seen),
+        }
+
+    def _findings(self, one: Seen) -> list[dict]:
+        out: dict[str, dict] = {}
+        for part in one.parts:
+            for name, verdict in part.checks.items():
+                item = self.known[part.adapter].checks[name]
+                for bad in verdict.bad:
+                    key = finding_key(one.target.name, item["class"], bad.object)
+                    if key in out:
+                        out[key]["also"].append(f"{part.adapter} {name}")
+                        continue
+                    out[key] = {"key": key, "target": one.target.name, "check": name, "adapter": part.adapter, "class": item["class"], "object": plain(bad.object, 300), "weight": item["weight"], "sure": verdict.sure,
+                                "says": item["says"], "seen": bad.seen, "want": item["want"], "fix": item["fix"], "breaks": item["breaks"], "confirm": item["confirm"], "tried": item["tried"], "also": [],
+                                "asked": sorted(self.known[part.adapter].questions[q].line for q in self.known[part.adapter].needs(item))}
+        for finding in out.values():
+            finding["accepted"] = self._accepted(finding["key"])
+        return list(out.values())
+
+    def _accepted(self, key: str) -> dict | None:
+        for risk in self.config.accepted:
+            if risk["key"] == key:
+                return {"by": risk["by"], "reason": risk["reason"], "until": iso(risk["until"]), "over": risk["until"] <= self.began}
+        return None
+
+    def _told(self, one: Seen) -> dict:
+        parts = []
+        for part in one.parts:
+            open_ = [{"check": name, "says": self.known[part.adapter].checks[name]["says"], "want": self.known[part.adapter].checks[name]["want"], "why": list(dict.fromkeys(v.open))[:5], "more": max(0, len(set(v.open)) - 5)}
+                     for name, v in part.checks.items() if v.verdict == NOT_PROVED]
+            passed = [{"check": name, "want": self.known[part.adapter].checks[name]["want"], "seen": v.good} for name, v in part.checks.items() if v.verdict == PASS]
+            incomplete = [name for name, v in part.checks.items() if v.verdict == FAIL and v.open]
+            parts.append({"adapter": part.adapter, "title": part.title, "state": part.state, "why": part.why, "asked": part.asked, "not_proved": open_, "passed": passed, "incomplete": incomplete,
+                          "counts": dict(Counter(v.verdict for v in part.checks.values()))})
+        return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "parts": parts}
+
+    def _reach(self, seen: list[Seen]) -> dict | None:
+        if not self.config.data.get("data"):
+            return None
+        facts: dict[str, list[dict]] = defaultdict(list)
+        for one in seen:
+            for part in one.parts:
+                for table, row in part.facts:
+                    facts[table].append(row)
+                opened = self._opened(one.target.name, part)
+                facts["open"] += opened
+                brought = {table.partition(".")[0] for table, _ in part.facts} | ({"open"} if opened else set())
+                for way, why in part.ways.items():
+                    state = "no" if why else "asked" if brought & reach.BROUGHT_BY[way] else "none"
+                    facts["asked"].append({"way": way, "about": one.target.name, "state": state, "why": why or None, "at": one.target.name})
+        return reach.answer(facts, self.config.data, self.began)
+
+
+    def _opened(self, name: str, part: Part) -> list[dict]:
+        """Every failed check that says what a stranger gets through a port is also a step for `reach`."""
+        out = []
+        for check, verdict in part.checks.items():
+            item = self.known[part.adapter].checks[check]
+            if "opens" in item:
+                for bad in verdict.bad:
+                    port = bad.object.rpartition("/")[2]
+                    out.append({"host": name, "port": int(port) if port.isdigit() else 0, "service": item["each"], "gives": item["opens"], "seen": bad.seen or item["says"], "at": name, "asked": item["each"]})
+        return out
+
+
+def places_on(config: Config, name: str) -> list[str]:
+    """The folders of important data on this target, and every folder above them: each one can keep people out."""
+    out = set()
+    for data in config.data.get("data", ()):
+        for place in data["places"]:
+            server, _, path = place.partition(":")
+            if server.lower() == name.lower() and path.startswith("/"):
+                parts = [part for part in path.split("/") if part]
+                out |= {"/" + "/".join(parts[:n]) for n in range(1, len(parts) + 1)}
+    return sorted(out)
+
+
+def _flat(answers: dict) -> list[dict]:
+    return [raw for value in answers.values() for raw in ([value] if "state" in value else value.values())]
+
+
+def _usable(value: dict) -> bool:
+    return any(raw["state"] in ("ok", "ended", "absent") for raw in ([value] if "state" in value else value.values()))
+
+
+def exit_code(result: dict, moment: dt.datetime | None = None) -> int:
+    """0 nothing found, 1 findings, 4 at least one target was not assessed: then the rest is not the whole truth."""
+    if any(not target["assessed"] for target in result["targets"]) or not result["targets"]:
+        return 4
+    return 1 if any(not f["accepted"] or f["accepted"]["over"] for f in result["findings"]) else 0

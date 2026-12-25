@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from .manifest import BUILT_IN, Adapter, Question, build, fact_function, function_of
+from .manifest import BUILT_IN, PLACES, Adapter, Question, build, fact_function, function_of
 from .readers import READERS, Odd, from_json
 from .truth import Judged, NotProved, Opinion, Row, See, Table
 from .util import Denied, UsvafError, plain
@@ -37,7 +37,9 @@ class Bench:
         self.adapter, self.functions, self.answers, self.note = adapter, functions, answers, note
         self.left_out, self.target = set(left_out), target
         self.plain_rows: dict[str, list[dict]] = {}
-        self.tables: dict[str, Table] = {BUILT_IN: Table(BUILT_IN, [Row(target, BUILT_IN)])}
+        places = [{"path": path} for path in target.get("places", ())]
+        self.plain_rows[PLACES] = places
+        self.tables: dict[str, Table] = {BUILT_IN: Table(BUILT_IN, [Row(target, BUILT_IN)]), PLACES: Table(PLACES, [Row(row, PLACES) for row in places])}
         for question in adapter.questions.values():
             self._question(question)
 
@@ -47,7 +49,8 @@ class Bench:
         table = self.tables[question.name] = Table(question.name)
         found = self.plain_rows[question.name] = []
         if question.each:
-            self._question(self.adapter.questions[question.each])
+            if question.each != PLACES:
+                self._question(self.adapter.questions[question.each])
             base = self.tables[question.each]
             table.gaps += base.gaps
             for line, row, why in self.loop(question):
@@ -189,7 +192,7 @@ def read(question: Question, raw: dict | None, functions: dict[str, Any]) -> tup
     """The rows of one raw answer, and why they may not be all of them."""
     if raw is None:
         return [], "not asked"
-    if question.none_if is not None and raw.get("code") in _as_list(question.none_if) and raw["state"] in ("ok", "ended", "absent"):
+    if _says_none(question.none_if, raw):
         return [], ""
     if raw["state"] != "ok":
         return [], plain(raw.get("why") or raw["state"], 200)
@@ -215,13 +218,18 @@ def read(question: Question, raw: dict | None, functions: dict[str, Any]) -> tup
     return rows, ""
 
 
-def _as_list(value: Any) -> list:
-    return value if isinstance(value, list) else [value]
+def _says_none(none_if: Any, raw: dict) -> bool:
+    """The product's own way to say "there is none": the number that a command ends with, or what it says then."""
+    if none_if is None or raw["state"] not in ("ended", "absent"):
+        return False
+    if isinstance(none_if, str):
+        return none_if in raw["why"]
+    return raw["code"] in (none_if if isinstance(none_if, list) else [none_if])
 
 
 def next_page(question: Question, raw: dict | None) -> str:
     """The link or mark that leads to the next page, as the product wrote it. The gateway decides what it may be."""
-    if not isinstance(question.pages, dict) or not raw or raw["state"] != "ok":
+    if not isinstance(question.pages, dict) or not raw or raw["state"] != "ok" or raw.get("cut"):
         return ""
     try:
         value: Any = json.loads(raw["bodies"][-1])

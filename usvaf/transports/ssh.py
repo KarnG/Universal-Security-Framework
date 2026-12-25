@@ -106,7 +106,7 @@ class Ssh:
             return answer("refused", code=code, why="the account may not do this with sudo" if said.startswith("sudo:") else "the administrator does not allow this question")
         if code in NOT_THERE:
             return answer("absent", code=code, why=f"{line.split()[0]} is not there")
-        return answer("ended", text, code=code, why=f"it ended with {code}" + (f": {plain(said.splitlines()[0], 120)}" if said else ""))
+        return answer("ended", text, code=code, why=f"it ended with {code}" + (f": {plain(said.splitlines()[0], 700)}" if said else ""))
 
     def tunnel(self, address: str, port: int) -> socket.socket:
         """One connection through this computer, for a target behind it."""

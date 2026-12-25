@@ -1,0 +1,238 @@
+# Every Linux server with a shell. Nothing here changes anything: each line prints a setting or a list.
+adapter: linux
+title: Linux
+for: [linux, rhel, sles, ubuntu, debian]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 20, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  user:   {of: name, first: A-Za-z_, chars: A-Za-z0-9_.@-, most: 64}
+  home:   {of: home, first: /, chars: A-Za-z0-9_./@-, most: 200}
+  folder: {of: path, first: /, chars: A-Za-z0-9_./@-, most: 500}
+
+ask:
+  release:   {ask: cat /etc/os-release, as: keys}
+  name:      {ask: uname -n, as: words}
+  addresses: {ask: ip -j address show, as: json}
+  lookup:    {ask: cat /etc/nsswitch.conf, as: keys}
+  accounts:  {ask: getent passwd, as: passwd}
+  groups:    {ask: getent group, as: group}
+  passwords: {ask: passwd -S -a, as: words, root: true}
+  sshd:      {ask: sshd -T, as: keys, root: true}
+  matches:   {ask: "grep -rhiEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*match[[:space:]]' /etc/ssh", as: match_lines, root: true, none_if: 1}
+  sshd_user: {ask: "sshd -T -C user=<user>,host=probe.invalid,addr=192.0.2.1", as: keys, root: true, each: accounts, where: login, most: 300}
+  sudo:      {ask: "sudo -l -U <user>", as: sudo_rules, root: true, each: accounts, where: login, most: 300}
+  keys:      {ask: "cat <home>/.ssh/authorized_keys", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: No such file or directory}
+  keys2:     {ask: "cat <home>/.ssh/authorized_keys2", as: public_keys, root: true, each: accounts, where: login, most: 300, none_if: No such file or directory}
+  exports:   {ask: exportfs -s, as: exports, root: true, none_if: [126, 127]}
+  mounts:    {ask: "findmnt -J -l -t nfs,nfs4,cifs", as: json, rows: filesystems, none_if: 1}
+  folders:   {ask: "ls -ldn <folder>", as: folder, root: true, each: places, most: 500, none_if: No such file or directory}
+  lists:     {ask: "getfacl -c -p -n <folder>", as: access_list, root: true, each: places, most: 500, none_if: No such file or directory}
+  writable:  {ask: "find /etc /usr/local/bin /usr/local/sbin /opt -xdev -type f -perm -0002 -printf '%m %p\\n'", as: files, root: true, depth: standard}
+  secrets:   {ask: "ls -ln /etc/shadow /etc/gshadow /etc/sudoers", as: folder, root: true}
+
+facts:
+  host:           {each: name, from: [addresses, exports]}
+  account:        {each: accounts, from: [passwords, keys, keys2]}
+  group:          {each: groups}
+  member:         {each: groups}
+  ssh_rule:       {each: sshd, from: [matches, lookup]}
+  ssh_rule.user:  {each: sshd_user, from: [matches]}
+  key_login:      {each: keys, from: [sshd]}
+  key_login.two:  {each: keys2, from: [sshd]}
+  becomes:        {each: sudo}
+  volume:         {each: exports}
+  export:         {each: exports}
+  mount:          {each: mounts}
+  rights:         {each: folders, from: [lists]}
+
+ways:
+  nfs: [exports, mounts, folders]
+  sudo_keys: [sudo, keys, keys2]
+  client_root: [sudo, accounts]
+
+checks:
+  LNX-UID0:
+    each: accounts
+    object: "{name}"
+    class: account.root
+    weight: critical
+    says: another account besides root has user number 0, so it is root
+    want: root alone has user number 0
+    fix: Find out who made the account, then remove it.
+    breaks: Programs and people that sign in under that name.
+    confirm: getent passwd 0
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {accounts: ["mara:x:2001:", "mara:x:0:"]}
+  LNX-NO-PASSWORD:
+    each: passwords
+    object: "{w0}"
+    class: account.no_password
+    weight: critical
+    says: an account has no password at all
+    want: a password, or the account locked
+    fix: Lock the account with passwd -l, or give it a password.
+    breaks: Whoever signs in there without a password today.
+    confirm: passwd -S NAME
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {passwords: ["mara L ", "mara NP "]}
+  LNX-SSH-ROOT-PASSWORD:
+    each: sshd
+    from: [matches]
+    object: root
+    class: ssh.root_password
+    weight: high
+    says: root may sign in over SSH with a password, so it can be guessed from everywhere
+    want: PermitRootLogin no or prohibit-password
+    fix: Set PermitRootLogin prohibit-password, or no, then reload sshd.
+    breaks: Scripts and people that sign in as root with a password.
+    confirm: sshd -T | grep -E 'permitrootlogin|passwordauthentication'
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {sshd: ["permitrootlogin without-password\nusepam yes\npasswordauthentication yes\nauthenticationmethods publickey", "permitrootlogin yes\nusepam yes\npasswordauthentication yes\nauthenticationmethods any"]}
+    also:
+      - {what: root allowed but no password sign-in at all, change: {sshd: ["permitrootlogin without-password\nusepam yes\npasswordauthentication yes\nauthenticationmethods publickey", "permitrootlogin yes\nusepam yes\npasswordauthentication no\nauthenticationmethods any"]}, want: pass}
+      - {what: a rule for some people, change: {matches: [~, "Match User backup"]}, want: not proved}
+  LNX-SSH-MATCH:
+    each: matches
+    from: [sshd]
+    object: "{line}"
+    class: ssh.match
+    weight: medium
+    says: rules for some users or addresses change who may sign in over SSH, and they were not followed to their end
+    want: no Match line for addresses, or one that was looked at by a person
+    fix: Read the lines after this Match in sshd_config. They may allow what the general rules forbid.
+    breaks: Nothing. This is a question to you.
+    confirm: sshd -T -C user=root,host=NAME,addr=ADDRESS
+    empty: {pass_if: sshd}
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {matches: [~, "Match Address 10.0.0.0/8"]}
+    also:
+      - {what: a rule for one user, change: {matches: [~, "Match User backup"]}, want: pass}
+  LNX-SSH-EMPTY-PASSWORD:
+    each: sshd
+    object: sshd
+    class: ssh.empty_password
+    weight: high
+    says: SSH accepts accounts that have no password
+    want: PermitEmptyPasswords no
+    fix: Set PermitEmptyPasswords no, then reload sshd.
+    breaks: Accounts without a password can no longer sign in over SSH.
+    confirm: sshd -T | grep permitemptypasswords
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {sshd: ["permitemptypasswords no", "permitemptypasswords yes"]}
+  LNX-SSH-PASSWORD:
+    each: sshd
+    object: sshd
+    class: ssh.password
+    weight: medium
+    says: people sign in over SSH with a password alone, which can be guessed or caught
+    want: keys or certificates, or a second factor
+    may_miss: [sshd.authenticationmethods, sshd.kbdinteractiveauthentication]   # older releases leave them out
+    fix: Give everybody a key, then set PasswordAuthentication no and KbdInteractiveAuthentication no.
+    breaks: Everybody without a key can no longer sign in.
+    confirm: sshd -T | grep -E 'passwordauthentication|kbdinteractive|authenticationmethods'
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {sshd: ["authenticationmethods publickey", "authenticationmethods any"]}
+  LNX-SUDO-NO-PASSWORD:
+    each: sudo
+    object: "{asked_for.name}: {rule}"
+    class: account.becomes_root
+    weight: high
+    says: an account becomes root without typing a password, so its key or its open session is enough
+    want: a password, or a rule for named commands
+    fix: Remove NOPASSWD from the rule, or name the commands that the job needs.
+    breaks: Unattended jobs of this account.
+    confirm: sudo -l -U NAME
+    empty: {pass_if: accounts}
+    tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
+    broken_by: {sudo: ["(ALL : ALL) ALL", "(ALL : ALL) NOPASSWD: ALL"]}
+    also:
+      - {what: only one harmless command, change: {sudo: ["(ALL : ALL) ALL", "(ALL : ALL) NOPASSWD: /usr/bin/systemctl reload nginx"]}, want: pass}
+      - {what: another account than root, change: {sudo: ["(ALL : ALL) ALL", "(backup) NOPASSWD: ALL"]}, want: pass}
+  LNX-SUDO-WAY-OUT:
+    each: sudo
+    object: "{asked_for.name}: {rule}"
+    class: account.sudo_way_out
+    weight: medium
+    says: a sudo rule names a program from which one gets a root shell, so it is a rule for everything
+    want: programs that do one thing
+    fix: Replace the program by one without a shell or an editor inside, or use sudoedit for a named file.
+    breaks: Whoever uses this rule needs the new command.
+    confirm: sudo -l -U NAME
+    empty: {pass_if: accounts}
+    tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
+    broken_by: {sudo: ["(root) /usr/bin/systemctl reload nginx", "(root) /usr/bin/vim /etc/motd"]}
+  LNX-KEY-WEAK:
+    each: keys
+    object: "{asked_for.name}: {comment} {fingerprint}"
+    class: ssh.weak_key
+    weight: medium
+    says: an account is opened by an SSH key of an old kind or a short one
+    want: Ed25519, ECDSA, or RSA with 2048 bits or more
+    fix: Make a new key, add it, then remove the old line.
+    breaks: Whoever still uses the old key.
+    confirm: ssh-keygen -l -f ~NAME/.ssh/authorized_keys
+    empty: {pass_if: accounts}
+    tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by:
+      keys: ["ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIP6zPYgDwC1JRROxs7hJ0iDtp8Y9JyNb2ucAH6hs9sGf", "ssh-dss AAAAB3NzaC1kc3MAAACBAP"]
+  LNX-EXPORT-ROOT:
+    each: exports
+    object: "{path} for {client}"
+    class: files.export_root
+    weight: high
+    says: root on these computers is root on the shared files too
+    want: root_squash
+    fix: Remove no_root_squash from the line in /etc/exports, then run exportfs -ra.
+    breaks: Backup and installation servers that read or write as root.
+    confirm: exportfs -s
+    empty: na
+    tried: {on: nfs-utils 2.6.4, grade: real, date: 2026-12-25}
+    broken_by: {exports: ["root_squash,no_all_squash", "no_root_squash,no_all_squash"]}
+  LNX-EXPORT-EVERYBODY:
+    each: exports
+    object: "{path} for {client}"
+    class: files.export_everybody
+    weight: high
+    says: every computer that reaches this server may mount the folder
+    want: named computers or networks
+    fix: Name the computers or the network in /etc/exports, then run exportfs -ra.
+    breaks: Every computer outside the new list loses the folder at once.
+    confirm: exportfs -s
+    empty: na
+    tried: {on: nfs-utils 2.6.4, grade: real, date: 2026-12-25}
+    broken_by: {exports: ["10.77.0.0/24(", "*("]}
+    also:
+      - {what: everybody but only with Kerberos, change: {exports: ["10.77.0.0/24(sync,wdelay,hide,no_subtree_check,sec=sys,", "*(sync,wdelay,hide,no_subtree_check,sec=krb5p,"]}, want: pass}
+      - {what: a network that is the whole internet, change: {exports: ["10.77.0.0/24(", "0.0.0.0/0("]}, want: fail}
+  LNX-WRITABLE:
+    each: writable
+    object: "{path}"
+    class: files.writable
+    weight: high
+    says: everybody on this server may change a file that belongs to the system
+    want: only its owner may write
+    fix: "Remove the right to write for others: chmod o-w FILE."
+    breaks: Programs that write there under another account.
+    confirm: ls -l FILE
+    empty: {pass_if: accounts}
+    depth: standard
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {writable: ["", "666 /etc/cron.d/clean-up\n"]}
+    also:
+      - {what: a file that only its group may change, change: {writable: ["", "664 /etc/cron.d/clean-up\n"]}, want: pass}
+  LNX-SHADOW:
+    each: secrets
+    object: "{path}"
+    class: files.password_hashes
+    weight: critical
+    says: other people on this server can read or change the file with the passwords or the sudo rules
+    want: no right for others, and nobody but root may write
+    fix: "Set the usual rights: chmod 640 for shadow, 440 for sudoers, owner root."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l /etc/shadow /etc/gshadow /etc/sudoers
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {secrets: ["-rw-r----- 1 0 42 1100 Dec 25 09:14 /etc/shadow", "-rw-r--r-- 1 0 42 1100 Dec 25 09:14 /etc/shadow"]}

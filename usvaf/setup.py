@@ -1,0 +1,160 @@
+"""Writing the owner's files. A list is written whole again, so comments in it are lost; the commands say so."""
+
+from __future__ import annotations
+
+import datetime as dt
+import getpass
+import ssl
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from . import config, policy
+from .config import Config, Target
+from .gateway import PORT
+from .transports import NotReached, Way
+from .util import Denied, UsvafError, load_yaml, now, write_private
+from .vault import KINDS, SECRET, Vault
+
+NOTE = "# Written by usvaf. You can edit it, but the next `usvaf ... add` writes it anew without your comments.\n"
+
+
+def rows(place: Path, name: str, top: str) -> list[dict]:
+    path = place / f"{name}.yaml"
+    return list((load_yaml(path) or {}).get(top) or []) if path.exists() else []
+
+
+def store(place: Path, name: str, top: str, new: list[dict], more: dict | None = None) -> None:
+    """Checks the new state as a whole before it replaces the old one."""
+    path = place / f"{name}.yaml"
+    before = path.read_bytes() if path.exists() else None
+    write_private(path, NOTE + yaml.safe_dump({**(more or {}), top: new}, sort_keys=False, allow_unicode=True))
+    try:
+        config.load(place)
+    except UsvafError:
+        if before is None:
+            path.unlink()
+        else:
+            write_private(path, before)
+        raise
+
+
+def add(place: Path, name: str, top: str, key: str, row: dict) -> None:
+    now_there = rows(place, name, top)
+    if any(old.get(key) == row[key] for old in now_there):
+        raise UsvafError("already_there", f"{row[key]} is already in {name}.yaml. Edit the file, or remove it first")
+    store(place, name, top, [*now_there, row])
+
+
+def drop(place: Path, name: str, top: str, key: str, value: str) -> None:
+    now_there = rows(place, name, top)
+    left = [row for row in now_there if row.get(key) != value]
+    if len(left) == len(now_there):
+        raise UsvafError("not_there", f"{value} is not in {name}.yaml")
+    store(place, name, top, left)
+
+
+def _free(place: Path, day: str) -> str:
+    """Ids are never used twice on one day, also not after an approval was ended: the log names them."""
+    used = [int(str(row.get("id")).rpartition("-")[2]) for row in rows(place, "approvals", "approvals") if str(row.get("id")).startswith(day + "-") and str(row.get("id")).rpartition("-")[2].isdigit()]
+    return f"{day}-{max(used, default=0) + 1}"
+
+
+def end(place: Path, which: str) -> None:
+    """An ended approval stays in the file, so the log can still be read."""
+    many = rows(place, "approvals", "approvals")
+    found = [row for row in many if row.get("id") == which]
+    if not found:
+        raise UsvafError("not_there", f"there is no approval {which}")
+    found[0]["until"] = now().isoformat(timespec="seconds")
+    store(place, "approvals", "approvals", many)
+
+
+def approve(place: Path, targets: list[str], may: list[str], days: int, depth: str, reference: str, networks: list[str], by: str) -> dict:
+    today = now().date()
+    row: dict[str, Any] = {"id": _free(place, f"{today:%Y%m%d}"), "by": by or getpass.getuser(), "from": today.isoformat(), "until": (today + dt.timedelta(days=days)).isoformat(),
+                           "may": may, "depth": depth}
+    here = config.load(place)
+    for old in here.approvals:
+        same = set(old.targets) & set(targets)
+        if same and set(old.may) & set(may) and old.ends > now():
+            raise UsvafError("already_there", f"{old.id} already allows this on {', '.join(sorted(same))}. End it first: usvaf approve --end {old.id}")
+    row |= {key: value for key, value in (("targets", targets), ("networks", networks), ("reference", reference)) if value}
+    add(place, "approvals", "approvals", "id", row)
+    return row
+
+
+def yes(question: str) -> bool:
+    if not sys.stdin.isatty():
+        return False
+    return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
+
+
+def shown_key(settings: Config, target: Target, over: str, gateway: Any = None) -> str:
+    """What the target shows now: its SSH host key, or the fingerprint of its certificate. Nobody signs in for this."""
+    from .transports import rest, ssh
+
+    approval = policy.permit(settings, target, "login")
+    address = policy.address_of(target, approval)
+    port = target.ports.get(over) or PORT[over]
+    if over == "ssh":
+        return ssh.host_key(address, port)
+    try:
+        return rest.certificate(Way(target.at, address, port, None, seconds=10))
+    except (OSError, ssl.SSLError):
+        raise NotReached("not_reached", f"{target.name} port {port} speaks no TLS") from None
+
+
+def fingerprint_of(pin: str) -> str:
+    """As `ssh-keygen -l` and a browser show it."""
+    import base64
+    import hashlib
+
+    if pin.startswith("sha256:"):
+        return pin
+    kind, data = pin.split()[:2]
+    return f"{kind} SHA256:{base64.b64encode(hashlib.sha256(base64.b64decode(data)).digest()).decode().rstrip('=')}"
+
+
+def ask_credential(kind: str, user: str, targets: list[str], until: str, key_file: str) -> dict:
+    """Secrets are typed or come from a file that ssh-keygen made. They are never a parameter: others could see it."""
+    if kind not in KINDS:
+        raise UsvafError("credential", f"the kind is one of {', '.join(sorted(KINDS))}")
+    item: dict[str, Any] = {"kind": kind, "for": targets, "until": until}
+    for name in sorted(KINDS[kind], key=lambda n: (n in SECRET, n)):
+        if name == "user":
+            item[name] = user or input("User: ").strip()
+        elif name in ("private_key", "certificate"):
+            path = Path(key_file if name == "private_key" and key_file else input(f"File with the {name.replace('_', ' ')}: ").strip()).expanduser()
+            try:
+                item[name] = path.read_text()
+            except (OSError, UnicodeDecodeError):
+                raise UsvafError("credential", f"{path} cannot be read") from None
+            if "ENCRYPTED" in item[name]:
+                raise UsvafError("credential", "this key has a passphrase of its own. Make a key for this tool alone, without one: it is kept encrypted here")
+        elif name in SECRET:
+            item[name] = getpass.getpass(f"{name.replace('_', ' ').capitalize()}: ")
+        else:
+            item[name] = input(f"{name.replace('_', ' ').capitalize()}: ").strip()
+    return item
+
+
+def pins(vault: Vault, settings: Config, target: Target, over: str, trust: bool) -> str:
+    """Compares what the target shows with what is stored. A new key is stored only after a person has looked at it."""
+    try:
+        shown = shown_key(settings, target, over)
+    except Denied as error:
+        return error.message
+    stored = vault.use(target, list(KINDS)).get("pins", {}).get(f"{target.name}/{over}", "")
+    if stored == shown:
+        return "the stored key is shown"
+    print(f"{target.name} shows {'another' if stored else 'this'} key:\n    {fingerprint_of(shown)}")
+    if stored:
+        print(f"  stored was:\n    {fingerprint_of(stored)}\n  Find out why it changed before you go on.")
+    print("  Compare it on the system itself: " + ("ssh-keygen -l -f /etc/ssh/ssh_host_ed25519_key.pub" if over == "ssh" else "openssl x509 -noout -fingerprint -sha256 -in CERTIFICATE"))
+    if trust or yes("Is it the same?"):
+        vault.pin(target.login, f"{target.name}/{over}", shown)
+        return "the key is stored now"
+    return "the key is NOT stored, so nobody will sign in there"

@@ -297,7 +297,7 @@ class Names:
         self.ghosts = sum(1 << i for i, p in enumerate(self.people) if p.ghost)
         self.real = self.all & ~self.ghosts
         self.no_number = sum(1 << i for i, p in enumerate(self.people) if p.uid is None)
-        self.awake = sum(1 << i for i, p in enumerate(self.people) if not p.asleep and not p.ghost)
+        self.awake = sum(1 << i for i, p in enumerate(self.people) if not p.asleep and not p.ghost and not (p.uid == 0 and p.name == "root"))
 
     def inside(self, group: Group) -> tuple[Group, ...]:
         """The group and every group inside it, also when they form a circle."""

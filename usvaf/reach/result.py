@@ -14,6 +14,8 @@ from usvaf.reach.walk import Walk
 GOOD_FOR = timedelta(days=7)
 MOST_SHOWN, MOST_QUESTIONS, MOST_TRIED, LONGEST_PLAN, MOST_LOOSE = 12, 40, 400, 30, 50
 OF_THE_DATA = {"nfs", "smb", "snapshot", "copy", "storage_admin"}        # asked about the data's own servers, not about any computer
+BROUGHT_BY = {"nfs": {"export", "mount"}, "smb": {"share"}, "snapshot": {"volume", "copy"}, "copy": {"copy"}, "backup": {"copy", "runs"}, "storage_admin": {"admin", "runs"}, "client_root": {"becomes", "admin"},
+              "sudo_keys": {"becomes", "key_login"}, "job": {"job"}, "open_service": {"open"}, "account_change": {"may_change"}, "hypervisor": {"runs"}, "management_controller": {"runs"}, "config_server": {"runs"}}
 EVERYTHING = {"*", "all", "everything"}
 ASSUMED = [
     "People inside the company reach every sign-in service. Which network reaches which computer was not looked at.",
@@ -23,6 +25,12 @@ ASSUMED = [
     "File servers take the word of a computer only from programs that root has started there.",
     "Passwords that somebody could guess, and faults in programs, are not part of this answer.",
 ]
+
+
+def _breadth(repair: str) -> tuple[int, int]:
+    """Of two repairs that help equally, the one that touches less: one user before a group, a group before everybody, a deep folder before a high one."""
+    kind = repair.partition(":")[0]
+    return {"user": 0, "sudo": 0, "key": 0, "owner": 2, "close": 2}.get(kind, 1), -repair.count("/") if kind in ("user", "group", "owner", "close") else 0
 
 
 def answer(facts: dict[str, list[dict]], wanted: dict, moment: datetime) -> dict:
@@ -119,6 +127,8 @@ class _Answer:
             return "asked" if states and "no" not in states.values() else "none here" if way in OF_THE_DATA and states else "not asked"
         if not states or "no" in states.values():
             return "not asked"
+        if not brought and set(states.values()) == {"none"}:
+            return "asked"
         if not brought:
             self.tables.loose["asked, but no fact arrived"].add(f"{way}: when there is none, the answer has to say so")
             return "not asked"
@@ -238,11 +248,11 @@ class _Answer:
             order = self.walk.first(chosen)
             ways = {n: self._ways(order, n, who) for n, who in left.items()}
             tries = [r for r in self._candidates(ways) if r not in chosen][:MOST_SHOWN]
-            scored = [(self._count(self._left([*chosen, r])), self._lost([*chosen, r]), i, r) for i, r in enumerate(tries)]
+            scored = [(self._count(self._left([*chosen, r])), self._lost([*chosen, r]), _breadth(r), i, r) for i, r in enumerate(tries)]
             scored = [s for s in scored if s[0] <= self._count(left)]
             if not scored:
                 break
-            chosen.append(min(scored)[3])
+            chosen.append(min(scored)[-1])
             left = self._left(chosen)
         end = self._count(left)
         for repair in list(chosen):
