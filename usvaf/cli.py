@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, access, cage, config, engine, finding, known_holes, policy, setup, tools
+from . import __version__, access, cage, config, engine, finding, imports, known_holes, policy, setup, tools
 from .config import MAY, Config, Target
 from .gateway import Gateway
 from .keys import open_log, signer
@@ -49,6 +49,12 @@ def _parser() -> argparse.ArgumentParser:
     report = verbs.add_parser("report", help="show the last result")
     report.add_argument("run", nargs="?")
     report.add_argument("--json", action="store_true")
+
+    bring = verbs.add_parser("import", help="add the result file of another scanner to the report: Nessus, Trivy, OpenSCAP, SARIF and nine more")
+    bring.add_argument("files", nargs="*", metavar="FILE")
+    bring.add_argument("--for", dest="target", default="", metavar="NAME", help="the system that it is about, for files that do not say it")
+    bring.add_argument("--list", action="store_true", help="what was imported")
+    bring.add_argument("--forget", default="", metavar="NAME", help="take one out again")
 
     accept = verbs.add_parser("accept", help="accept a risk for some time")
     accept.add_argument("key", help="the key of the finding, 12 signs")
@@ -158,7 +164,7 @@ def main(argv: list[str] | None = None) -> int:
             raise UsvafError("root", "do not run this as root: as root the lock around other programs cannot work, and nothing here needs it")
         os.umask(0o077)
         home = config.folder(given.home)
-        return {"scan": _scan, "find": _find, "report": _report, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "homes": _homes, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
+        return {"scan": _scan, "find": _find, "report": _report, "import": _import, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "homes": _homes, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
     except Denied as error:
         print(f"Refused: {error.message}", file=sys.stderr)
         return 3
@@ -205,6 +211,7 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
     result["homes"] = [row for row in homes.newest(home) if row["target"] in [target["name"] for target in result["targets"]]]
+    imports.join(result, home, settings)
     write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))
     write_private(folder / "report.html", page(result))
     for name, text in run.whole_lists.items():
@@ -246,7 +253,8 @@ def _read(home: Path, run: str | None) -> dict:
     found = [path for path in _results(home) if not run or path.parent.name == run]
     if not found:
         raise UsvafError("no_result", "there is no result yet. Start with: usvaf scan")
-    return json.loads(found[-1].read_text(encoding="utf-8"))
+    result = json.loads(found[-1].read_text(encoding="utf-8"))
+    return result if run else imports.join(result, home, config.load(home))        # what was imported since then belongs to the last one
 
 
 def _report(given: argparse.Namespace, home: Path) -> int:
@@ -258,6 +266,31 @@ def _report(given: argparse.Namespace, home: Path) -> int:
     path = home / "results" / result["run"] / "report.html"
     write_private(path, page(result))
     print("\n".join(words(result)) + f"\n\nReport: {path}")
+    return 0
+
+
+def _import(given: argparse.Namespace, home: Path) -> int:
+    settings = config.load(home)
+    if given.forget:
+        imports.forget(home, given.forget)
+        open_log(home).write("import forgotten", detail={"import": given.forget})
+        print(f"{given.forget} is out.")
+        return 0
+    for name in given.files:
+        row = imports.bring(Path(name).expanduser(), home, settings, given.target)
+        found = sum(len(host["findings"]) for host in row["hosts"])
+        open_log(home).write("imported", target=given.target, detail={"import": row["name"], "tool": row["tool"], "made": row["made"], "findings": found})
+        print(plain(f"{imports.mark(row)}: {counted(found, 'finding')} about {counted(len(row['hosts']), 'computer')}." + (f" It replaces the result of {row['replaced'][:10]}." if row["replaced"] else ""), 300))
+        fits = imports.Matcher(settings)
+        for host in row["hosts"]:
+            target, why = fits(host, given.target)
+            if not target:
+                print(plain(f"  {', '.join(host['names'][:2] + host['addresses'][:2])}: {why}. {counted(len(host['findings']), 'finding')}, listed at the end of the report", 300))
+    if given.list or not given.files:
+        for one in imports.stored(home):
+            print(plain(f"{one['name']:28} {imports.mark(one)}, from {one['file']}" + (f", for {one['for']}" if one["for"] else ""), 300))
+    else:
+        print("See it with: usvaf report" if _results(home) else "It comes into the next report: usvaf scan")
     return 0
 
 

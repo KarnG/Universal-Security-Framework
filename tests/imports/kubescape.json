@@ -1,0 +1,4 @@
+{"generationTime": "2026-12-20T13:00:00Z", "clusterName": "shop-cluster", "summaryDetails": {"controls": {"C-0057": {"controlID": "C-0057", "name": "Privileged container", "status": "failed", "scoreFactor": 8}, "C-0044": {"controlID": "C-0044", "name": "Container hostPort", "status": "passed", "scoreFactor": 4}}},
+ "resources": [{"resourceID": "path=1/api=v1/shop/Pod/web", "object": {"kind": "Pod", "metadata": {"name": "web", "namespace": "shop"}}}],
+ "results": [{"resourceID": "path=1/api=v1/shop/Pod/web", "controls": [{"controlID": "C-0057", "name": "Privileged container", "status": {"status": "failed"}}, {"controlID": "C-0044", "name": "Container hostPort", "status": {"status": "passed"}}]}],
+ "metadata": {"scanMetadata": {"kubescapeVersion": "v4.0.23", "formatVersion": "v2"}}}

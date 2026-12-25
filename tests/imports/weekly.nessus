@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<NessusClientData_v2><Policy><policyName>Weekly</policyName></Policy><Report name="weekly servers">
+<ReportHost name="192.0.2.10"><HostProperties><tag name="host-ip">192.0.2.10</tag><tag name="host-fqdn">web1.example</tag><tag name="HOST_END">Sun Dec 20 10:00:00 2026</tag></HostProperties>
+<ReportItem port="23" svc_name="telnet" protocol="tcp" severity="2" pluginID="42263" pluginName="Unencrypted Telnet Server" pluginFamily="Misc."><synopsis>The remote Telnet server transmits traffic in cleartext.</synopsis><solution>Disable the Telnet service and use SSH instead.</solution><plugin_output>login: mara password: Winter-2026</plugin_output></ReportItem>
+<ReportItem port="8443" svc_name="www" protocol="tcp" severity="4" pluginID="900001" pluginName="Invented hole in a shop" pluginFamily="CGI abuses"><cve>CVE-2026-0001</cve><synopsis>The shop can be taken over.</synopsis><solution>Update the shop.</solution></ReportItem>
+<ReportItem port="0" svc_name="general" protocol="tcp" severity="0" pluginID="19506" pluginName="Nessus Scan Information" pluginFamily="Settings"/>
+</ReportHost>
+<ReportHost name="192.0.2.77"><HostProperties><tag name="host-ip">192.0.2.77</tag><tag name="HOST_END">Sun Dec 20 10:05:00 2026</tag></HostProperties>
+<ReportItem port="0" svc_name="general" protocol="tcp" severity="3" pluginID="900002" pluginName="Invented system without support" pluginFamily="General"><synopsis>The system gets no more updates.</synopsis><solution>Replace it.</solution></ReportItem>
+</ReportHost></Report></NessusClientData_v2>

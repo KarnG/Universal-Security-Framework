@@ -51,23 +51,28 @@ class Evidence:
         return {**before, "cut": True, "why": "the file holds only the first page"}
 
 
-def _read(path: Path) -> tuple[str, dt.datetime]:
-    """PowerShell and some terminal programs write UTF-16. A link or a device is not opened."""
+def open_file(path: Path, most: int = MOST_BYTES) -> tuple[bytes, dt.datetime]:
+    """What is in a file that somebody brought, and when it was written. A link or a device is not opened."""
     try:
         handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     except OSError as error:
         raise UsvafError("no_file", f"{path}: {(error.strerror or 'cannot be read').lower()}") from None
     about = os.fstat(handle)
-    if not stat.S_ISREG(about.st_mode) or about.st_size > MOST_BYTES:
+    if not stat.S_ISREG(about.st_mode) or about.st_size > most:
         os.close(handle)
-        raise UsvafError("odd_file", f"{path} is no ordinary file, or larger than {MOST_BYTES // 1_000_000} MB")
+        raise UsvafError("odd_file", f"{path} is no ordinary file, or larger than {most // 1_000_000} MB")
     with os.fdopen(handle, "rb") as file:
-        data = file.read(MOST_BYTES)
+        return file.read(most), dt.datetime.fromtimestamp(about.st_mtime, dt.timezone.utc)
+
+
+def _read(path: Path) -> tuple[str, dt.datetime]:
+    """PowerShell and some terminal programs write UTF-16."""
+    data, written = open_file(path)
     kind = "utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
     text = data.decode(kind, "replace")
     if not text.strip():
         raise UsvafError("odd_file", f"{path} is empty")
-    return text, dt.datetime.fromtimestamp(about.st_mtime, dt.timezone.utc)
+    return text, written
 
 
 def _collection(text: str) -> tuple[dict[str, dict], dt.datetime | None]:

@@ -1,0 +1,4 @@
+{"Controls": [{"id": "4", "version": "cis-1.11", "detected_version": "none", "text": "Worker Node Security Configuration", "node_type": "node", "tests": [{"section": "4.1", "pass": 1, "fail": 1, "warn": 1, "info": 0, "desc": "Worker Node Configuration Files", "results": [
+  {"test_number": "4.1.1", "test_desc": "Ensure that the kubelet service file permissions are set to 600 or more restrictive (Automated)", "remediation": "chmod 600 /etc/systemd/system/kubelet.service.d/10-kubeadm.conf", "status": "FAIL", "actual_value": "", "scored": true, "expected_result": "'permissions' is present"},
+  {"test_number": "4.1.2", "test_desc": "x", "remediation": "", "status": "PASS", "scored": true, "expected_result": ""},
+  {"test_number": "4.1.3", "test_desc": "y", "remediation": "", "status": "WARN", "scored": false, "expected_result": ""}]}]}], "Totals": {"total_pass": 1, "total_fail": 1, "total_warn": 1, "total_info": 0}}

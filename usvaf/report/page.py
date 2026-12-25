@@ -29,7 +29,7 @@ def t(text: Any, most: int = 600) -> str:
 
 
 def page(result: dict) -> str:
-    parts = [_top(result), _missing(result), _reach(result), _repairs(result), _homes(result), _targets(result), _limits(result)]
+    parts = [_top(result), _missing(result), _reach(result), _repairs(result), _homes(result), _imports(result), _targets(result), _limits(result)]
     return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><meta name=\"referrer\" content=\"no-referrer\">"
             f"<title>Security check of {t(result['began'][:10])}</title><style>{STYLE}</style></head><body><main>{''.join(parts)}</main></body></html>\n")
@@ -85,7 +85,8 @@ def _repairs(result: dict) -> str:
     accepted = [f for f in result["findings"] if f["accepted"] and not f["accepted"]["over"]]
     out = [f"<h2>What to repair ({len(found)})</h2>"] if found else ["<h2>What to repair</h2><p>Nothing was found in what was asked.</p>"]
     for g in found:
-        sure = "" if g["sure"] == "proven" else " <span class=soft>to confirm: this check was only tried on an example of its maker</span>"
+        sure = "" if g["sure"] == "proven" else f"<p class=soft>to confirm: imported from {t('; '.join(g['imported']), 400)}. We did not look at this ourselves.</p>" if not g["ours"] else " <span class=soft>to confirm: this check was only tried on an example of its maker</span>"
+        sure += f"<p class=soft>Also reported by {t('; '.join(g['imported']), 400)}.</p>" if g["ours"] and g["imported"] else ""
         over = "<p class=soft>This was accepted, but the time for that is over.</p>" if g["over"] else ""
         places = "".join(f"<li><code>{t(p['object'])}</code>{_seen(p)} <span class=soft>key {t(p['key'])}</span></li>" for p in g["places"][:25]) + (f"<li>and {len(g['places']) - 25} more, see result.json</li>" if len(g["places"]) > 25 else "")
         out.append(f"<div class=box><h3><span class='tag {t(g['weight'])}'>{t(g['weight'])}</span>{t(g['target'])}: {t(g['says'])}</h3>{sure}{over}<dl><dt>Where</dt><dd><ul>{places}</ul></dd>"
@@ -108,6 +109,28 @@ def _homes(result: dict) -> str:
     if not rows:
         return ""
     return "<h2>Passwords and pay data in home directories</h2>" + "".join("<div class=box><p>" + "<br>".join(t(line.strip()) for line in homes.summary(row)) + f"</p><p class=soft>Looked at on {t(row['at'][:10])}, allowed by approval {t(row['approval'])}. The places are closed for the person who allowed it: <code>usvaf homes open</code></p></div>" for row in rows)
+
+
+def _imports(result: dict) -> str:
+    """What came in, how old it is, and every computer in it that is not on our list."""
+    out = []
+    for one in result.get("imports") or ():
+        fine, open_, here = sum(h["fine"] for h in one["hosts"]), sum(h["open"] for h in one["hosts"]), [h for h in one["hosts"] if not h["why"]]
+        left = [h for h in one["hosts"] if h["why"]]
+        out.append(f"<div class=box><h3>{t(one['says'])}</h3><p class=soft>From the file {t(one['file'])}{', ' + t(one['scope']) if one['scope'] else ''}.{'' if one['dated'] else ' The file does not say when it was made, so this is the date of the file itself.'}</p>")
+        if one["old"]:
+            out.append(f"<p>It is {t(one['days'])} days old. What it found may be repaired since, and newer faults are not in it.</p>")
+        out += [f"<p>{t(why)}.</p>" for why in one["unread"]]
+        out.append(f"<p>{counted(sum(h['findings'] for h in here), 'finding')} about {counted(len(here), 'system')} of this run." + (f" It saw no fault in {fine} other places. That is its opinion and no pass of ours." if fine else "") + (f" In {open_} places it could not decide, or somebody put the finding aside there." if open_ else "") + "</p>")
+        if left:
+            out.append(f"<details open><summary>Not part of this run ({len(left)})</summary><ul>" + "".join(f"<li><b>{t(h['called'] or 'without a name')}</b>: {t(h['why'])}. {counted(h['findings'], 'finding')}, {counted(h['ports'], 'open port')}{_worst(h)}</li>" for h in left[:200]) + (f"<li>and {len(left) - 200} more, see result.json</li>" if len(left) > 200 else "") + "</ul></details>")
+        out.append("</div>")
+    return "<h2>Imported from other scanners</h2>" + "".join(out) if out else ""
+
+
+def _worst(host: dict) -> str:
+    rows = "".join(f"<li><span class='tag {t(f['weight'])}'>{t(f['weight'])}</span>{t(f['title'])} <code>{t(f['object'])}</code></li>" for f in host["worst"])
+    return f"<ul>{rows}</ul>" + (f"<span class=soft>and {host['findings'] - len(host['worst'])} more</span>" if host["findings"] > len(host["worst"]) else "") if rows else ""
 
 
 def _visited(place: dict) -> str:

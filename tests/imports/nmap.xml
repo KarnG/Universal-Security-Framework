@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nmaprun>
+<?xml-stylesheet href="file:///usr/bin/../share/nmap/nmap.xsl" type="text/xsl"?>
+<nmaprun scanner="nmap" args="nmap -oX nmap.xml 192.0.2.0/28" start="1797760000" version="7.94SVN" xmloutputversion="1.05">
+<host><status state="up" reason="user-set"/><address addr="192.0.2.10" addrtype="ipv4"/><address addr="02:00:00:00:00:01" addrtype="mac"/><hostnames><hostname name="web1.example" type="PTR"/></hostnames>
+<ports><port protocol="tcp" portid="443"><state state="open"/><service name="https" method="table" conf="3"/><script id="ssl-heartbleed" output="VULNERABLE"><table key="NMAP-1"><elem key="title">The Heartbleed Bug is a serious vulnerability</elem><elem key="state">VULNERABLE</elem></table></script></port>
+<port protocol="tcp" portid="22"><state state="open"/><service name="ssh" product="OpenSSH" version="7.4" method="probed" conf="10"/><script id="vulners" output="cpe:/a:openbsd:openssh:7.4: CVE-2018-15919 5.0 CVE-2017-15906 5.0"/></port>
+<port protocol="tcp" portid="9"><state state="closed"/></port></ports></host>
+<host><status state="up" reason="user-set"/><address addr="192.0.2.12" addrtype="ipv4"/><hostnames/><ports><port protocol="tcp" portid="445"><state state="open"/></port></ports>
+<hostscript><script id="smb-vuln-ms17-010" output="VULNERABLE"><table key="CVE-2017-0143"><elem key="title">Remote Code Execution vulnerability in Microsoft SMBv1 servers (ms17-010)</elem><elem key="state">VULNERABLE</elem><table key="ids"><elem>CVE:CVE-2017-0143</elem></table></table></script></hostscript></host>
+<host><status state="down" reason="no-response"/><address addr="192.0.2.13" addrtype="ipv4"/></host>
+<runstats><finished time="1797760100" exit="success"/><hosts up="2" down="1" total="3"/></runstats></nmaprun>

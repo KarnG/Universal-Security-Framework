@@ -1,0 +1,14 @@
+# Lynis Report
+report_version_major=1
+report_version_minor=0
+report_datetime_start=2026-12-20 12:00:00
+lynis_version=3.1.7
+hostname=web1
+domainname=example
+network_ipv4_address[]=127.0.0.1
+network_ipv4_address[]=192.0.2.10
+warning[]=LOGG-2138|klogd is not running, which could lead to missing kernel messages in log files|-|-|
+suggestion[]=SSH-7408|Consider hardening SSH configuration|AllowTcpForwarding (set YES to NO)|-|
+vulnerable_package[]=jq
+finish=true
+report_datetime_end=2026-12-20 12:01:00

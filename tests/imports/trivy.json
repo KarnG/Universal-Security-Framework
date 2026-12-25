@@ -1,0 +1,8 @@
+{"SchemaVersion": 2, "Trivy": {"Version": "0.77.0"}, "CreatedAt": "2026-12-20T11:00:00.123456789Z", "ArtifactName": "/", "ArtifactType": "filesystem", "Metadata": {"OS": {"Family": "ubuntu", "Name": "24.04"}}, "Results": [
+  {"Target": "web1 (ubuntu 24.04)", "Class": "os-pkgs", "Type": "ubuntu", "Packages": [{"ID": "libssl3t64@3.0.13-0ubuntu3", "Name": "libssl3t64", "Version": "3.0.13", "Release": "0ubuntu3", "Arch": "amd64", "SrcName": "openssl"}],
+   "Vulnerabilities": [
+    {"VulnerabilityID": "CVE-2026-0002", "PkgName": "libssl3t64", "InstalledVersion": "3.0.13-0ubuntu3", "FixedVersion": "3.0.13-0ubuntu3.9", "Status": "fixed", "Severity": "HIGH", "Title": "invented"},
+    {"VulnerabilityID": "CVE-2026-0003", "PkgName": "libssl3t64", "InstalledVersion": "3.0.13-0ubuntu3", "FixedVersion": "3.0.13-0ubuntu3.8", "Status": "fixed", "Severity": "LOW"},
+    {"VulnerabilityID": "CVE-2026-0004", "PkgName": "libssl3t64", "InstalledVersion": "3.0.13-0ubuntu3", "Status": "affected", "Severity": "MEDIUM"}]},
+  {"Target": "srv/app/Dockerfile", "Class": "config", "Type": "dockerfile", "MisconfSummary": {"Successes": 21, "Failures": 1}, "Misconfigurations": [{"ID": "DS-0002", "Title": "Image user should not be 'root'", "Message": "Specify a USER", "Resolution": "Add a USER line", "Severity": "HIGH", "PrimaryURL": "https://avd.aquasec.com/misconfig/ds-0002", "Status": "FAIL"}]},
+  {"Target": "srv/app/settings.txt", "Class": "secret", "Secrets": [{"RuleID": "github-pat", "Category": "GitHub", "Severity": "CRITICAL", "Title": "GitHub Personal Access Token", "StartLine": 4, "EndLine": 4, "Match": "TOKEN=*****", "Code": {"Lines": [{"Number": 3, "Content": "password = Winter-2026"}]}}]}]}
