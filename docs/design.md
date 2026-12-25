@@ -90,6 +90,7 @@ checks:
   LNX-ROOT-PASSWORD:                # function lnx_root_password(row, see) returns Judged or None
     each: sshd                      # the table or question whose rows are judged, one by one
     from: []                        # what else the function looks up
+    excused_by: []                  # those of `from` that are only read for a bad row, because they may show that it does no harm
     object: "root"                  # names the row; "{field}" is filled from it
     class: ssh.root_password
     weight: high

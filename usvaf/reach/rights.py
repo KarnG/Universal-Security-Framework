@@ -109,9 +109,11 @@ class Folder:
         carry = [(names.with_gid(self.realm, g, who), ok(bits & mask, "group", g)) for g, bits in classes]
         sure = maybe = taken = perhaps = 0
         for some, fine in carry:
-            taken, perhaps = taken | some.sure, perhaps | some.maybe
+            taken |= some.sure
             if fine:
                 sure, maybe = sure | some.sure, maybe | some.maybe
+            else:
+                perhaps |= some.maybe       # they may have to stay out, although everybody else may enter
         if ok(node.mode, "other"):
             sure, maybe = sure | names.real & ~perhaps, maybe | names.all & ~taken
         special = [(node.uid, ok(node.mode >> 6, "owner"))] + [(u, ok(b & mask, "user", u)) for u, b in (() if empty else node.users)]

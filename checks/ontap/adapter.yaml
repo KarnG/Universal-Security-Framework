@@ -1,0 +1,227 @@
+# NetApp ONTAP and Amazon FSx for NetApp ONTAP, through the REST API (from ONTAP 9.8). Every request is a GET.
+# A field that an older release does not know makes the whole question fail, so newer fields have a question of their own.
+adapter: ontap
+title: NetApp ONTAP
+for: [ontap, netapp-ontap, fsx-ontap]
+over: rest
+sign_in: [certificate, basic]
+pages: {rows: records, next: _links.next.href}
+calm: {per_second: 2, seconds: 60}
+account: An account of the cluster with the built-in role `readonly` for the application http, best with a certificate. On FSx, fsxadmin-readonly.
+
+values:
+  svm:    {of: uuid, first: 0-9a-f, chars: 0-9a-f-, most: 36}
+  policy: {of: id, first: 0-9, chars: 0-9, most: 20}
+  path:   {of: place, first: /, chars: A-Za-z0-9_./@-, most: 500, encoded: true}
+
+ask:
+  cluster:   {ask: "/api/cluster?fields=name,version", pages: none}
+  svms:      {ask: "/api/svm/svms?fields=cifs.ad_domain.fqdn,cifs.enabled,cifs.name,ip_interfaces,name,nfs.enabled,nsswitch&max_records=500", as: svms}
+  lifs:      "/api/network/ip/interfaces?fields=dns_zone,ip.address,scope,svm.name&max_records=500"
+  volumes:   "/api/storage/volumes?fields=clone.is_flexclone,clone.parent_svm.name,clone.parent_volume.name,encryption.enabled,name,nas.export_policy.name,nas.path,nas.security_style,state,svm.name,type&max_records=500"
+  snapshots: "/api/storage/volumes?fields=name,snapshot_directory_access_enabled,svm.name&max_records=500"
+  qtrees:    "/api/storage/qtrees?fields=export_policy.name,name,path,svm.name,volume.name&max_records=500"
+  policies:  {ask: "/api/protocols/nfs/export-policies?fields=id,name,rules,svm.name&max_records=100", as: policies}
+  long:      {ask: "/api/protocols/nfs/export-policies/<policy>/rules?fields=anonymous_user,clients,index,protocols,ro_rule,rw_rule,superuser&max_records=1000", each: policies, where: long, most: 50}
+  shares:    "/api/protocols/cifs/shares?fields=acls,home_directory,name,path,svm.name&max_records=500"
+  smb:       "/api/protocols/cifs/services?fields=enabled,name,security.smb_encryption,security.smb_signing,svm.name&max_records=500"
+  directories: "/api/name-services/ldap?fields=base_dn,svm.name&max_records=500"
+  unix_users:  "/api/name-services/unix-users?fields=id,name,primary_gid,svm.name&max_records=1000"
+  unix_groups: "/api/name-services/unix-groups?fields=id,name,svm.name,users&max_records=1000"
+  smb_users:   "/api/protocols/cifs/local-users?fields=account_disabled,name,sid,svm.name&max_records=1000"
+  smb_groups:  "/api/protocols/cifs/local-groups?fields=members,name,sid,svm.name&max_records=1000"
+  accounts:  "/api/security/accounts?fields=applications,locked,name,owner.name,role.name,scope&max_records=500"
+  roles:     "/api/security/roles?fields=builtin,name,owner.name,privileges,scope&max_records=500"
+  mirrors_in:  "/api/snapmirror/relationships?fields=destination.path,source.path&max_records=500"
+  mirrors_out: "/api/snapmirror/relationships?fields=destination.path,source.path&list_destinations_only=true&max_records=500"
+  two_people: {ask: "/api/security/multi-admin-verify?fields=enabled,required_approvers", pages: none, none_if: answer 404}
+  log_goes_to: {ask: "/api/security/audit/destinations?fields=address,protocol,verify_server&max_records=100"}
+  buckets:   {ask: "/api/protocols/s3/buckets?fields=name,policy,svm.name&max_records=500", none_if: answer 404}
+  rights:    {ask: "/api/protocols/file-security/permissions/<svm>/<path>", as: rights, each: svms, at: answers_to, pages: none, most: 500, none_if: answer 404}
+
+tables:
+  rules: {each: policies, from: [long]}
+
+facts:
+  host:           {each: svms, from: [lifs, directories]}
+  host.cluster:   {each: cluster, from: [lifs]}
+  volume:         {each: volumes, from: [snapshots, svms]}
+  volume.tree:    {each: qtrees, from: [snapshots, svms, volumes]}
+  export:         {each: rules}
+  share:          {each: shares}
+  copy:           {each: volumes, from: [volumes]}
+  copy.in:        {each: mirrors_in, from: [volumes]}
+  copy.out:       {each: mirrors_out, from: [volumes]}
+  rights:         {each: rights}
+  account:        {each: accounts}
+  account.unix:   {each: unix_users}
+  account.smb:    {each: smb_users}
+  group.unix:     {each: unix_groups}
+  group.smb:      {each: smb_groups}
+  member.unix:    {each: unix_groups}
+  member.smb:     {each: smb_groups}
+  admin:          {each: accounts, from: [roles, cluster]}
+  runs:           {each: cluster, from: [svms]}
+  runs.svm:       {each: svms}
+
+ways:
+  nfs: [volumes, qtrees, policies, long, svms]
+  smb: [shares]
+  snapshot: [snapshots]
+  copy: [volumes, mirrors_in, mirrors_out]
+  storage_admin: [accounts, roles]
+  sudo_keys: []       # nobody gets a shell there but its administrators
+  client_root: []
+  job: []
+
+checks:
+  ONTAP-EXPORT-EVERYBODY:
+    each: rules
+    from: [volumes, qtrees, svms]
+    excused_by: [volumes, qtrees, svms]
+    may_miss: [policies.rules]      # a list without rules lets nobody in
+    empty: na
+    object: "{svm}/{policy}/{index}"
+    class: files.export_everybody
+    weight: high
+    says: every computer that reaches this storage system may mount the files
+    want: named computers or networks
+    fix: Name the computers or networks in the rule (vserver export-policy rule modify -clientmatch).
+    breaks: Every computer outside the new list loses the files at once.
+    confirm: vserver export-policy rule show -clientmatch 0.0.0.0/0 -fields policyname,rorule,rwrule
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {policies: ['"match": "10.20.0.0/16"', '"match": "0.0.0.0/0"']}
+    also:
+      - {what: written with a mask, change: {policies: ['"match": "10.20.0.0/16"', '"match": "0.0.0.0/0.0.0.0"']}, want: fail}
+      - {what: half of the internet, change: {policies: ['"match": "10.20.0.0/16"', '"match": "128.0.0.0/1"']}, want: fail}
+      - {what: everybody but only with Kerberos, change: {policies: ['[{"match": "10.20.0.0/16"}], "protocols": ["nfs"], "ro_rule": ["sys"]', '[{"match": "0.0.0.0/0"}], "protocols": ["nfs"], "ro_rule": ["krb5p"]']}, want: pass}
+      - {what: a rule that lets nobody in, change: {policies: ['[{"match": "10.20.0.0/16"}], "protocols": ["nfs"], "ro_rule": ["sys"]', '[{"match": "0.0.0.0/0"}], "protocols": ["nfs"], "ro_rule": ["never"]']}, want: pass}
+      - {what: a storage VM without NFS, change: {policies: ['"match": "10.20.0.0/16"', '"match": "0.0.0.0/0"'], svms: ['"nfs": {"enabled": true}', '"nfs": {"enabled": false}']}, want: pass}
+      - {what: a list that no volume uses, change: {policies: ['"match": "10.20.0.0/16"', '"match": "0.0.0.0/0"'], volumes: ['"name": "projects"}', '"name": "other"}'], qtrees: ['"export_policy": {"name": "projects"}', '"export_policy": {"name": "other"}']}, want: pass}
+  ONTAP-EXPORT-ROOT:
+    each: rules
+    from: [volumes, qtrees, svms]
+    excused_by: [volumes, qtrees, svms]
+    may_miss: [policies.rules]      # a list without rules lets nobody in
+    empty: na
+    object: "{svm}/{policy}/{index}"
+    class: files.export_root
+    weight: high
+    says: root on these computers is root on the shared files too
+    want: superuser none, and an anonymous user that is not 0
+    fix: Set superuser to none and the anonymous user to 65534, except in a rule that names only backup or administration servers.
+    breaks: Backup and installation servers that read or write as root.
+    confirm: vserver export-policy rule show -fields clientmatch,superuser,anon
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {policies: ['"superuser": ["none"]', '"superuser": ["sys"]']}
+    also:
+      - {what: strangers become user 0, change: {policies: ['"anonymous_user": "65534"', '"anonymous_user": "0"']}, want: fail}
+      - {what: strangers become root by name, change: {policies: ['"anonymous_user": "65534"', '"anonymous_user": "root"']}, want: fail}
+  ONTAP-SHARE-EVERYBODY:
+    each: shares
+    empty: na
+    object: "{svm.name}/{name}"
+    class: files.share_everybody
+    weight: medium
+    says: the share lets everybody in, so only the rights of each folder protect the files
+    want: the groups that need the share
+    fix: Name these groups on the share, then take Everyone off the list (vserver cifs share access-control).
+    breaks: People who use the share and are in none of the named groups.
+    confirm: vserver cifs share access-control show -user-or-group Everyone
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {shares: ['"user_or_group": "CORP\\alpha", "win_sid_unix_id": "S-1-5-21-1-2-3-1107"', '"user_or_group": "Everyone", "win_sid_unix_id": "S-1-1-0"']}
+    may_miss: [shares.home_directory, shares.acls.win_sid_unix_id]
+    also:
+      - {what: another language, change: {shares: ['"user_or_group": "CORP\\alpha", "win_sid_unix_id": "S-1-5-21-1-2-3-1107"', '"user_or_group": "Jeder", "win_sid_unix_id": "S-1-1-0"']}, want: fail}
+      - {what: all users of the domain, change: {shares: ['"user_or_group": "CORP\\alpha", "win_sid_unix_id": "S-1-5-21-1-2-3-1107"', '"user_or_group": "CORP\\Domain Users", "win_sid_unix_id": "S-1-5-21-1-2-3-513"']}, want: fail}
+      - {what: everybody is kept out, change: {shares: ['"permission": "change", "type": "windows", "user_or_group": "CORP\\alpha", "win_sid_unix_id": "S-1-5-21-1-2-3-1107"', '"permission": "no_access", "type": "windows", "user_or_group": "Everyone", "win_sid_unix_id": "S-1-1-0"']}, want: pass}
+  ONTAP-SMB-SIGNING:
+    each: smb
+    empty: na
+    object: tcp/445
+    class: smb.signing
+    weight: medium
+    says: SMB connections do not have to be signed, so somebody in between can take over a session
+    want: signing or encryption required
+    fix: vserver cifs security modify -is-signing-required true, or -is-smb-encryption-required true.
+    breaks: Very old devices, such as scanners that store files, cannot sign.
+    confirm: vserver cifs security show -fields is-signing-required,is-smb-encryption-required
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {smb: ['"smb_signing": true', '"smb_signing": false']}
+    also:
+      - {what: encryption required instead, change: {smb: ['"smb_encryption": false, "smb_signing": true', '"smb_encryption": true, "smb_signing": false']}, want: pass}
+      - {what: a server that is switched off, change: {smb: ['"enabled": true, "name": "NAS1", "security": {"smb_encryption": false, "smb_signing": true}', '"enabled": false, "name": "NAS1", "security": {"smb_encryption": false, "smb_signing": false}']}, want: does not apply}
+  ONTAP-ADMIN-PASSWORD:
+    each: accounts
+    from: [roles]
+    may_miss: [accounts.applications.second_authentication_method, accounts.locked, roles.owner.name]
+    object: "{owner.name}/{name}"
+    class: admin.password_only
+    weight: high
+    says: an administrator signs in with a password alone, and whoever learns it can read, change and delete all files
+    want: a key or a certificate, or a second factor
+    fix: Give the account a second factor for ssh (security login modify -second-authentication-method), and SAML or a certificate for http.
+    breaks: Scripts that sign in with this password.
+    confirm: security login show -fields application,authentication-method,second-authentication-method,role
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {accounts: ['"second_authentication_method": "publickey"', '"second_authentication_method": "none"']}
+    also:
+      - {what: a locked account, change: {accounts: ['"locked": false, "name": "admin", "owner": {"name": "store1"}, "role": {"name": "admin"}, "scope": "cluster", "applications": [{"application": "ssh", "authentication_methods": ["password"], "second_authentication_method": "publickey"}]', '"locked": true, "name": "admin", "owner": {"name": "store1"}, "role": {"name": "admin"}, "scope": "cluster", "applications": [{"application": "ssh", "authentication_methods": ["password"], "second_authentication_method": "none"}]']}, want: pass}
+  ONTAP-ONE-PERSON-DELETES:
+    each: two_people
+    object: cluster
+    class: storage.one_person_deletes
+    weight: medium
+    says: one administrator, or whoever has the password of one, can delete the volumes and their snapshots
+    want: a second administrator has to agree
+    fix: Turn on multi-admin verification with a group of people who may agree (security multi-admin-verify).
+    breaks: Clean-up scripts wait until a second person has agreed.
+    confirm: security multi-admin-verify show
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {two_people: ['"enabled": true', '"enabled": false']}
+  ONTAP-LOG-STAYS:
+    each: cluster
+    from: [log_goes_to]
+    object: cluster
+    class: log.stays
+    weight: medium
+    says: the log of what administrators did is kept only on the storage system itself, where an intruder can wait until it is gone
+    want: a log server that gets it over TLS
+    fix: Add a log server (cluster log-forwarding create -protocol tcp-encrypted -verify-server true).
+    breaks: Nothing.
+    confirm: cluster log-forwarding show
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {log_goes_to: ['[{"address": "10.20.0.9", "protocol": "tcp_encrypted", "verify_server": true}]', '[]']}
+    also:
+      - {what: readable on the way, change: {log_goes_to: ['"tcp_encrypted", "verify_server": true', '"udp_unencrypted", "verify_server": false']}, want: fail}
+  ONTAP-VOLUME-PLAIN:
+    each: volumes
+    depth: standard
+    empty: na
+    object: "{svm.name}/{name}"
+    class: storage.not_encrypted
+    weight: low
+    says: the volume is not encrypted by ONTAP, so a disk that leaves the building can be read, unless the disks encrypt themselves
+    want: volume or aggregate encryption
+    fix: volume encryption conversion start, after the key manager is set up. Not needed with self-encrypting disks.
+    breaks: Nothing. The conversion runs while the volume is in use and takes some performance.
+    confirm: volume show -is-encrypted false
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {volumes: ['"encryption": {"enabled": true}', '"encryption": {"enabled": false}']}
+  ONTAP-BUCKET-EVERYBODY:
+    each: buckets
+    empty: na
+    may_miss: [buckets.policy.statements, buckets.policy.statements.principals]      # a bucket without rules of its own
+    object: "{svm.name}/{name}"
+    class: files.bucket_everybody
+    weight: critical
+    says: the S3 bucket answers everybody without a key
+    want: named users or groups
+    fix: Put the names of the users or groups in place of * in the rule of the bucket.
+    breaks: Programs that read the bucket without a key.
+    confirm: vserver object-store-server bucket policy statement show -principal *
+    tried: {on: the maker's API description 9.19.1, grade: example, date: 2026-12-25}
+    broken_by: {buckets: ['"principals": ["reader"]', '"principals": ["*"]']}
+    also:
+      - {what: everybody is kept out, change: {buckets: ['"effect": "allow", "principals": ["reader"]', '"effect": "deny", "principals": ["*"]']}, want: pass}
+      - {what: only from named addresses, change: {buckets: ['"conditions": [], "effect": "allow", "principals": ["reader"]', '"conditions": [{"operator": "ip_address", "source_ips": ["10.20.0.0/16"]}], "effect": "allow", "principals": ["*"]']}, want: fail}

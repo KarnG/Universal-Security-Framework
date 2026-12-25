@@ -22,9 +22,9 @@ SIGN_IN = {"key", "password", "certificate", "basic", "bearer", "header", "sessi
 WEIGHTS = ("critical", "high", "medium", "low")
 DEPTHS = ("fast", "standard", "deep")
 TOP = {"adapter", "title", "for", "over", "sign_in", "pages", "calm", "values", "ask", "tables", "facts", "ways", "checks", "account", "notes", "session", "port"}
-ASK = {"ask", "as", "each", "where", "most", "only", "root", "none_if", "pages", "depth", "rows", "bill"}
+ASK = {"ask", "as", "each", "at", "where", "most", "only", "root", "none_if", "pages", "depth", "rows", "bill"}
 CHECK = {"each", "object", "class", "weight", "says", "want", "fix", "breaks", "confirm", "tried", "broken_by"}
-CHECK_MAY = {"from", "empty", "may_miss", "also", "depth", "refs", "opens"}
+CHECK_MAY = {"from", "excused_by", "empty", "may_miss", "also", "depth", "refs", "opens"}
 OPENS = {"root", "administration", "commands", "a desktop", "data", "files"}
 BUILT_IN = "target"  # one row about the target itself: name, classes, tags, today
 PORTS = "ports"    # the open ports of this target, as the look from outside found them: {port, NAME OF THE SERVICE: true, tls, unknown}
@@ -99,6 +99,7 @@ class Question:
         self.name, self.over, self.line = name, over, str(given["ask"])
         self.reader, self.where_rows = str(given.get("as", "json" if over in ("rest", "aws", "cloudstack", "service", "places") else "ldif" if over == "ldap" else "text")), str(given.get("rows", ""))
         self.each, self.where, self.most = given.get("each"), given.get("where"), given.get("most", 100)
+        self.at = given.get("at")      # once for each important folder on the server whose names and addresses are in this field
         self.only, self.root, self.none_if = set(given.get("only", ())), bool(given.get("root")), given.get("none_if")
         self.bill = bool(given.get("bill"))      # answered here by Trivy, from what `bill_NAME` in checks.py makes of the earlier answers
         self.pages, self.depth = given.get("pages", pages), given.get("depth", "fast")
@@ -118,6 +119,8 @@ class Question:
             raise Refused(name, "the program never asks this")
         if bool(self.names) != bool(self.each):
             raise Refused(name, "a <value> needs `each`, and `each` needs a <value>")
+        if self.at and self.each in (None, PLACES, PORTS):
+            raise Refused(name, "`at` needs `each`: the question that lists the servers inside this system")
         if self.over == "tool" and (self.names != ["port"] or self.each != PORTS or "ADDRESS" not in self.line):
             raise Refused(name, "a tool gets one <port> for each of `ports`, and ADDRESS for the address")
         if self.over in ("ssh", "tool"):
@@ -281,6 +284,8 @@ def _check(name: str, item: dict, known: set[str], functions: set[str]) -> None:
     _known(name, item, known)
     if not CHECK_ID.fullmatch(name) or function_of(name) not in functions:
         raise Refused(name, f"it needs a name like SSH-ROOT and a function {function_of(name)} in checks.py")
+    if set(item.get("excused_by", ())) - set(item.get("from", ())):
+        raise Refused(name, "what `excused_by` names has to stand under `from` too")
     if item["weight"] not in WEIGHTS or item.get("depth", "fast") not in DEPTHS:
         raise Refused(name, f"`weight` is one of {', '.join(WEIGHTS)}, `depth` one of {', '.join(DEPTHS)}")
     _only(f"{name}: tried", item["tried"], set(), {"on", "grade", "date"})

@@ -6,6 +6,7 @@ import datetime as dt
 import getpass
 import ipaddress
 import secrets
+import socket
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -76,6 +77,7 @@ class Run:
         self.name = f"{now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         self.whole_lists: dict[str, str] = {}        # all known holes of a target, as a file beside the report
         self.began = now()
+        self.elsewhere = places_elsewhere(config)      # folders of important data on servers that live inside a storage system
         self.gateway = Gateway(config, log, self.name, vault)
         self.has_vault, self._vault = vault is not None, vault
 
@@ -134,7 +136,8 @@ class Run:
         return seen
 
     def _about(self, target: Target, ports: Iterable[dict] = ()) -> dict:
-        return about(target.name, target.classes, target.tags, self.began, places=places_on(self.config, target.name), ports=list(ports))
+        return about(target.name, target.classes, target.tags, self.began, places=places_on(self.config, target.name), ports=list(ports),
+                     elsewhere=self.elsewhere)
 
     def _outside(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         target = seen.target
@@ -329,9 +332,10 @@ class Run:
                 opened = self._opened(one.target.name, part)
                 facts["open"] += opened
                 brought = {table.partition(".")[0] for table, _ in part.facts} | ({"open"} if opened else set())
+                inside = {row["host"] for table, row in part.facts if table == "host" and row.get("names") is not None} | {one.target.name}     # a storage system holds several servers
                 for way, why in part.ways.items():
                     state = "no" if why else "asked" if brought & reach.BROUGHT_BY[way] else "none"
-                    facts["asked"].append({"way": way, "about": one.target.name, "state": state, "why": why or None, "at": one.target.name})
+                    facts["asked"] += [{"way": way, "about": about, "state": state, "why": why or None, "at": one.target.name} for about in sorted(inside)]
         known = {row["host"] for row in facts["host"]}
         facts["host"] += [{"host": one.target.name, "names": [], "addresses": [one.target.at] if _is_address(one.target.at) else [], "at": one.target.name, "asked": "targets.yaml"} for one in seen if one.target.name not in known]
         return reach.answer(facts, self.config.data, self.began)
@@ -358,14 +362,30 @@ def _is_address(text: str) -> bool:
 
 def places_on(config: Config, name: str) -> list[str]:
     """The folders of important data on this target, and every folder above them: each one can keep people out."""
+    return sorted(path for server, path in _all_places(config) if server == name.lower())
+
+
+def places_elsewhere(config: Config) -> list[dict]:
+    """The same for servers that are no targets themselves: a storage system finds its own ones among them by name or address."""
+    known, address = {name.lower() for name in config.targets}, {}
+    found = sorted((server, path) for server, path in _all_places(config) if server not in known)
+    for server in {server for server, _ in found}:
+        try:
+            address[server] = str(socket.getaddrinfo(server, 2049, type=socket.SOCK_STREAM)[0][4][0])
+        except (OSError, UnicodeError):
+            address[server] = ""
+    return [{"server": server, "path": path, "address": address[server]} for server, path in found]
+
+
+def _all_places(config: Config) -> set[tuple[str, str]]:
     out = set()
     for data in config.data.get("data", ()):
         for place in data["places"]:
             server, _, path = place.partition(":")
-            if server.lower() == name.lower() and path.startswith("/"):
+            if path.startswith("/"):
                 parts = [part for part in path.split("/") if part]
-                out |= {"/" + "/".join(parts[:n]) for n in range(1, len(parts) + 1)}
-    return sorted(out)
+                out |= {(server.lower(), "/" + "/".join(parts[:n])) for n in range(1, len(parts) + 1)}
+    return out
 
 
 def _flat(answers: dict) -> list[dict]:

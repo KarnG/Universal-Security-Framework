@@ -64,6 +64,9 @@ class Computers:
         self.doubtful: set[str] = set()
         for row in tables.rows["host"]:
             self._add(row, tables)
+        for row in tables.rows["mount"]:      # the name in a mount belongs to whoever has the address that it was mounted from
+            if row.get("address") in self.alias:
+                self.alias.setdefault(row["place"].partition(":")[0], self.alias[row["address"]])
         for row in tables.gaps["host"]:
             if row.get("host"):
                 self._add({"names": [], "addresses": [], **{k: v for k, v in row.items() if v is not None}}, tables)
@@ -217,6 +220,10 @@ class Names:
                 entry[1].add(self.group(group[0], row["who"]) or (group[0], row["who"]))
             elif row["kind"] == "account":
                 entry[0] |= self.who(group[0], row["who"])
+            elif row["kind"] == "either" and (inner := self.group(group[0], self._by_sid(group[0], row["who"])[1])):
+                entry[1].add(inner)
+            elif row["kind"] == "either" and any(self._by_sid(group[0], row["who"])[1] in self.account.get(r, ()) for r in self.order(group[0])):
+                entry[0] |= self.who(group[0], self._by_sid(group[0], row["who"])[1])
             else:
                 self.holes[group].append(Question(f"Who is {row['who']} in the group {group[1]}?", row["at"]))
         for row in self.tables.gaps["member"]:
@@ -233,6 +240,8 @@ class Names:
             own = self.account.get(f"host:{host}")
             if self.computers.rows.get(host, {}).get("own_accounts_only"):
                 self._uses[host] = [], []
+            elif asks := {self.realm(r) for r in self.computers.rows.get(host, {}).get("asks") or ()} & set(self.dirs):
+                self._uses[host] = [d for d in self.dirs if d in asks], []
             elif not own:
                 self._uses[host] = (self.dirs, []) if len(self.dirs) < 2 else ([], self.dirs)
             else:
@@ -426,6 +435,10 @@ class Names:
         kind = known or kind
         if kind == "group":
             return self.group_named(realm, name, look)
+        if kind == "either":
+            if self.group(realm, name):
+                return self.group_named(realm, name, look)
+            kind = "account" if any(name in self.account.get(r, ()) for r in self.order(realm)) else ""
         if kind != "account":
             return Some(0, self.all, (Question(f"What does {who} mean here?", realm),))
         bits = self.who(realm, name)

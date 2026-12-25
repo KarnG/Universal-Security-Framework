@@ -56,7 +56,7 @@ class Targets:
         for row in sources.rows["share"]:
             self.shares[c.find(row["server"])].append(row)
         self.copies: dict[str, list[Row]] = defaultdict(list)
-        for row in (*sources.rows["copy"], *sources.gaps["copy"]):
+        for row in self._both_ends((*sources.rows["copy"], *sources.gaps["copy"])):
             if row.get("place"):
                 self.copies[c.place(row["place"])].append(row)
         self.mounting = {h for tops in self.mounts.values() for many in tops.values() for h, _ in many}
@@ -65,6 +65,26 @@ class Targets:
         gids = {r["gid"] for r in sources.rows["rights"]} | {p[0] for r in sources.rows["rights"] for p in r.get("groups") or () if isinstance(p, (list, tuple))}
         self.gids, self._alike, self._folders, self._trusted, self._looks = gids, {}, {}, set(), {}
         self.used: set[str] = set()
+
+    def _both_ends(self, rows: tuple[Row, ...]) -> list[Row]:
+        """A mirror is told by each storage system in names of volumes. The other system may know where such a volume is mounted."""
+        where: dict[str, set[str]] = defaultdict(set)
+        for place, row in self.volumes.items():
+            if row.get("known_as"):
+                where[row["known_as"]].add(place)
+        place_of = lambda name: next(iter(where[name])) if len(where.get(name or "", ())) == 1 else None  # noqa: E731
+        hidden, out, seen = {(r.get("of"), r["to"]) for r in rows if r.get("mounted") is False and r.get("to")}, [], set()
+        for row in rows:
+            if row.get("of") and row.get("to"):
+                if (row["of"], row["to"]) in hidden:
+                    continue        # its own system says that this copy is mounted nowhere, so only administrators reach it
+                row = {**row, "place": row.get("place") or place_of(row["of"]), "copy": row.get("copy") or place_of(row["to"])}
+                if (row["of"], row["to"], row["place"], row["copy"]) in seen or not row["place"]:
+                    self.s.loose["copies whose original nobody has read"] |= {f"{row['of']} to {row['to']}"} if not row["place"] else set()
+                    continue
+                seen.add((row["of"], row["to"], row["place"], row["copy"]))
+            out.append(row)
+        return out
 
     @staticmethod
     def _facts(row: Row) -> tuple:

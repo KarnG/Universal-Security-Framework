@@ -76,6 +76,8 @@ class Bench:
     def loop(self, question: Question) -> list[tuple[str, dict, str]]:
         """One line for every row of the earlier answer, or why that row cannot be asked about."""
         rows = [row for row in self.plain_rows[question.each] if not question.where or row.get(question.where)]
+        if question.at:
+            rows = [{**row, "place": place["path"]} for row in rows for place in self.target.get("elsewhere", ()) if _is(place, row.get(question.at))]
         out = []
         for row in rows[: question.most]:
             try:
@@ -169,6 +171,12 @@ class Bench:
             why = [self.tables[q].gaps[0] for q in needs if q not in self.left_out and self.tables[q].gaps] + [f"{q}: not asked" for q in needs if q in self.left_out]
             ways[way] = plain(why[0], 300) if why else ""
         return out, ways
+
+
+def _is(place: dict, names: Any) -> bool:
+    """Does this server inside the target answer to the name, or to the address, in front of an important folder?"""
+    known = {str(name).lower() for name in names or ()}
+    return place["server"].lower() in known or place.get("address", "") in known
 
 
 def _first(question: Question, row: dict) -> object:

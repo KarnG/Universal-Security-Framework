@@ -47,7 +47,7 @@ def _loops(adapter: Adapter, functions: dict, question: Question, texts: dict, o
     lines = {}
     for line, row, why in bench.loop(question):
         value: Any = row
-        for part in question.values[question.names[0]].of.split("."):
+        for part in question.values[question.names[-1]].of.split("."):
             value = value.get(part)
         if not why and str(value) in texts:
             text = texts[str(value)]
@@ -119,12 +119,19 @@ def problems(adapter: Adapter, functions: dict) -> tuple[int, list[str]]:
                 look(other["what"], answers_of(adapter, functions, texts), {other["want"]}, {**target_of(adapter), **other.get("target", {})})
         except ValueError as error:
             wrong.append(f"{check}: {error}")
+        excuses = set(item.get("excused_by", ()))
+        read = {one for one in read if one[0] not in excuses}
         harmless = {f"{name}.{_without_numbers(path)}" for name, _, _, path, needed in read if not needed} - {f"{n}.{_without_numbers(p)}" for n, _, _, p, needed in read if needed}
         if harmless != set(item.get("may_miss", ())):
             wrong.append(f"{check}: accepts that {sorted(harmless)} is missing, the manifest says {sorted(item.get('may_miss', []))}")
         if got == NOT_APPLICABLE:
             continue
-        for name in adapter.needs(item):
+        broken = answers_of(adapter, functions, changed(adapter.cases["healthy"], item["broken_by"])) if excuses else {}
+        for name in excuses & set(adapter.questions):       # an excuse that nobody could read must not turn a fault into something good
+            question = adapter.questions[name]
+            for what, raw in _spoiled(question).items():
+                look(f"{name}, {what}, with the planted fault,", {**broken, name: {line: raw for line in broken[name]} if question.each else raw}, {FAIL, NOT_PROVED})
+        for name in adapter.needs(item) - excuses:
             question = adapter.questions[name]
             for what, raw in _spoiled(question).items():
                 spoiled = {**healthy, name: {line: raw for line in healthy[name]} if question.each else raw}

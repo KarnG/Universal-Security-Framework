@@ -2,7 +2,8 @@
 # or without a `must` field. Any row may carry  gap: "why it is not complete"  in place of missing fields.
 #
 # Names    `who` names an account or a group the way the deciding program writes it. `kind` says which: account, group,
-#          number (a uid or gid that nobody could turn into a name), everyone.
+#          number (a uid or gid that nobody could turn into a name), everyone,
+#          either (the product does not say whether the name is an account or a group; the directory decides).
 # realm    where a name is valid: `dir:NAME` for a directory, `host:NAME` for what one computer knows (getent passwd).
 #          The same name with the same number in both is the same account.
 # place    `SERVER:/path`. SERVER is the target, the storage VM or the file system's own server name; `host` rows list
@@ -11,7 +12,7 @@
 
 host:        # a computer or a storage server
   must: {host: text, names: list, addresses: list}
-  may: {zone: text, serves_files: yesno, own_accounts_only: yesno}      # the last: it asks no directory for names
+  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list}      # the last two: it asks no directory for names, or these realms
 account:
   must: {realm: text, name: text}
   may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}
@@ -41,12 +42,13 @@ job:         # a batch system starts programs as the person, without passing ssh
 
 volume:      # what a server exports or shares as one piece; `export` names its list of rules
   must: {place: text}
-  may: {export: text, snapshots_visible: yesno, encrypted: yesno}
+  may: {export: text, snapshots_visible: yesno, encrypted: yesno, known_as: text}     # the last: its name inside the storage system, which mirrors use
 export:      # one rule. First match decides, so `order` follows the product's own order
   must: {server: text, export: text, order: number, clients: list, read: list, write: list, root: yesno}
   may: {anonymous_uid: number}
 mount:       # `always` for a fixed mount, `on use` for the automounter
   must: {host: text, at: text, place: text, how: text}
+  may: {address: text}      # of the server, as the computer that mounted it saw it
 rights:      # owner, group and mode of one directory, and its ACL, as numbers
   must: {place: text, uid: number, gid: number, mode: number}
   may: {users: list, groups: list, group_obj: number, mask: number}
@@ -54,6 +56,7 @@ share:       # one entry of an SMB share's list
   must: {server: text, share: text, place: text, who: text, kind: text, allow: yesno, may: text}
 copy:        # snapshot, mirror, clone, backup
   must: {place: text, copy: text, kind: text}
+  may: {of: text, to: text, mounted: yesno}      # both ends by `known_as`, when a system does not know where the other one mounts its end
 
 secret:      # found by `leaks`: where it lies and what it is, never the value
   must: {place: text, kind: text, locked: yesno}

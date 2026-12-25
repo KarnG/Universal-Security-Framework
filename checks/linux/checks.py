@@ -355,7 +355,8 @@ def fact_mount(row, see) -> dict | None:
     source = row["source"]
     if ":/" not in source:
         return None
-    return {"host": see.one("target")["name"], "at": row["target"], "place": source, "how": "always"}
+    address = re.search(r"(?:^|,)addr=([0-9A-Fa-f.:]+)", row.maybe("options") or "")
+    return {"host": see.one("target")["name"], "at": row["target"], "place": source, "how": "always", **({"address": address[1]} if address else {})}
 
 
 def fact_rights(row, see) -> dict:

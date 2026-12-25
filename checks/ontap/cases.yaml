@@ -1,0 +1,62 @@
+# A healthy storage system in the form of the maker's API description (ONTAP 9.19.1), with invented names. No real one has answered yet.
+target: {name: store1, elsewhere: [{server: nas1, path: /projects, address: 10.20.0.31}, {server: 10.20.0.31, path: /projects/alpha, address: 10.20.0.31}, {server: other, path: /x, address: ""}]}
+healthy:
+  cluster: |
+    {"name": "store1", "uuid": "1cd8a442-86d1-11e0-ae1c-123478563412", "version": {"full": "NetApp Release 9.19.1", "generation": 9, "major": 19, "minor": 1}}
+  svms: |
+    {"records": [{"uuid": "6d8e8870-8753-11eb-8d86-0050568ea61a", "name": "svm1", "ip_interfaces": [{"name": "lif1", "ip": {"address": "10.20.0.31"}}], "nsswitch": {"passwd": ["files", "ldap"]}, "nfs": {"enabled": true}, "cifs": {"enabled": true, "name": "NAS1", "ad_domain": {"fqdn": "CORP.EXAMPLE"}}}], "num_records": 1}
+  lifs: |
+    {"records": [{"name": "lif1", "ip": {"address": "10.20.0.31"}, "scope": "svm", "svm": {"name": "svm1"}, "dns_zone": "nas1.corp.example"}, {"name": "cluster_mgmt", "ip": {"address": "10.20.0.30"}, "scope": "cluster"}], "num_records": 2}
+  volumes: |
+    {"records": [{"name": "svm1_root", "svm": {"name": "svm1"}, "state": "online", "type": "rw", "encryption": {"enabled": true}, "clone": {"is_flexclone": false}, "nas": {"path": "/", "security_style": "unix", "export_policy": {"name": "top"}}},
+     {"name": "projects", "svm": {"name": "svm1"}, "state": "online", "type": "rw", "encryption": {"enabled": true}, "clone": {"is_flexclone": false}, "nas": {"path": "/projects", "security_style": "unix", "export_policy": {"name": "projects"}}},
+     {"name": "spare", "svm": {"name": "svm1"}, "state": "online", "type": "rw", "encryption": {"enabled": true}, "clone": {"is_flexclone": false}, "nas": {"security_style": "unix", "export_policy": {"name": "default"}}}], "num_records": 3}
+  snapshots: |
+    {"records": [{"name": "svm1_root", "svm": {"name": "svm1"}, "snapshot_directory_access_enabled": false}, {"name": "projects", "svm": {"name": "svm1"}, "snapshot_directory_access_enabled": false}], "num_records": 2}
+  qtrees: |
+    {"records": [{"name": "", "path": "/projects", "svm": {"name": "svm1"}, "volume": {"name": "projects"}, "export_policy": {"name": "projects"}}], "num_records": 1}
+  policies: |
+    {"records": [{"id": 4294967297, "name": "default", "svm": {"name": "svm1"}},
+     {"id": 4294967298, "name": "top", "svm": {"name": "svm1"}, "rules": [{"index": 1, "clients": [{"match": "0.0.0.0/0"}], "protocols": ["nfs"], "ro_rule": ["sys"], "rw_rule": ["never"], "superuser": ["none"], "anonymous_user": "65534"}]},
+     {"id": 4294967299, "name": "projects", "svm": {"name": "svm1"}, "rules": [{"index": 1, "clients": [{"match": "10.20.0.0/16"}], "protocols": ["nfs"], "ro_rule": ["sys"], "rw_rule": ["sys"], "superuser": ["none"], "anonymous_user": "65534"}]},
+     {"id": 4294967300, "name": "builders", "svm": {"name": "svm1"}, "are_rules_truncated": true, "rules": []}], "num_records": 4}
+  shares: |
+    {"records": [{"name": "alpha", "path": "/projects/alpha", "svm": {"name": "svm1"}, "home_directory": false, "acls": [{"permission": "change", "type": "windows", "user_or_group": "CORP\\alpha", "win_sid_unix_id": "S-1-5-21-1-2-3-1107"}]},
+     {"name": "c$", "path": "/", "svm": {"name": "svm1"}, "home_directory": false, "acls": [{"permission": "full_control", "type": "windows", "user_or_group": "BUILTIN\\Administrators", "win_sid_unix_id": "S-1-5-32-544"}]},
+     {"name": "ipc$", "path": "/", "svm": {"name": "svm1"}, "home_directory": false, "acls": [{"permission": "full_control", "type": "windows", "user_or_group": "Everyone", "win_sid_unix_id": "S-1-1-0"}]}], "num_records": 3}
+  smb: |
+    {"records": [{"svm": {"name": "svm1"}, "enabled": true, "name": "NAS1", "security": {"smb_encryption": false, "smb_signing": true}}], "num_records": 1}
+  directories: |
+    {"records": [{"svm": {"name": "svm1"}, "base_dn": "dc=corp,dc=example"}], "num_records": 1}
+  unix_users: |
+    {"records": [{"svm": {"name": "svm1"}, "name": "root", "id": 0, "primary_gid": 1}, {"svm": {"name": "svm1"}, "name": "pcuser", "id": 65534, "primary_gid": 65534}], "num_records": 2}
+  unix_groups: |
+    {"records": [{"svm": {"name": "svm1"}, "name": "daemon", "id": 1}, {"svm": {"name": "svm1"}, "name": "pcuser", "id": 65534}], "num_records": 2}
+  smb_users: |
+    {"records": [{"svm": {"name": "svm1"}, "name": "NAS1\\Administrator", "sid": "S-1-5-21-9-9-9-500", "account_disabled": true}], "num_records": 1}
+  smb_groups: |
+    {"records": [{"svm": {"name": "svm1"}, "name": "BUILTIN\\Administrators", "sid": "S-1-5-32-544", "members": [{"name": "NAS1\\Administrator"}, {"name": "CORP\\Domain Admins"}]}], "num_records": 1}
+  accounts: |
+    {"records": [{"locked": false, "name": "admin", "owner": {"name": "store1"}, "role": {"name": "admin"}, "scope": "cluster", "applications": [{"application": "ssh", "authentication_methods": ["password"], "second_authentication_method": "publickey"}]},
+     {"locked": false, "name": "deploy", "owner": {"name": "store1"}, "role": {"name": "volumes"}, "scope": "cluster", "applications": [{"application": "http", "authentication_methods": ["certificate"], "second_authentication_method": "none"}]},
+     {"locked": false, "name": "usvaf", "owner": {"name": "store1"}, "role": {"name": "readonly"}, "scope": "cluster", "applications": [{"application": "http", "authentication_methods": ["password"], "second_authentication_method": "none"}]}], "num_records": 3}
+  roles: |
+    {"records": [{"name": "volumes", "builtin": false, "scope": "cluster", "owner": {"name": "store1"}, "privileges": [{"path": "/api/storage/volumes", "access": "all"}]}], "num_records": 1}
+  mirrors_in: |
+    {"records": [], "num_records": 0}
+  mirrors_out: |
+    {"records": [{"source": {"path": "svm1:projects"}, "destination": {"path": "svm9:projects_dr"}}], "num_records": 1}
+  two_people: |
+    {"enabled": true, "required_approvers": 1, "approval_groups": ["storage"]}
+  log_goes_to: |
+    {"records": [{"address": "10.20.0.9", "protocol": "tcp_encrypted", "verify_server": true}], "num_records": 1}
+  buckets: |
+    {"records": [{"name": "results", "svm": {"name": "svm1"}, "policy": {"statements": [{"actions": ["GetObject"], "conditions": [], "effect": "allow", "principals": ["reader"], "resources": ["results/*"]}]}}, {"name": "plain", "svm": {"name": "svm1"}}], "num_records": 2}
+  long:
+    4294967300: |
+      {"records": [{"index": 1, "clients": [{"match": "10.20.4.11"}], "protocols": ["any"], "ro_rule": ["krb5p"], "rw_rule": ["krb5p"], "superuser": ["none"], "anonymous_user": "65534"}], "num_records": 1}
+  rights:
+    /projects: |
+      {"effective_style": "unix", "security_style": "unix", "mode_bits": 751, "text_mode_bits": "rwxr-x--x", "owner": "root", "group": "root", "user_id": "0", "group_id": "0", "acls": []}
+    /projects/alpha: |
+      {"effective_style": "unix", "security_style": "unix", "mode_bits": 2770, "text_mode_bits": "rwxrws---", "owner": "root", "group": "alpha", "user_id": "0", "group_id": "3001", "acls": []}

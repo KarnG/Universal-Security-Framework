@@ -274,7 +274,7 @@ class Sources:
                 self._perhaps_leads(system, kinds[system], row["gap"])
         for system in sorted(set(kinds) - led):
             ways = {KIND_WAY.get(k, "") for k in kinds[system]}
-            if not any(self.asked.get((w, system)) == "none" for w in ways):
+            if not any(self.asked.get((w, system)) in ("none", "asked") for w in ways):      # its list was read, and nobody stands there
                 self._perhaps_leads(system, kinds[system], "No list of administrators was read.")
         for system in {*led, *kinds}:
             way = next((KIND_WAY[k] for k in sorted(kinds[system]) if k in KIND_WAY), "client_root")
