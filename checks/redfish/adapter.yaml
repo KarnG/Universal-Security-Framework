@@ -1,0 +1,242 @@
+# Management controllers of servers (iDRAC, iLO, XClarity, OpenBMC and others) through the Redfish standard of the DMTF. Every question is a GET.
+# The sign-in goes with each request (HTTP Basic), so no session stays open. Fields as in the schemas of the DMTF, what a maker adds under Oem is not read.
+# Not to be seen here: whether the certificate of the directory is checked, whether the firmware has known holes, and passwords from the factory, which nobody tries.
+adapter: redfish
+title: Management controller (Redfish)
+for: [redfish, bmc, idrac, ilo, openbmc]
+over: rest
+sign_in: [basic]
+pages: none
+calm: {per_second: 2, seconds: 60, stop_after: 10}
+account: |
+  a local account of the controller with the role Read Only. Some makers show the list of accounts only to a role that may change users;
+  then the report says so, and nothing is judged as fine. Basic sign-in has to be allowed, as the standard asks for.
+
+values:
+  account:    {of: id, first: A-Za-z0-9, chars: A-Za-z0-9_.@-, most: 80}
+  role:       {of: id, first: A-Za-z0-9, chars: A-Za-z0-9_.-, most: 80}
+  provider:   {of: id, first: A-Za-z0-9, chars: A-Za-z0-9_.-, most: 80}
+  manager:    {of: id, first: A-Za-z0-9, chars: A-Za-z0-9_.-, most: 80}
+  system:     {of: id, first: A-Za-z0-9, chars: A-Za-z0-9_.-, most: 80}
+  item:       {of: id, first: A-Za-z0-9, chars: "A-Za-z0-9_.:-", most: 80}
+  manager_of: {of: asked_for.id, first: A-Za-z0-9, chars: A-Za-z0-9_.-, most: 80}
+  system_of:  {of: asked_for.id, first: A-Za-z0-9, chars: A-Za-z0-9_.-, most: 80}
+
+ask:
+  root:         {ask: /redfish/v1/}
+  service:      {ask: /redfish/v1/AccountService}
+  accounts:     {ask: /redfish/v1/AccountService/Accounts, as: members}
+  account:      {ask: "/redfish/v1/AccountService/Accounts/<account>", each: accounts, most: 200}
+  roles:        {ask: /redfish/v1/AccountService/Roles, as: members}
+  role:         {ask: "/redfish/v1/AccountService/Roles/<role>", each: roles, most: 100}
+  providers:    {ask: /redfish/v1/AccountService/ExternalAccountProviders, as: members, none_if: answer 404}
+  provider:     {ask: "/redfish/v1/AccountService/ExternalAccountProviders/<provider>", each: providers, most: 50}
+  managers:     {ask: /redfish/v1/Managers, as: members}
+  protocols:    {ask: "/redfish/v1/Managers/<manager>/NetworkProtocol", each: managers, most: 50}
+  certificates: {ask: "/redfish/v1/Managers/<manager>/NetworkProtocol/HTTPS/Certificates", as: members, each: managers, most: 50, none_if: answer 404}
+  certificate:  {ask: "/redfish/v1/Managers/<manager_of>/NetworkProtocol/HTTPS/Certificates/<item>", each: certificates, most: 50}
+  logs:         {ask: "/redfish/v1/Managers/<manager>/LogServices", as: members, each: managers, most: 50, depth: standard, none_if: answer 404}
+  log:          {ask: "/redfish/v1/Managers/<manager_of>/LogServices/<item>", each: logs, most: 100, depth: standard}
+  systems:      {ask: /redfish/v1/Systems, as: members}
+  system:       {ask: "/redfish/v1/Systems/<system>", each: systems, most: 200}
+  secure_boot:  {ask: "/redfish/v1/Systems/<system>/SecureBoot", each: systems, most: 200, depth: standard, none_if: answer 404}
+  cards:        {ask: "/redfish/v1/Systems/<system>/EthernetInterfaces", as: members, each: systems, most: 200, none_if: answer 404}
+  card:         {ask: "/redfish/v1/Systems/<system_of>/EthernetInterfaces/<item>", each: cards, most: 1000}
+
+tables:
+  doors:       {each: protocols}
+  directories: {each: service, from: [provider]}
+  rulers:      {each: service, from: [account, role, directories]}
+
+facts:
+  host:    {each: root, from: [protocols, directories]}
+  account: {each: account}
+  admin:   {each: rulers}
+  runs:    {each: root, from: [system, card]}
+
+ways:
+  management_controller: [service, accounts, account, roles, role, providers, provider, systems, system]
+
+checks:
+  RF-DEFAULT-ACCOUNT:
+    each: account
+    object: "{UserName}"
+    class: admin.default_account
+    weight: medium
+    says: the account with the maker's name is active, and everybody who guesses passwords begins with it. This program did not try any password
+    want: accounts with names of their own, one for each person
+    fix: Make an account for each administrator, or sign them in through the directory, then switch the maker's account off, or rename it where the maker does not allow that. Keep one local account for emergencies, with a long password in a safe.
+    breaks: Scripts and monitoring that sign in with this name.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/AccountService/Accounts/ID
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {account: ['"UserName": "rack-emergency"', '"UserName": "root"']}
+    also:
+      - {what: the same account switched off, change: {account: ['"Enabled": true, "Locked": false, "PasswordChangeRequired": false, "RoleId": "Administrator", "UserName": "rack-emergency"', '"Enabled": false, "Locked": false, "PasswordChangeRequired": false, "RoleId": "Administrator", "UserName": "root"']}, want: pass}
+  RF-FIRST-PASSWORD:
+    each: account
+    object: "{UserName}"
+    class: admin.first_password
+    weight: high
+    says: the controller itself says that this account still has to change its password, so it may be the one from the factory
+    want: a password that only its owner knows
+    fix: Sign in with the account once and set a new password, or switch the account off.
+    breaks: Whoever still uses the old password.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/AccountService/Accounts/ID
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {account: ['"PasswordChangeRequired": false, "RoleId": "Administrator"', '"PasswordChangeRequired": true, "RoleId": "Administrator"']}
+  RF-GUESSING:
+    each: service
+    object: "AccountLockoutThreshold"
+    class: login.no_lockout
+    weight: medium
+    says: nobody stops somebody who guesses passwords of the controller
+    want: a lock after 3 to 10 wrong passwords, for some minutes
+    fix: Set the threshold in the web page of the controller (users or security), or AccountLockoutThreshold through Redfish.
+    breaks: A person who mistypes this often waits until the time is over.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/AccountService
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {service: ['"AccountLockoutThreshold": 5', '"AccountLockoutThreshold": 0']}
+  RF-IPMI:
+    each: doors
+    may_miss: [protocols.Telnet, protocols.SNMP, protocols.HTTP, protocols.KVMIP, protocols.VirtualMedia]
+    object: "{manager}/ipmi"
+    class: management.ipmi
+    weight: high
+    says: IPMI over the network is on. Its protocol hands a digest of any account's password to whoever asks, before a login, and the digest can be guessed at home (CVE-2013-4786). No update repairs that
+    want: IPMI over the network off
+    fix: Switch IPMI over LAN off in the network settings of the controller, and let the tools use Redfish. Where a tool still needs it, let only that tool's address reach UDP port 623, and use passwords of 16 or more random letters.
+    breaks: Old monitoring, power control of clusters (ipmitool -I lanplus, fencing) until it uses Redfish.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Managers/ID/NetworkProtocol
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {protocols: ['"IPMI": {"ProtocolEnabled": false', '"IPMI": {"ProtocolEnabled": true']}
+  RF-TELNET:
+    each: doors
+    empty: na
+    object: "{manager}/telnet"
+    class: transport.plain
+    weight: high
+    says: Telnet is on, so passwords of administrators cross the network readable
+    want: Telnet off, SSH for whoever needs a command line
+    fix: Switch Telnet off in the network settings of the controller.
+    breaks: Old scripts that use Telnet. They work over SSH with small changes.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Managers/ID/NetworkProtocol
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {protocols: ['"Telnet": {"ProtocolEnabled": false', '"Telnet": {"ProtocolEnabled": true']}
+  RF-HTTP:
+    each: doors
+    empty: na
+    object: "{manager}/http"
+    class: transport.plain
+    weight: low
+    says: the controller also answers without TLS. Many only send the browser on to HTTPS, but whoever stands in between can keep it from getting there
+    want: HTTP off
+    fix: Switch the HTTP port off in the web server settings of the controller.
+    breaks: Bookmarks that begin with http.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Managers/ID/NetworkProtocol
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {protocols: ['"HTTP": {"ProtocolEnabled": false', '"HTTP": {"ProtocolEnabled": true']}
+  RF-SNMP:
+    each: protocols
+    empty: na
+    may_miss: [protocols.SNMP]
+    object: "{asked_for.id}/snmp"
+    class: snmp.old_version
+    weight: medium
+    says: SNMP version 1 or 2c is on. The community is a password that crosses the network readable, and often it is the word public
+    want: SNMP version 3 with a password and encryption, or SNMP off
+    fix: Switch versions 1 and 2c off in the SNMP settings of the controller, and give the monitoring a version 3 user.
+    breaks: Monitoring that uses a community, until it has the version 3 user.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Managers/ID/NetworkProtocol
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {protocols: ['"EnableSNMPv2c": false', '"EnableSNMPv2c": true']}
+    also:
+      - {what: SNMP is off altogether, change: {protocols: ['"SNMP": {"ProtocolEnabled": true, "EnableSNMPv1": false, "EnableSNMPv2c": false', '"SNMP": {"ProtocolEnabled": false, "EnableSNMPv1": true, "EnableSNMPv2c": true']}, want: pass}
+  RF-REMOTE-DISC:
+    each: doors
+    empty: na
+    depth: standard
+    object: "{manager}/virtual-media"
+    class: management.virtual_media
+    weight: low
+    says: whoever signs in may start the computer from a disc of their own and read its disks
+    want: virtual media off where nobody installs systems this way, and disks that are encrypted
+    fix: Switch virtual media off in the settings of the controller, and on again for the hours of an installation. Encrypt the disks with a key that is not on the computer alone.
+    breaks: Installing and rescuing from afar, until it is switched on again.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Managers/ID/NetworkProtocol
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {protocols: ['"VirtualMedia": {"ProtocolEnabled": false', '"VirtualMedia": {"ProtocolEnabled": true']}
+  RF-DIRECTORY-PLAIN:
+    each: directories
+    empty: {pass_if: service}
+    may_miss: [service.LDAP, service.ActiveDirectory]
+    object: "{name}"
+    class: transport.plain
+    weight: high
+    says: the controller sends the passwords of its people readable to the directory
+    want: LDAPS, with the certificate checked
+    fix: Enter the directory servers with ldaps and port 636, load the certificate of the directory's authority into the controller and turn its check on. The standard does not say whether the check is on, so look at the page yourself.
+    breaks: Logins through the directory while the certificate is wrong. Keep one local account.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/AccountService
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {service: ['"ldaps://dir1.corp.example:636"', '"ldap://dir1.corp.example:389"']}
+    also:
+      - {what: a directory that is not in use, change: {service: ['"LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": true, "ServiceAddresses": ["ldaps://dir1.corp.example:636"]', '"LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": false, "ServiceAddresses": ["ldap://dir1.corp.example:389"]']}, want: does not apply}
+      - {what: an address that does not say how, change: {service: ['"ldaps://dir1.corp.example:636"', '"dir1.corp.example"']}, want: not proved}
+  RF-DIRECTORY-EVERYBODY:
+    each: rulers
+    empty: na
+    object: "{who}"
+    class: admin.everybody
+    weight: critical
+    says: everybody in the directory may change this computer through its controller
+    want: a group that holds the administrators of these computers
+    fix: Put a group of the directory with the few administrators in the place of the wide one (directory settings, role groups).
+    breaks: Whoever used the controller without being in the new group.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/AccountService
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {service: ['"RemoteGroup": "cn=server-admins,ou=groups,dc=corp,dc=example"', '"RemoteGroup": "cn=Domain Users,cn=Users,dc=corp,dc=example"']}
+  RF-CERTIFICATE:
+    each: certificate
+    empty: na
+    object: "{asked_for.asked_for.id}/https"
+    class: tls.certificate
+    weight: medium
+    says: the browser cannot tell this controller from somebody who stands in between, so administrators learn to click the warning away
+    want: a certificate of your own authority, with the name of the controller, not expired
+    fix: Make a signing request in the controller, let your authority sign it, load the answer, and note the day it ends.
+    breaks: The web server of the controller starts again. The computer goes on.
+    confirm: openssl s_client -connect CONTROLLER:443
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {certificate: ['"Issuer": {"CommonName": "Lab Authority"}', '"Issuer": {"CommonName": "bmc7.corp.example"}']}
+    also:
+      - {what: expired, change: {certificate: ['"ValidNotAfter": "2027-09-07T13:22:05Z"', '"ValidNotAfter": "2026-09-07T13:22:05Z"']}, want: fail}
+  RF-SECURE-BOOT:
+    each: secure_boot
+    empty: na
+    depth: standard
+    object: "{asked_for.id}"
+    class: system.secure_boot_off
+    weight: low
+    says: the computer starts any system that somebody puts in, also one that was changed before the start
+    want: secure boot on
+    fix: Turn it on in the UEFI setup (Secure Boot), after you made sure that the system and its drivers are signed.
+    breaks: A system with unsigned drivers does not start, among them some graphics and storage drivers.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Systems/ID/SecureBoot
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {secure_boot: ['"SecureBootEnable": true, "SecureBootCurrentBoot": "Enabled"', '"SecureBootEnable": false, "SecureBootCurrentBoot": "Disabled"']}
+    also:
+      - {what: switched on, but not used at the last start, change: {secure_boot: ['"SecureBootCurrentBoot": "Enabled"', '"SecureBootCurrentBoot": "Disabled"']}, want: fail}
+  RF-LOG-OFF:
+    each: log
+    empty: na
+    depth: standard
+    object: "{Id}"
+    class: log.off
+    weight: medium
+    says: the controller writes no log, so nobody sees who signed in or what broke
+    want: the log on, and a copy sent to a log server
+    fix: Turn the log on, and enter a syslog server or an alert address.
+    breaks: Nothing.
+    confirm: curl --user NAME https://CONTROLLER/redfish/v1/Managers/ID/LogServices/ID
+    tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
+    broken_by: {log: ['"ServiceEnabled": true', '"ServiceEnabled": false']}

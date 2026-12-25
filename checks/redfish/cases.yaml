@@ -1,0 +1,64 @@
+# A healthy controller with one computer, in the form of the DMTF's mock-up public-rackmount1, with invented names. No real one has answered yet.
+target: {name: bmc7}
+healthy:
+  root: |
+    {"@odata.type": "#ServiceRoot.v1_16_1.ServiceRoot", "Id": "RootService", "Name": "Root Service", "RedfishVersion": "1.15.0", "UUID": "92384634-2938-2342-8820-489239905423", "Systems": {"@odata.id": "/redfish/v1/Systems"}, "Managers": {"@odata.id": "/redfish/v1/Managers"}, "AccountService": {"@odata.id": "/redfish/v1/AccountService"}, "@odata.id": "/redfish/v1/"}
+  service: |
+    {"@odata.type": "#AccountService.v1_15_0.AccountService", "Id": "AccountService", "Name": "Account Service", "ServiceEnabled": true, "AuthFailureLoggingThreshold": 3, "MinPasswordLength": 12, "AccountLockoutThreshold": 5, "AccountLockoutDuration": 30, "Accounts": {"@odata.id": "/redfish/v1/AccountService/Accounts"}, "Roles": {"@odata.id": "/redfish/v1/AccountService/Roles"}, "LocalAccountAuth": "Enabled",
+     "LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": true, "ServiceAddresses": ["ldaps://dir1.corp.example:636"], "Authentication": {"AuthenticationType": "UsernameAndPassword", "Username": "cn=reader,dc=corp,dc=example", "Password": null}, "LDAPService": {"SearchSettings": {"BaseDistinguishedNames": ["dc=corp,dc=example"], "UsernameAttribute": "uid", "GroupsAttribute": "memberof"}}, "RemoteRoleMapping": [{"RemoteGroup": "cn=server-admins,ou=groups,dc=corp,dc=example", "LocalRole": "Administrator"}, {"RemoteGroup": "cn=everybody,ou=groups,dc=corp,dc=example", "LocalRole": "ReadOnly"}]},
+     "ActiveDirectory": {"AccountProviderType": "ActiveDirectoryService", "ServiceEnabled": false, "ServiceAddresses": [null], "RemoteRoleMapping": []}, "@odata.id": "/redfish/v1/AccountService"}
+  accounts: |
+    {"Name": "Accounts Collection", "Members@odata.count": 3, "Members": [{"@odata.id": "/redfish/v1/AccountService/Accounts/1"}, {"@odata.id": "/redfish/v1/AccountService/Accounts/2"}, {"@odata.id": "/redfish/v1/AccountService/Accounts/3"}], "@odata.id": "/redfish/v1/AccountService/Accounts"}
+  account:
+    "1": |
+      {"@odata.type": "#ManagerAccount.v1_12_0.ManagerAccount", "Id": "1", "Name": "User Account", "Password": null, "AccountTypes": ["Redfish"], "Enabled": true, "Locked": false, "PasswordChangeRequired": false, "RoleId": "Administrator", "UserName": "rack-emergency", "@odata.id": "/redfish/v1/AccountService/Accounts/1"}
+    "2": |
+      {"@odata.type": "#ManagerAccount.v1_12_0.ManagerAccount", "Id": "2", "Name": "User Account", "Password": null, "AccountTypes": ["Redfish"], "Enabled": true, "Locked": false, "PasswordChangeRequired": false, "RoleId": "ReadOnly", "UserName": "scan", "@odata.id": "/redfish/v1/AccountService/Accounts/2"}
+    "3": |
+      {"@odata.type": "#ManagerAccount.v1_12_0.ManagerAccount", "Id": "3", "Name": "User Account", "Password": null, "AccountTypes": ["Redfish"], "Enabled": false, "Locked": false, "PasswordChangeRequired": false, "RoleId": "None", "UserName": "", "@odata.id": "/redfish/v1/AccountService/Accounts/3"}
+  roles: |
+    {"Name": "Roles Collection", "Members@odata.count": 3, "Members": [{"@odata.id": "/redfish/v1/AccountService/Roles/Administrator"}, {"@odata.id": "/redfish/v1/AccountService/Roles/Operator"}, {"@odata.id": "/redfish/v1/AccountService/Roles/ReadOnly"}]}
+  role:
+    Administrator: |
+      {"Id": "Administrator", "Name": "User Role", "IsPredefined": true, "AssignedPrivileges": ["Login", "ConfigureManager", "ConfigureUsers", "ConfigureSelf", "ConfigureComponents"], "OemPrivileges": ["OemClearLog", "OemPowerControl"]}
+    Operator: |
+      {"Id": "Operator", "Name": "User Role", "IsPredefined": true, "AssignedPrivileges": ["Login", "ConfigureSelf", "ConfigureComponents"], "OemPrivileges": []}
+    ReadOnly: |
+      {"Id": "ReadOnly", "Name": "User Role", "IsPredefined": true, "AssignedPrivileges": ["Login", "ConfigureSelf"], "OemPrivileges": []}
+  providers: |
+    {"Name": "External Account Providers", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/AccountService/ExternalAccountProviders/Second"}]}
+  provider:
+    Second: |
+      {"Id": "Second", "Name": "Remote Redfish Service", "AccountProviderType": "RedfishService", "ServiceEnabled": true, "ServiceAddresses": ["https://10.20.0.9/redfish/v1/AccountService"], "Authentication": {"AuthenticationType": "Token", "Token": null}, "RemoteRoleMapping": [{"RemoteGroup": "Reader", "LocalRole": "ReadOnly"}]}
+  managers: |
+    {"@odata.type": "#ManagerCollection.ManagerCollection", "Name": "Manager Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Managers/BMC"}], "@odata.id": "/redfish/v1/Managers"}
+  protocols:
+    BMC: |
+      {"@odata.type": "#ManagerNetworkProtocol.v1_10_0.ManagerNetworkProtocol", "Id": "NetworkProtocol", "Name": "Manager Network Protocol", "HostName": "bmc7", "FQDN": "bmc7.corp.example", "HTTP": {"ProtocolEnabled": false, "Port": 80}, "HTTPS": {"ProtocolEnabled": true, "Port": 443, "Certificates": {"@odata.id": "/redfish/v1/Managers/BMC/NetworkProtocol/HTTPS/Certificates"}}, "IPMI": {"ProtocolEnabled": false, "Port": 623}, "SSH": {"ProtocolEnabled": true, "Port": 22},
+       "SNMP": {"ProtocolEnabled": true, "EnableSNMPv1": false, "EnableSNMPv2c": false, "EnableSNMPv3": true, "Port": 161, "CommunityStrings": [], "HideCommunityStrings": true}, "VirtualMedia": {"ProtocolEnabled": false, "Port": 17988}, "Telnet": {"ProtocolEnabled": false, "Port": 23}, "KVMIP": {"ProtocolEnabled": true, "Port": 5288}, "@odata.id": "/redfish/v1/Managers/BMC/NetworkProtocol"}
+  certificates:
+    BMC: |
+      {"Name": "Certificate Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Managers/BMC/NetworkProtocol/HTTPS/Certificates/1"}]}
+  certificate:
+    "BMC 1": |
+      {"@odata.type": "#Certificate.v1_8_1.Certificate", "Id": "1", "Name": "HTTPS Certificate", "CertificateType": "PEM", "Issuer": {"CommonName": "Lab Authority"}, "Subject": {"CommonName": "bmc7.corp.example"}, "ValidNotBefore": "2026-09-07T13:22:05Z", "ValidNotAfter": "2027-09-07T13:22:05Z", "KeyUsage": ["KeyEncipherment", "ServerAuthentication"]}
+  logs:
+    BMC: |
+      {"Name": "Log Service Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Managers/BMC/LogServices/Log"}]}
+  log:
+    "BMC Log": |
+      {"@odata.type": "#LogService.v1_6_0.LogService", "Id": "Log", "Name": "System Log Service", "MaxNumberOfRecords": 1000, "OverWritePolicy": "WrapsWhenFull", "ServiceEnabled": true, "Status": {"State": "Enabled", "Health": "OK"}, "Entries": {"@odata.id": "/redfish/v1/Managers/BMC/LogServices/Log/Entries"}}
+  systems: |
+    {"Name": "Computer System Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Systems/437XR1138R2"}]}
+  system:
+    437XR1138R2: |
+      {"@odata.type": "#ComputerSystem.v1_22_0.ComputerSystem", "Id": "437XR1138R2", "Name": "File Server", "SystemType": "Physical", "Manufacturer": "Contoso", "Model": "3500", "SerialNumber": "437XR1138R2", "UUID": "38947555-7742-3448-3784-823347823834", "HostName": "files1", "PowerState": "On", "BiosVersion": "P79 v1.45"}
+  secure_boot:
+    437XR1138R2: |
+      {"Id": "SecureBoot", "Name": "UEFI Secure Boot", "SecureBootEnable": true, "SecureBootCurrentBoot": "Enabled", "SecureBootMode": "UserMode"}
+  cards:
+    437XR1138R2: |
+      {"Name": "Ethernet Interface Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Systems/437XR1138R2/EthernetInterfaces/12446A3B0411"}]}
+  card:
+    "437XR1138R2 12446A3B0411": |
+      {"@odata.type": "#EthernetInterface.v1_11_0.EthernetInterface", "Id": "12446A3B0411", "MACAddress": "12:44:6A:3B:04:11", "HostName": "files1", "FQDN": "files1.corp.example", "IPv4Addresses": [{"Address": "10.20.0.31", "SubnetMask": "255.255.255.0", "AddressOrigin": "Static", "Gateway": "10.20.0.1"}], "IPv6Addresses": [{"Address": "fe80::1ec1:deff:fe6f:1e24", "PrefixLength": 64, "AddressOrigin": "Static", "AddressState": "Preferred"}]}
