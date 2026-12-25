@@ -14,6 +14,7 @@ from typing import NamedTuple
 from usvaf.reach.tables import IPV6, Row, Tables, without_colons
 
 Group = tuple[str, str]     # realm, name
+BUILTIN = "S-1-5-32-"
 NUMBER = "#"                # in place of a realm: this group number is the first group of somebody who changed it
 
 
@@ -303,6 +304,7 @@ class Names:
         self.asleep: dict[str, int] = defaultdict(int)                    # realm -> accounts that are switched off there
         self.no_shell: dict[str, int] = defaultdict(int)
         self.sid: dict[str, tuple[str, str, str]] = {}                    # sid -> kind, realm, name
+        self.builtin: dict[tuple[str, str], str] = {}                     # realm, sid -> the name of a group that every Windows has
         self.gids: dict[Group, set[int]] = defaultdict(set)
         self.named: dict[tuple[str, int], set[str]] = defaultdict(set)    # realm, gid -> group names
         self.direct: dict[Group, list] = {}                               # people, inner groups
@@ -400,7 +402,9 @@ class Names:
             if row.get("gid") is not None:
                 self.gids[group].add(row["gid"])
                 self.named[group[0], row["gid"]].add(group[1])
-            if row.get("sid"):
+            if row.get("sid", "") and row["sid"].startswith(BUILTIN):         # the same SID on every computer
+                self.builtin[group[0], row["sid"]] = group[1]
+            elif row.get("sid"):
                 self.sid[row["sid"].upper()] = ("group", *group)
             if row.get("gap"):
                 self.holes[group].append(Question(f"Who is in the group {group[1]}? {row['gap']}", row["at"]))
@@ -650,8 +654,19 @@ class Names:
         owner, group = self.by_uid.get(int(who), 0), self.with_gid(realm, int(who), look)
         return Some(owner & group.sure, owner | group.maybe, (Question(f"Is {who} the number of an account or of a group?", realm),))
 
+    def knows_sid(self, realm: str, sid: str) -> bool:
+        return sid in self.sid or (realm, sid) in self.builtin
+
+    def groups_of(self, realm: str, who: str) -> list[Group]:
+        """The group that a name or a SID means, and all groups inside it."""
+        realm, name, kind = self._by_sid(realm, who)
+        found = self.group(realm, name) if kind != "account" else None
+        return list(self.inside(found)) if found else []
+
     def _by_sid(self, realm: str, who: str) -> tuple[str, str, str]:
         """SMB compares SIDs. Names appear as DOMAIN\\NAME or NAME@DOMAIN, and Windows does not care about capital letters in them."""
+        if (realm, who) in self.builtin:
+            return realm, self.builtin[realm, who], "group"
         if who.upper() in self.sid:
             kind, realm, name = self.sid[who.upper()]
             return realm, name, kind

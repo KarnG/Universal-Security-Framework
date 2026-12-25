@@ -174,6 +174,9 @@ MEMBER = '{"group": "Users", "group_sid": "S-1-5-32-545"'
 SHARED = '"share": "projects", "who": "Everyone", "sid": "S-1-1-0"'
 CLOSED = {"share_rights": [(SHARED, '"share": "projects", "who": "CORP\\\\alpha", "sid": "S-1-5-21-700-800-900-3001"')]}
 
+FOLDER = '"path": "D:\\\\Projects\\\\Alpha", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1301bf;;;S-1-5-21-700-800-900-3001)'
+WIDE = {"folders": [(FOLDER, FOLDER.replace("S-1-5-21-700-800-900-3001", "AU"))]}
+
 
 def office(change: dict) -> dict:
     """Mara is in the group of project alpha, Jonas is not, and both are in the directory. Dana looks after the storage."""
@@ -203,9 +206,10 @@ def test_nobody_else_gets_in():
     assert said["people"] == [] and "jonas" not in names(said["possible"]), said
 
 
-def test_a_share_for_everybody_leaves_only_the_folder_and_that_is_a_question():
-    said = office({})
-    assert said["people"] == [] and "jonas" in names(said["possible"]) and any("Windows rights decide there" in q["question"] for q in said["questions"]), said
+def test_a_share_for_everybody_leaves_only_the_folder_and_its_list_decides():
+    assert office({})["people"] == [] and names(office(WIDE)["people"]) >= {"jonas"} and office({**WIDE, **CLOSED})["people"] == []
+    unread = office({"folders": [(FOLDER, FOLDER.replace("(A;", "(XA;"))]})
+    assert unread["people"] == [] and "jonas" in names(unread["possible"]) and any("Windows rights decide there" in q["question"] for q in unread["questions"]), unread
 
 
 def test_a_local_administrator_gets_in_and_after_the_repair_no_longer():
@@ -227,7 +231,7 @@ def test_a_local_account_with_the_name_of_a_colleague_is_somebody_else():
     """The share lets in CORP\\jonas. A switched-off local account of the same name must not hide that."""
     twin = {"accounts": [('"name": "fs-admin", "sid": "S-1-5-21-100-200-300-1001", "disabled": false', '"name": "jonas", "sid": "S-1-5-21-100-200-300-1001", "disabled": true')],
             "share_rights": [(SHARED, '"share": "projects", "who": "CORP\\\\jonas", "sid": "S-1-5-21-700-800-900-2002"')]}
-    said = office(twin)
+    said = office({**twin, **WIDE})
     assert "jonas" in names(said["people"] + said["possible"]), said
 
 
@@ -238,13 +242,13 @@ def test_administrators_that_nobody_could_read_are_a_question():
 
 
 def test_whoever_may_open_a_desktop_on_the_server_is_a_question():
-    said = office({**CLOSED, "user_rights": [('"S-1-5-32-544", "S-1-5-32-555"', '"S-1-5-32-544", "S-1-5-11"')]})
+    said = office({**CLOSED, **WIDE, "user_rights": [('"S-1-5-32-544", "S-1-5-32-555"', '"S-1-5-32-544", "S-1-5-11"')]})
     assert said["people"] == [] and "jonas" in names(said["possible"]) and any("sign in" in q["question"] for q in said["questions"]), said
 
 
 def test_somebody_who_may_use_remote_powershell_is_a_question():
     joined = MEMBER + ', "who": "WinNT://CORP/jonas", "sid": "S-1-5-21-700-800-900-2002", "kind": "User"},\n' + MEMBER
-    said = office({**CLOSED, "members": [(MEMBER, joined.replace("Users", "Remote Management Users", 1).replace("S-1-5-32-545", "S-1-5-32-580", 1))]})
+    said = office({**CLOSED, **WIDE, "members": [(MEMBER, joined.replace("Users", "Remote Management Users", 1).replace("S-1-5-32-545", "S-1-5-32-580", 1))]})
     assert said["people"] == [] and "jonas" in names(said["possible"]), said
 
 

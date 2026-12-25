@@ -58,6 +58,11 @@ mount:       # `always` for a fixed mount, `on use` for the automounter
 rights:      # owner, group and mode of one directory, and its ACL, as numbers
   must: {place: text, uid: number, gid: number, mode: number}
   may: {users: list, groups: list, group_obj: number, mask: number}
+access:      # one entry of a Windows access list (NTFS) on one folder or file, in the order of the list. A list without entries is one row that denies S-1-1-0
+  must: {place: text, order: number, allow: yesno, sid: text, read: yesno, write: yesno, enter: yesno, inherited: yesno}
+  may: {who: text, kind: text, here: yesno, files: yesno, change: yesno}
+             # sid: or the name, when the product shows only that. who, kind: what the product knows the SID as. here, files: `no` when the entry does not count for the folder itself, or not for the files in it
+             # change: may change this list or take the folder over, which leads to all rights
 share:       # one entry of an SMB share's list
   must: {server: text, share: text, place: text, who: text, kind: text, allow: yesno, may: text}
   may: {realm: text, over: text}      # realm: where `who` is valid, when it is not a name that the server itself looks up. over: S3, when it is no SMB share. A bucket is s3:/NAME in AWS and SERVER:/s3/NAME elsewhere

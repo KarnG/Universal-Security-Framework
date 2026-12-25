@@ -184,7 +184,7 @@ def test_a_folder_of_a_bucket_that_is_shut():
 def storage(name, place, change=None, may=()):
     from test_storage import facts_of
     facts, _ = facts_of(name, change)
-    return ask({**facts, "account": [*facts["account"], *people("dir:corp", ("mara", 2001))]}, place, may)
+    return ask({**facts, "asked": [*facts.get("asked", []), {"way": "smb", "about": "*", "state": "asked"}], "account": [*facts["account"], *people("dir:corp", ("mara", 2001))]}, place, may)
 
 
 def through_s3(said):
@@ -212,3 +212,83 @@ def test_buckets_of_flashblade_ask_the_right_question():
 def test_a_program_on_a_machine_uses_the_role_of_the_machine():
     role = {"details": [('"Action": ["logs:PutLogEvents"]', '"Action": ["s3:GetObject"]')]}
     assert names(data(BUCKET, role, MACHINE)) == ["jonas"] and names(data(BUCKET, None, MACHINE)) == []
+
+
+# ---- Windows access lists
+
+
+CORP = "S-1-5-21-7-8-9-"
+EVERY = {"who": "Everyone", "kind": "everyone", "allow": True}
+
+
+def entry(sid, allow=True, read=True, **more):
+    return {"allow": allow, "sid": sid, "read": read, "write": False, "enter": read, "inherited": False, **more}
+
+
+def share(*entries, shares=(EVERY,), **more):
+    """A Windows file server. The group outer holds the group inner, and nils is in that one."""
+    return ask({
+        "host": [{"host": "win", "names": [], "addresses": ["10.0.0.30"], "at": "win", "serves_files": True, "two_lists": True, "asks": ["dir:corp"]}],
+        "account": [{**row, "sid": f"{CORP}{row['uid']}"} for row in people("dir:corp", ("mara", 2001), ("jonas", 2002), ("nils", 2003))],
+        "group": [{"realm": "dir:corp", "name": name, "gid": number, "sid": f"{CORP}{number}"} for name, number in (("outer", 3001), ("inner", 3002))],
+        "member": [{"realm": "dir:corp", "group": "outer", "who": "inner", "kind": "group"}, {"realm": "dir:corp", "group": "inner", "who": "nils", "kind": "account"}],
+        "volume": [{"place": "win:/D:/Pay", "export": None, "snapshots_visible": False}],
+        "share": [{"server": "win", "share": "pay", "place": "win:/D:/Pay", "may": "Full", **one} for one in shares],
+        "access": [{"place": "win:/D:/Pay", "order": n, **one} for n, one in enumerate(entries, 1)],
+        "asked": [*CLOSED, *({"way": way, "about": "win", "state": state} for way, state in (("smb", "asked"), ("nfs", "none")))], **more}, "win:/D:/Pay", ())
+
+
+def test_the_list_of_the_folder_decides():
+    assert share(entry(f"{CORP}2001"))["people"] == ["mara"]
+    assert share(entry("S-1-5-11"))["people"] == share(entry("S-1-1-0"))["people"] == ["jonas", "mara", "nils"]
+
+
+def test_closed_by_the_share():
+    said = share(entry("S-1-1-0"), shares=[{"who": f"{CORP}2001", "kind": "either", "allow": True}])
+    assert said["people"] == ["mara"] and said["possible"] == []
+
+
+def test_closed_by_the_folder():
+    said = share(entry("S-1-5-18"), entry("S-1-3-0"), entry(f"{CORP}2001", read=False, write=True))
+    assert said["people"] == said["possible"] == [] and said["verdict"] == "none found" and not said["unread"]
+
+
+def test_open_by_a_group_in_a_group_and_closed_by_the_repair():
+    said = share(entry(f"{CORP}3001"))
+    assert said["people"] == ["nils"] and "3001" in said["ways"][0]["repair"]
+
+
+def test_an_entry_that_denies_stands_before_one_that_allows_and_not_after_it():
+    assert share(entry(f"{CORP}3001", allow=False), entry("S-1-1-0"))["people"] == ["jonas", "mara"]
+    assert share(entry("S-1-1-0"), entry(f"{CORP}3001", allow=False, inherited=True))["people"] == ["jonas", "mara", "nils"], "an own entry comes before one that was inherited"
+    assert share(entry("S-1-5-32-546", allow=False), entry("S-1-1-0"))["people"] == ["jonas", "mara", "nils"], "guests are nobody from here"
+
+
+def test_a_sid_that_nobody_knows_is_a_question():
+    said = share(entry("S-1-5-21-1-1-1-4711"))
+    assert said["people"] == [] and "mara" in said["possible"] and any("4711" in q["question"] for q in said["questions"])
+    denied = share(entry("S-1-5-21-1-1-1-4711", allow=False), entry("S-1-1-0"))
+    assert denied["people"] == [] and "mara" in denied["possible"]
+
+
+def test_whoever_may_change_the_list_and_a_list_for_the_folder_alone_are_questions():
+    said = share(entry(f"{CORP}2001", read=False, change=True))
+    assert said["people"] == [] and said["possible"] == ["mara"] and "change" in said["questions"][0]["question"]
+    alone = share(entry(f"{CORP}2001", files=False))
+    assert alone["people"] == [] and alone["possible"] == ["mara"]
+
+
+def test_a_group_of_administrators_of_the_server_is_followed():
+    said = share(entry("S-1-5-32-544"), group=[{"realm": "host:win", "name": "Administratoren", "sid": "S-1-5-32-544"}], member=[{"realm": "host:win", "group": "Administratoren", "who": f"{CORP}2002", "kind": "either"}])
+    assert said["people"] == ["jonas"]
+
+
+def test_a_windows_list_of_ontap_is_followed():
+    from test_storage import facts_of
+    old = '{"effective_style": "unix", "security_style": "unix", "mode_bits": 2770, "text_mode_bits": "rwxrws---", "owner": "root", "group": "alpha", "user_id": "0", "group_id": "3001", "acls": []}'
+    def said(user, access="access_allow"):
+        new = '{"effective_style": "ntfs", "security_style": "ntfs", "owner": "BUILTIN\\\\Administrators", "group": "BUILTIN\\\\Administrators", "acls": [{"access": "%s", "access_control": "file_directory", "inherited": true, "rights": "read_and_execute", "user": "%s"}]}' % (access, user)
+        facts, _ = facts_of("ontap", {"rights": [(old, new)]})
+        return [(row.get("sid"), row.get("allow"), row.get("read"), row.get("gap")) for row in facts["access"]]
+    assert said("CORP\\\\alpha") == [("CORP\\alpha", True, True, None)] and said("S-1-5-21-7-8-9-2001", "access_deny") == [("S-1-5-21-7-8-9-2001", False, True, None)]
+    assert said("Everyone", "access_allowed_callback")[0][3]

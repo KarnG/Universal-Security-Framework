@@ -264,10 +264,38 @@ def fact_copy_out(row, see) -> list[dict]:
     return _mirror(row, see)
 
 
+KNOWN_RIGHTS = {"no_access": 0, "full_control": 15, "modify": 7, "read_and_execute": 5, "read": 1, "write": 2}         # read 1, write 2, pass 4, change the list 8
+ADVANCED = {"read_data": 1, "write_data": 2, "append_data": 2, "execute_file": 4, "write_perm": 8, "write_owner": 8, "full_control": 15}
+
+
+def fact_access(row, see) -> list[dict]:
+    """The Windows list of a folder. ONTAP shows a SID, or a name when it could look one up."""
+    if row["effective_style"] != "ntfs":
+        return []
+    here, out = {"place": f"{row['asked_for.name']}:{row['asked_for.place']}"}, []
+    for order, entry in enumerate(row.maybe("acls") or (), 1):
+        kind = entry["access"]
+        if kind.startswith(("audit_", "system_")):
+            continue
+        rights, special = entry.maybe("rights"), entry.maybe("advanced_rights")
+        if kind not in ("access_allow", "access_deny") or (entry.maybe("access_control") or "file_directory").replace("-", "_") != "file_directory" or (rights not in KNOWN_RIGHTS and special is None):
+            return [{**here, "gap": "Windows rights decide there, and one entry of the list is of a kind that was not followed"}]
+        bits = KNOWN_RIGHTS[rights] if rights in KNOWN_RIGHTS else 0
+        for name in special or ():
+            bits |= ADVANCED.get(name, 0) if special[name] in (True, 1) else 0
+        who, where = entry["user"], entry.maybe("apply_to")
+        reaches = lambda name: where is None or where.maybe(name) in (True, 1)  # noqa: E731
+        plain = {} if who.startswith("S-1-") else {"who": who, "kind": "either"}
+        sid = "S-1-1-0" if who.lower() == "everyone" else "S-1-5-11" if who.lower().endswith("\\authenticated users") else who
+        out.append({**here, "order": order, "allow": kind == "access_allow" and rights != "no_access", "sid": sid, "read": bool(bits & 1) or rights == "no_access", "write": bool(bits & 2) or rights == "no_access",
+                    "enter": bool(bits & 4) or rights == "no_access", "inherited": entry.maybe("inherited") in (True, 1), "here": reaches("this_folder"), "files": reaches("files"), "change": bool(bits & 8), **plain})
+    return out or [{**here, "order": 1, "allow": False, "sid": "S-1-1-0", "read": True, "write": True, "enter": True, "inherited": False}]
+
+
 def fact_rights(row, see) -> dict:
     here = {"place": f"{row['asked_for.name']}:{row['asked_for.place']}"}
     if row["effective_style"] != "unix":
-        return {**here, "gap": "Windows rights decide there, and they were not followed"}
+        return {**here, "gap": "Windows rights decide there" + (", and they were not followed" if row["effective_style"] != "ntfs" else ". Which Windows account does the server take for whom over NFS?")}
     for entry in row.maybe("acls") or ():
         if entry.maybe("access_control") != "slag" and entry["access"].startswith("access"):
             return {**here, "gap": "a list with more names (an NFSv4 ACL) decides there, and it was not followed"}

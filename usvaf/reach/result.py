@@ -21,6 +21,7 @@ ASSUMED = [
     "People inside the company reach every sign-in service. Which network reaches which computer was not looked at.",
     "Everybody knows the own password and holds the own keys. Nobody uses the running session or the ticket of somebody else.",
     "Whoever may enter a folder can read what lies in it. The rights of single files were not looked at.",
+    "On Windows only the folder with the data decides, not those above it: every account has the right to pass them (bypass traverse checking), unless somebody took it away.",
     "Sudo rules and keys that allow only certain commands give no shell. Such a command may still be a way out.",
     "File servers take the word of a computer only from programs that root has started there.",
     "Passwords that somebody could guess, and faults in programs, are not part of this answer.",
@@ -300,7 +301,7 @@ class _Answer:
                     loose["data places that nobody has read"].add(f"{d['id']}: {place}")
 
     def _unread(self, place: str) -> bool:
-        return not any(under(place, v) or under(v, place) for v in self.targets.volumes) and place not in self.targets.nodes
+        return not any(under(place, v) or under(v, place) for v in self.targets.volumes) and place not in self.targets.nodes and place not in self.targets.lists
 
     def _loose_ends(self) -> dict[str, list[str]]:
         return {kind: sorted(many)[:MOST_LOOSE] + ([f"and {len(many) - MOST_LOOSE} more"] if len(many) > MOST_LOOSE else []) for kind, many in sorted(self.tables.loose.items()) if many}

@@ -56,6 +56,7 @@ facts:
   copy.in:        {each: mirrors_in, from: [volumes]}
   copy.out:       {each: mirrors_out, from: [volumes]}
   rights:         {each: rights}
+  access:         {each: rights}
   account:        {each: accounts}
   account.unix:   {each: unix_users}
   account.smb:    {each: smb_users}
