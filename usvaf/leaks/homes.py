@@ -51,6 +51,7 @@ KINDS = {  # what it is called when there are several, and what to do about it
     "pay data of one person": ("letters and slips about pay", "Tell the owner of the file, and close it for others."),
     "appraisal list": ("lists with judgements on people", "Move it to the place that was made for such data, and delete this copy."),
     "appraisal of one person": ("appraisals", "Tell the owner of the file, and close it for others."),
+    "private data of people": ("private data of people", "Tell the owner of the file, and close it for others."),
     "bank or identity numbers": ("files with bank or identity numbers", "Move it to the place that was made for such data, and delete this copy."),
 }
 

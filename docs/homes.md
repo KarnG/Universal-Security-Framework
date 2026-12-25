@@ -42,6 +42,7 @@ neither of them.
 - It reads text, Office and OpenDocument files, PDF (with `pdftotext` on the server), mail, archives, notebooks, shell histories and key files.
 - It opens files for reading only, does not change the time of the last access where the system allows that, takes the lowest priority, and slows down
   when the disks get slow.
+- It also names lists of sick days, home addresses, warnings and dismissals, because they harm people as much as a pay list.
 - It sends the place, the kind, the owner, who can read it, and whether the same secret lies elsewhere. Never the value, and never a part of it.
   The names of files are sent, and a name can itself be private: that is why the result is sealed.
 - Each start stands in the log of the server and in the log here. Each opening of a result does too.
@@ -59,6 +60,7 @@ the reader learned from what it had missed.
 | files with pay or other personnel data found | | 37 % |
 | harmless files wrongly named | 5.7 % | 6.8 % |
 
-So count on it to find about two of three files with a password, and not all of them.
+The reader has learned from both sets since then. On the second one it now finds 89 % and names 0.2 % wrongly, but it has seen those files, so this
+says only that the known gaps are closed. Until a third unseen set is measured, count on it to find about two of three files, and not all of them.
 Weak spots: free text without any telling word, scanned pages, pictures, encrypted files, languages other than English, German, French, Spanish and Japanese.
 **A file that is not listed is not proven clean.**
