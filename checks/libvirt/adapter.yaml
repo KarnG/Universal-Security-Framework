@@ -1,0 +1,110 @@
+# KVM servers that libvirt looks after. `virsh -r` opens the read-only door of libvirt, where nothing can be changed.
+# Give the target the class linux as well: who is in the groups named here, and who may sign in, comes from there.
+adapter: libvirt
+title: KVM with libvirt
+for: [libvirt, kvm]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 20, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  uuid: {of: uuid, first: 0-9a-f, chars: 0-9a-f-, most: 36}
+  file: {of: source, first: /, chars: A-Za-z0-9_./:@-, most: 500}
+
+ask:
+  version:   {ask: "virsh -r -c qemu:///system version", as: version}
+  sockets:   {ask: "find /run/libvirt -maxdepth 1 -type s -name '*-sock' -printf '%m %g %f\\n'", as: words}
+  settings:  {ask: "grep -HsE '^[[:space:]]*(auth_unix_rw|auth_tcp|auth_tls|access_drivers)[[:space:]]*=' /etc/libvirt/libvirtd.conf /etc/libvirt/virtqemud.conf /etc/libvirt/virtproxyd.conf", as: settings, root: true, none_if: [1, 2]}
+  rules:     {ask: "grep -rHsE 'org\\.libvirt|isInGroup|subject\\.user|polkit\\.Result' /etc/polkit-1/rules.d /usr/share/polkit-1/rules.d", as: rules, root: true, none_if: [1, 2]}
+  listening: {ask: ss -Hltn, as: words}
+  machines:  {ask: "virsh -r -c qemu:///system list --all --uuid", as: machines}
+  details:   {ask: "virsh -r -c qemu:///system dumpxml <uuid>", as: domain, each: machines, most: 2000}
+  blocks:    {ask: "virsh -r -c qemu:///system domblklist --details <uuid>", as: blocks, each: machines, most: 2000}
+  files:     {ask: "ls -ln <file>", as: disk_file, root: true, each: blocks, where: is_file, most: 5000, none_if: No such file or directory}
+  neighbours: {ask: ip -j neigh show, as: json}
+  secmodel:  {ask: "virsh -r -c qemu:///system capabilities", as: secmodel}
+
+tables:
+  doors:    {each: sockets, from: [settings, rules]}
+  screens:  {each: details}
+  tcp_ports: {each: listening}
+
+facts:
+  becomes:  {each: doors}
+  open:     {each: tcp_ports, from: [settings]}
+  runs:     {each: version, from: [machines, details, neighbours]}
+
+ways:
+  hypervisor: [version, sockets, settings, rules, machines, details]
+
+checks:
+  KVM-DOOR-OPEN:
+    each: doors
+    object: "{socket}"
+    class: hypervisor.everybody
+    weight: critical
+    says: everybody with a login on this server rules all virtual machines, and by that becomes root on the server
+    want: the group libvirt alone may open this door
+    fix: Start libvirt through its systemd socket, or set unix_sock_group and unix_sock_rw_perms = "0770" in libvirtd.conf. Then restart libvirtd, which leaves the machines running.
+    breaks: People and scripts that rule machines without being in the group.
+    confirm: ls -l /run/libvirt/libvirt-sock
+    tried: {on: libvirt 10.0.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {sockets: ["770 libvirt libvirt-sock", "777 root libvirt-sock"]}
+    also:
+      - {what: open to all but polkit asks, change: {sockets: ["770 libvirt libvirt-sock", "777 root libvirt-sock"], settings: ['auth_unix_rw = "none"', 'auth_unix_rw = "polkit"']}, want: pass}
+      - {what: a rule of the owner for this door that nobody can judge here, change: {sockets: ["770 libvirt libvirt-sock", "777 root libvirt-sock"], settings: ['auth_unix_rw = "none"', 'auth_unix_rw = "polkit"'], rules: ['subject.isInGroup("libvirt")) {', 'subject.isInGroup("libvirt") || subject.active) {']}, want: not proved}
+  KVM-NETWORK-OPEN:
+    each: tcp_ports
+    empty: {pass_if: listening}
+    object: tcp/{port}
+    class: hypervisor.clear_text
+    weight: high
+    says: libvirt listens on the network without encryption, so passwords and whole machines pass by readable
+    want: only SSH or TLS with certificates
+    fix: Stop and disable libvirtd-tcp.socket (or virtproxyd-tcp.socket). Use qemu+ssh:// instead.
+    breaks: Programs that connect with qemu+tcp://.
+    confirm: ss -ltn 'sport = :16509'
+    tried: {on: libvirt 10.0.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {listening: ["LISTEN 0      1      127.16.0.20:5900", "LISTEN 0      1000   127.16.0.20:16509"]}
+    also:
+      - {what: the port with TLS and certificates, change: {listening: ["LISTEN 0      1      127.16.0.20:5900", "LISTEN 0      1000   127.16.0.20:16514"]}, want: pass}
+  KVM-CONSOLE-OPEN:
+    each: screens
+    empty: na
+    object: "{name}/{kind}"
+    class: hypervisor.console_open
+    weight: medium
+    says: the screen of a virtual machine is on the network, and its protocol has at most a short password that passes by almost readable
+    want: the screen on 127.0.0.1, reached through SSH
+    fix: Set listen='127.0.0.1' for the graphics of the machine (virsh edit), and vnc_listen in qemu.conf. It counts after the next start of the machine.
+    breaks: Programs that connect to the screen directly. virt-viewer and virt-manager go through SSH by themselves.
+    confirm: virsh domdisplay NAME
+    tried: {on: libvirt 10.0.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {details: ["address='127.16.0.20'", "address='0.0.0.0'"]}
+  KVM-DISK-READABLE:
+    each: files
+    empty: na
+    object: "{path}"
+    class: files.open_to_all
+    weight: high
+    says: every account on this server that can enter the folder may read the disk of this virtual machine
+    want: the file for its owner alone
+    fix: chmod o-rwx on the file, and keep machines in a libvirt storage pool, which makes new files closed.
+    breaks: Backup scripts that read the file as an ordinary user.
+    confirm: ls -l FILE
+    tried: {on: libvirt 10.0.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {files: ["-rw------- 1 0 0", "-rw-r--r-- 1 0 0"]}
+  KVM-NO-WALL:
+    each: secmodel
+    object: qemu
+    class: hypervisor.no_confinement
+    weight: medium
+    says: neither SELinux nor AppArmor stands around the virtual machines, so a hole in QEMU opens the disks of all of them
+    want: the driver selinux or apparmor
+    fix: Turn SELinux or AppArmor on for the server, and take security_driver = "none" out of qemu.conf. Then restart libvirtd and, one by one, the machines.
+    breaks: Machines whose disks lie in unusual folders need a rule or a label first.
+    confirm: virsh capabilities | grep -A2 secmodel
+    tried: {on: "libvirt 10.0.0 on Ubuntu 24.04, where the answer was none and dac", grade: real, date: 2026-12-25}
+    broken_by: {secmodel: ["<model>apparmor</model>", "<model>none</model>"]}

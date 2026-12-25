@@ -1,0 +1,195 @@
+# A healthy server. The answers are those of libvirt 10.0.0 with QEMU 8.2.2 on Ubuntu 24.04. Names, folders and the order of lines were changed. Two things were not so there:
+# the driver apparmor (this server had none), and the address of the first machine, which was put into the list of neighbours by hand.
+target: {name: kvm1}
+healthy:
+  version: |
+    Compiled against library: libvirt 10.0.0
+    Using library: libvirt 10.0.0
+    Using API: QEMU 10.0.0
+    Running hypervisor: QEMU 8.2.2
+  sockets: |
+    770 libvirt libvirt-sock
+    700 libvirt libvirt-admin-sock
+    700 root virtlogd-sock
+    700 root virtlogd-admin-sock
+  settings: |
+    /etc/libvirt/libvirtd.conf:auth_unix_rw = "none"
+  rules: |
+    /usr/share/polkit-1/rules.d/org.freedesktop.packagekit.rules:        subject.isInGroup("sudo")) {
+    /usr/share/polkit-1/rules.d/org.freedesktop.packagekit.rules:            return polkit.Result.YES;
+    /usr/share/polkit-1/rules.d/systemd-networkd.rules:        subject.user == "systemd-network") {
+    /usr/share/polkit-1/rules.d/systemd-networkd.rules:        return polkit.Result.YES;
+    /usr/share/polkit-1/rules.d/60-libvirt.rules:    if (action.id == "org.libvirt.unix.manage" &&
+    /usr/share/polkit-1/rules.d/60-libvirt.rules:        subject.isInGroup("libvirt")) {
+    /usr/share/polkit-1/rules.d/60-libvirt.rules:        return polkit.Result.YES;
+  listening: |
+    LISTEN 0      128          0.0.0.0:22         0.0.0.0:*
+    LISTEN 0      1      127.16.0.20:5900       0.0.0.0:*
+  machines: |
+    35be8760-86b9-4044-957c-1947dee61902
+    26b126c5-cda6-4ba9-a4ff-7b00de70be71
+  details:
+    35be8760-86b9-4044-957c-1947dee61902: |2
+      <domain type='qemu' id='2'>
+        <name>files1</name>
+        <uuid>35be8760-86b9-4044-957c-1947dee61902</uuid>
+        <memory unit='KiB'>65536</memory>
+        <currentMemory unit='KiB'>65536</currentMemory>
+        <vcpu placement='static'>1</vcpu>
+        <resource>
+          <partition>/machine</partition>
+        </resource>
+        <os>
+          <type arch='x86_64' machine='pc-i440fx-noble'>hvm</type>
+          <boot dev='hd'/>
+        </os>
+        <cpu mode='custom' match='exact' check='full'>
+          <model fallback='forbid'>qemu64</model>
+          <feature policy='require' name='hypervisor'/>
+          <feature policy='require' name='lahf_lm'/>
+        </cpu>
+        <clock offset='utc'/>
+        <on_poweroff>destroy</on_poweroff>
+        <on_reboot>restart</on_reboot>
+        <on_crash>destroy</on_crash>
+        <devices>
+          <emulator>/usr/bin/qemu-system-x86_64</emulator>
+          <disk type='file' device='disk'>
+            <driver name='qemu' type='raw'/>
+            <source file='/var/lib/machines/files1.img' index='1'/>
+            <backingStore/>
+            <target dev='vda' bus='virtio'/>
+            <alias name='virtio-disk0'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x04' function='0x0'/>
+          </disk>
+          <controller type='usb' index='0' model='piix3-uhci'>
+            <alias name='usb'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x01' function='0x2'/>
+          </controller>
+          <controller type='pci' index='0' model='pci-root'>
+            <alias name='pci.0'/>
+          </controller>
+          <interface type='user'>
+            <mac address='52:54:00:0a:0b:0c'/>
+            <model type='virtio'/>
+            <alias name='net0'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0'/>
+          </interface>
+          <input type='mouse' bus='ps2'>
+            <alias name='input0'/>
+          </input>
+          <input type='keyboard' bus='ps2'>
+            <alias name='input1'/>
+          </input>
+          <graphics type='vnc' port='5900' autoport='yes' listen='127.16.0.20'>
+            <listen type='address' address='127.16.0.20'/>
+          </graphics>
+          <audio id='1' type='none'/>
+          <video>
+            <model type='cirrus' vram='16384' heads='1' primary='yes'/>
+            <alias name='video0'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x0'/>
+          </video>
+          <memballoon model='virtio'>
+            <alias name='balloon0'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x05' function='0x0'/>
+          </memballoon>
+        </devices>
+        <seclabel type='dynamic' model='dac' relabel='yes'>
+          <label>+64055:+115</label>
+          <imagelabel>+64055:+115</imagelabel>
+        </seclabel>
+      </domain>
+    26b126c5-cda6-4ba9-a4ff-7b00de70be71: |2
+      <domain type='qemu'>
+        <name>wiki</name>
+        <uuid>26b126c5-cda6-4ba9-a4ff-7b00de70be71</uuid>
+        <memory unit='KiB'>65536</memory>
+        <currentMemory unit='KiB'>65536</currentMemory>
+        <vcpu placement='static'>1</vcpu>
+        <os>
+          <type arch='x86_64' machine='pc-i440fx-noble'>hvm</type>
+          <boot dev='hd'/>
+        </os>
+        <cpu mode='custom' match='exact' check='none'>
+          <model fallback='forbid'>qemu64</model>
+        </cpu>
+        <clock offset='utc'/>
+        <on_poweroff>destroy</on_poweroff>
+        <on_reboot>restart</on_reboot>
+        <on_crash>destroy</on_crash>
+        <devices>
+          <emulator>/usr/bin/qemu-system-x86_64</emulator>
+          <disk type='file' device='disk'>
+            <driver name='qemu' type='raw'/>
+            <source file='/var/lib/machines/wiki.img'/>
+            <target dev='vda' bus='virtio'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x04' function='0x0'/>
+          </disk>
+          <controller type='usb' index='0' model='piix3-uhci'>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x01' function='0x2'/>
+          </controller>
+          <controller type='pci' index='0' model='pci-root'/>
+          <interface type='user'>
+            <mac address='52:54:00:0a:0b:0d'/>
+            <model type='virtio'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x03' function='0x0'/>
+          </interface>
+          <input type='mouse' bus='ps2'/>
+          <input type='keyboard' bus='ps2'/>
+          <graphics type='vnc' port='-1' autoport='yes' listen='127.16.0.20'>
+            <listen type='address' address='127.16.0.20'/>
+          </graphics>
+          <audio id='1' type='none'/>
+          <video>
+            <model type='cirrus' vram='16384' heads='1' primary='yes'/>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x02' function='0x0'/>
+          </video>
+          <memballoon model='virtio'>
+            <address type='pci' domain='0x0000' bus='0x00' slot='0x05' function='0x0'/>
+          </memballoon>
+        </devices>
+      </domain>
+  blocks:
+    35be8760-86b9-4044-957c-1947dee61902: |2
+       Type   Device   Target   Source
+      -------------------------------------------------------
+       file   disk     vda      /var/lib/machines/files1.img
+    26b126c5-cda6-4ba9-a4ff-7b00de70be71: |2
+       Type   Device   Target   Source
+      -----------------------------------------------------
+       file   disk     vda      /var/lib/machines/wiki.img
+  files:
+    /var/lib/machines/files1.img: |
+      -rw------- 1 0 0 104857600 Dec 25 14:38 /var/lib/machines/files1.img
+    /var/lib/machines/wiki.img: |
+      -rw------- 1 0 0 104857600 Dec 25 14:38 /var/lib/machines/wiki.img
+  neighbours: |
+    [{"dst":"10.20.0.31","dev":"br0","lladdr":"52:54:00:0a:0b:0c","state":["REACHABLE"]},{"dst":"10.20.0.32","dev":"br0","lladdr":"52:54:00:0a:0b:0d","state":["STALE"]}]
+  secmodel: |
+    <capabilities>
+
+      <host>
+        <uuid>00000000-0000-0000-0000-000000000000</uuid>
+        <power_management/>
+        <iommu support='no'/>
+        <migration_features>
+          <live/>
+          <uri_transports>
+            <uri_transport>tcp</uri_transport>
+            <uri_transport>rdma</uri_transport>
+          </uri_transports>
+        </migration_features>
+        <secmodel>
+          <model>apparmor</model>
+          <doi>0</doi>
+        </secmodel>
+        <secmodel>
+          <model>dac</model>
+          <doi>0</doi>
+          <baselabel type='kvm'>+64055:+115</baselabel>
+          <baselabel type='qemu'>+64055:+115</baselabel>
+        </secmodel>
+      </host>
+
+    </capabilities>

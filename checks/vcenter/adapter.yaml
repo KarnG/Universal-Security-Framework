@@ -1,0 +1,186 @@
+# VMware vCenter Server 8.0 Update 3 or newer. Two interfaces answer to one session: the Automation API (/api) and the VI JSON API (/sdk/vim25).
+# Every question is a GET. A POST opens the session, a DELETE ends it. An older server refuses the session at the second interface, and then nothing is judged as fine.
+# Not to be read here: global permissions, and who is in the groups of the server's own directory (vsphere.local). The facts say so as a question.
+adapter: vcenter
+title: VMware vCenter
+for: [vcenter, vsphere]
+over: rest
+sign_in: [basic]
+session: {begin: /api/session, send: basic, get: body, use: vmware-api-session-id, end: /api/session, end_with: DELETE}
+pages: none
+calm: {per_second: 5, seconds: 60, stop_after: 20}
+account: An account with the role Read-only on the root folder, propagated to the children. For the checks of the appliance itself it also has to be in the group SystemConfiguration.ReadOnly.
+
+values:
+  root:       {of: rootFolder.value, first: a-z, chars: A-Za-z0-9-, most: 80}
+  vm:         {of: vm, first: a-z, chars: A-Za-z0-9-, most: 80}
+  host:       {of: host, first: a-z, chars: A-Za-z0-9-, most: 80}
+  cluster:    {of: cluster, first: a-z, chars: A-Za-z0-9-, most: 80}
+  folder:     {of: folder, first: a-z, chars: A-Za-z0-9-, most: 80}
+  datacenter: {of: datacenter, first: a-z, chars: A-Za-z0-9-, most: 80}
+  services:   {of: serviceSystem.value, first: a-z, chars: A-Za-z0-9-, most: 80}
+  access:     {of: hostAccessManager.value, first: a-z, chars: A-Za-z0-9-, most: 80}
+
+ask:
+  vms:           /api/vcenter/vm
+  hosts:         /api/vcenter/host
+  clusters:      /api/vcenter/cluster
+  datacenters:   /api/vcenter/datacenter
+  folders:       /api/vcenter/folder
+  providers:     /api/vcenter/identity/providers
+  content:       /sdk/vim25/8.0.1.0/ServiceInstance/ServiceInstance/content
+  roles:         /sdk/vim25/8.0.1.0/AuthorizationManager/AuthorizationManager/roleList
+  on_root:       {ask: "/sdk/vim25/8.0.1.0/Folder/<root>/permission", each: content}
+  on_datacenter: {ask: "/sdk/vim25/8.0.1.0/Datacenter/<datacenter>/permission", each: datacenters, most: 200}
+  on_folder:     {ask: "/sdk/vim25/8.0.1.0/Folder/<folder>/permission", each: folders, most: 2000}
+  on_cluster:    {ask: "/sdk/vim25/8.0.1.0/ClusterComputeResource/<cluster>/permission", each: clusters, most: 200}
+  on_host:       {ask: "/sdk/vim25/8.0.1.0/HostSystem/<host>/permission", each: hosts, most: 1000}
+  on_vm:         {ask: "/sdk/vim25/8.0.1.0/VirtualMachine/<vm>/permission", each: vms, most: 4000}
+  in_datacenter: {ask: "/api/vcenter/vm?datacenters=<datacenter>", each: datacenters, most: 200}
+  in_folder:     {ask: "/api/vcenter/vm?folders=<folder>", each: folders, most: 2000}
+  below_folder:  {ask: "/api/vcenter/folder?parent_folders=<folder>", each: folders, most: 2000}
+  in_cluster:    {ask: "/api/vcenter/vm?clusters=<cluster>", each: clusters, most: 200}
+  in_host:       {ask: "/api/vcenter/vm?hosts=<host>", each: hosts, most: 1000}
+  # A machine without VMware Tools answers 503. That says nothing about others, and the facts say that its address is not known
+  guests:        {ask: "/api/vcenter/vm/<vm>/guest/identity", each: vms, most: 4000, none_if: answer 503}
+  cards:         {ask: "/api/vcenter/vm/<vm>/guest/networking/interfaces", each: vms, most: 4000, none_if: answer 503}
+  summaries:     {ask: "/sdk/vim25/8.0.1.0/HostSystem/<host>/summary", each: hosts, most: 1000}
+  managers:      {ask: "/sdk/vim25/8.0.1.0/HostSystem/<host>/configManager", each: hosts, most: 1000}
+  services:      {ask: "/sdk/vim25/8.0.1.0/HostServiceSystem/<services>/serviceInfo", each: managers, most: 1000}
+  lockdown:      {ask: "/sdk/vim25/8.0.1.0/HostAccessManager/<access>/lockdownMode", each: managers, most: 1000}
+  shell:         /api/appliance/access/ssh
+  log_goes_to:   /api/appliance/logging/forwarding
+
+tables:
+  permissions: {each: content, from: [on_root, on_datacenter, on_folder, on_cluster, on_host, on_vm, roles]}
+  leaders:     {each: content, from: [permissions, vms, datacenters, folders, clusters, hosts, in_datacenter, in_folder, below_folder, in_cluster, in_host]}
+  shells:      {each: services}
+
+facts:
+  host:           {each: content, from: [providers]}
+  account:        {each: leaders}
+  group:          {each: leaders}
+  member:         {each: leaders}
+  admin:          {each: leaders, from: [providers]}
+  admin.rest:     {each: content}
+  runs:           {each: content, from: [vms, guests, cards]}
+  runs.part:      {each: leaders, from: [vms, guests, cards]}
+
+ways:
+  hypervisor: [vms, roles, on_root, on_datacenter, on_folder, on_cluster, on_host, on_vm]
+
+checks:
+  VC-EVERYBODY:
+    each: permissions
+    may_miss: [roles.privilege]
+    object: "{principal}/{place}"
+    class: hypervisor.everybody
+    weight: high
+    says: everybody in the directory has rights on machines in vCenter
+    want: named groups of the people who work with these machines
+    fix: Take this permission away and give the role to a group of the people who need it.
+    breaks: Whoever used this permission without being in a named group.
+    confirm: In the vSphere Client, open the object and look at the tab Permissions.
+    tried: {on: the maker's API description 8.0.3 and types from govmomi 0.56, grade: example, date: 2026-12-25}
+    broken_by: {on_folder: ['CORP\\developers', 'CORP\\Domain Users']}
+    also:
+      - {what: a role without any right, change: {on_folder: ['"principal": "CORP\\developers", "group": true, "roleId": 501', '"principal": "CORP\\Domain Users", "group": true, "roleId": -5']}, want: pass}
+  VC-LOCAL-ADMIN:
+    each: leaders
+    may_miss: [roles.privilege]
+    object: "{who}"
+    class: admin.password_only
+    weight: medium
+    says: a person rules machines with an account that lives in vCenter itself, where no second factor is asked for and nobody switches it off when the person leaves
+    want: people sign in with the account of the company directory, best through an identity provider with a second factor
+    fix: Give the role to the account or group of the directory, then delete the local account. Keep Administrator@vsphere.local for emergencies only.
+    breaks: Scripts and people that use the local account.
+    confirm: In the vSphere Client, Administration, Single Sign On, Users and Groups.
+    tried: {on: the maker's API description 8.0.3 and types from govmomi 0.56, grade: example, date: 2026-12-25}
+    broken_by: {on_root: ['"CORP\\vm-admins", "group": true', '"VSPHERE.LOCAL\\jonas", "group": false']}
+  VC-SHELL:
+    each: shell
+    object: tcp/22
+    class: hypervisor.shell_open
+    weight: medium
+    says: the shell of the vCenter server is open over SSH, a way around every permission in vCenter
+    want: SSH off while nobody repairs the server
+    fix: Turn SSH off in the management page of the appliance (port 5480, Access).
+    breaks: Nothing. It can be turned on again for a repair.
+    confirm: In the management page on port 5480, look at Access, SSH Login.
+    tried: {on: vcsim 0.56 of govmomi, grade: example, date: 2026-12-25}
+    broken_by: {shell: ['false', 'true']}
+  VC-LOG-STAYS:
+    each: content
+    from: [log_goes_to]
+    object: vcenter
+    class: log.stays
+    weight: medium
+    says: the log of vCenter is kept only on the server itself, where an intruder can remove the traces
+    want: a log server that gets it over TLS
+    fix: Name a log server in the management page of the appliance (port 5480, Syslog) with the protocol TLS.
+    breaks: Nothing.
+    confirm: In the management page on port 5480, look at Syslog.
+    tried: {on: the maker's API description 8.0.3, grade: example, date: 2026-12-25}
+    broken_by: {log_goes_to: ['[{"hostname": "log1.corp.example", "port": 6514, "protocol": "TLS"}]', '[]']}
+    also:
+      - {what: readable on the way, change: {log_goes_to: ['"port": 6514, "protocol": "TLS"', '"port": 514, "protocol": "UDP"']}, want: fail}
+  VC-OUT-OF-SUPPORT:
+    each: content
+    from: [target]
+    object: version
+    class: system.out_of_support
+    weight: high
+    says: this version of vCenter gets no more security repairs from its maker
+    want: a version that is still looked after
+    fix: Move to a version with support. vCenter goes first, then the ESXi hosts.
+    breaks: The vSphere Client is away during the change. The machines go on running.
+    confirm: In the vSphere Client, select the server and read its version.
+    tried: {on: the maker's API description 8.0.3 and the dates on endoflife.date, grade: example, date: 2026-12-25}
+    broken_by: {content: ['"version": "8.0.3"', '"version": "7.0.3"']}
+    also:
+      - {what: a version that this table does not know, change: {content: ['"version": "8.0.3"', '"version": "11.0.0"']}, want: not proved}
+  ESX-OUT-OF-SUPPORT:
+    each: summaries
+    from: [target]
+    empty: na
+    object: "{asked_for.name}"
+    class: system.out_of_support
+    weight: high
+    says: this ESXi version gets no more security repairs from its maker, and a hole in it opens every machine on the host
+    want: a version that is still looked after
+    fix: Move the machines away, then update the host with vSphere Lifecycle Manager.
+    breaks: Old hardware may not be supported by the new version. Look it up first.
+    confirm: esxcli system version get
+    tried: {on: the maker's API description 8.0.3 and the dates on endoflife.date, grade: example, date: 2026-12-25}
+    broken_by: {summaries: ['"version": "8.0.3"', '"version": "6.7.0"']}
+  ESX-LOCKDOWN:
+    each: lockdown
+    empty: na
+    object: "{asked_for.asked_for.name}"
+    class: hypervisor.direct_login
+    weight: medium
+    says: people can sign in to the ESXi host directly with its own accounts, past the permissions and the log of vCenter
+    want: normal lockdown mode
+    fix: Turn on lockdown mode for the host (Configure, Security Profile), with a named exception for emergencies.
+    breaks: Tools that sign in to the host directly, some backup programs and monitoring among them. Make them exceptions first.
+    confirm: vim-cmd -U dcui vimsvc/auth/lockdown_is_enabled
+    tried: {on: the maker's API description 8.0.3 and types from govmomi 0.56, grade: example, date: 2026-12-25}
+    broken_by: {lockdown: ['lockdownNormal', 'lockdownDisabled']}
+    also:
+      - {what: a word that nobody knows, change: {lockdown: ['lockdownNormal', 'lockdownPartly']}, want: not proved}
+  ESX-SHELL:
+    each: shells
+    empty: na
+    object: "{host}/{key}"
+    class: hypervisor.shell_open
+    weight: medium
+    says: the shell of an ESXi host is open, and most attacks that encrypt all machines at once came in this way
+    want: SSH and the ESXi Shell stopped, and started by hand when somebody needs them
+    fix: Stop the service and set it to start by hand (Configure, Services).
+    breaks: Scripts that work over SSH.
+    confirm: vim-cmd hostsvc/runtimeinfo
+    tried: {on: the maker's API description 8.0.3 and types from govmomi 0.56, grade: example, date: 2026-12-25}
+    broken_by: {services: ['"key": "TSM-SSH", "label": "SSH", "required": false, "uninstallable": false, "running": false', '"key": "TSM-SSH", "label": "SSH", "required": false, "uninstallable": false, "running": true']}
+    also:
+      - {what: stopped now but started with the host, change: {services: ['"running": false, "policy": "off", "ruleset": ["sshServer"]', '"running": false, "policy": "on", "ruleset": ["sshServer"]']}, want: fail}

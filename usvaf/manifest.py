@@ -239,10 +239,7 @@ def build(given: dict, source: str, cases: dict) -> Adapter:
     _only(where, given, TOP, {"adapter", "title", "for", "over", "sign_in", "pages", "ask"})
     if not NAME.fullmatch(where) or given["over"] not in OVER or set(given["sign_in"]) - SIGN_IN:
         raise Refused(where, "its name, `over` or `sign_in` is not one that this program knows")
-    if ("session" in given) != ("session" in given["sign_in"]):
-        raise Refused(where, "the kind `session` needs a `session`, and the other way round")
-    if "session" in given:
-        _only(f"{where}: session", given["session"], {"end_with"}, {"begin", "send", "get", "end"})
+    _session(where, given)
     values = {n: Value.read(f"{where}: value {n}", v) for n, v in given.get("values", {}).items()}
     questions = {n: Question(n, q, values, given["over"], given["pages"]) for n, q in given["ask"].items()}
     tables, facts, checks = given.get("tables", {}), given.get("facts", {}), given.get("checks", {})
@@ -272,6 +269,20 @@ def build(given: dict, source: str, cases: dict) -> Adapter:
         raise Refused(where, "`ways` names an unknown question")
     return Adapter(where, str(given["title"]), list(given["for"]), given["over"], list(given["sign_in"]), questions, checks, tables, facts, ways,
                    given.get("calm", {}), given, source, cases, str(given.get("account", "")))
+
+
+def _session(where: str, given: dict) -> None:
+    """A sign-in that opens a session. With a token it goes with the kind `session`, with a name and a password with the kind `basic`."""
+    session, kinds = given.get("session"), given["sign_in"]
+    if session is None:
+        if "session" in kinds:
+            raise Refused(where, "the kind `session` needs a `session`")
+        return
+    _only(f"{where}: session", session, {"end_with", "as", "use", "with"}, {"begin", "send", "get", "end"})
+    if (session["send"] == "basic" or isinstance(session["send"], dict)) != ("session" not in kinds):
+        raise Refused(where, "a `session` that begins with a token goes with the kind `session`, any other one with the kind `basic`")
+    if session["get"].partition(".")[0] == "body" and "use" not in session or session.get("as", "json") not in ("json", "form"):
+        raise Refused(where, "a mark that stands in the body needs `use`: the header for the later questions. `as` is json or form")
 
 
 def _known(name: str, item: dict, known: set[str]) -> None:
