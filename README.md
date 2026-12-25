@@ -23,17 +23,16 @@ page at the end. Not for real use yet. What works and is tested:
 
 ## First steps
 
-    pip install -r requirements.txt
-    python -m usvaf admin tools --fetch
-    python -m usvaf admin lists
-    python -m usvaf target add build-a 192.0.2.10 --class ubuntu --login check --root
-    python -m usvaf approve build-a --reference TICKET-1
-    python -m usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub > make-account.sh     # read it, then run it on the server as root
-    python -m usvaf credential add check --kind key --for build-a --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
-    python -m usvaf data add projects --place build-a:/srv/projects --may group:project-a
-    python -m usvaf doctor
-    python -m usvaf scan --dry-run
-    python -m usvaf scan
+    sh install.sh
+    usvaf admin lists
+    usvaf target add build-a 192.0.2.10 --class ubuntu --login check --root
+    usvaf approve build-a --reference TICKET-1
+    usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub > make-account.sh     # read it, then run it on the server as root
+    usvaf credential add check --kind key --for build-a --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
+    usvaf data add projects --place build-a:/srv/projects --may group:project-a
+    usvaf doctor
+    usvaf scan --dry-run
+    usvaf scan
 
 Linux with Python 3.10 or newer, or WSL on Windows. How it is built: [docs/design.md](docs/design.md).
 
