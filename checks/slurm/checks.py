@@ -288,6 +288,8 @@ def fact_admin(row, see) -> list[dict]:
 
 def fact_admin_accounting(row, see) -> list[dict]:
     """People with a higher level. They act on the jobs of others, but no job of theirs runs as somebody else, so they do not stand under the controller."""
+    if row["AccountingStorageType"] != "accounting_storage/slurmdbd":
+        return []        # without the accounting nobody has a higher level
     system = f"accounting of {_scheduler(see)}"
     try:
         _whole_accounting(see)

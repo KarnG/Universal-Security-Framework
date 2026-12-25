@@ -181,6 +181,7 @@ checks:
     fix: Set PrivateData=jobs,usage in slurmdbd.conf, then restart slurmdbd.
     breaks: Reports about other people need an Operator or a coordinator.
     confirm: sacctmgr show configuration | grep PrivateData
+    empty: na
     tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
     broken_by: {dbd: ["PrivateData            = jobs,usage", "PrivateData            = none"]}
   SLURM-ADOPT:
