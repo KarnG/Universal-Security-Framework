@@ -203,7 +203,7 @@ checks:
     weight: low
     says: the accounting keeps the script or all variables of every job, and passwords and tokens stand there often
     want: AccountingStoreFlags without job_env and job_script
-    fix: Take both out of AccountingStoreFlags and restart slurmctld. Then clear what is stored with sacctmgr.
+    fix: Take both out of AccountingStoreFlags and restart slurmctld. What is stored already goes away with the old jobs (PurgeJobAfter in slurmdbd.conf).
     breaks: sacct can no longer show the script of an old job.
     confirm: scontrol show config | grep AccountingStoreFlags
     tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
