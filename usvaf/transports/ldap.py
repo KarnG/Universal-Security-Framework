@@ -9,6 +9,7 @@ from urllib.parse import unquote
 
 import ldap3
 from ldap3.core.exceptions import LDAPException
+from ldap3.protocol.microsoft import security_descriptor_control
 
 from ..manifest import Question
 from . import NotReached, SignInFailed, Way, answer
@@ -19,7 +20,10 @@ SCOPES = {"base": ldap3.BASE, "one": ldap3.LEVEL, "sub": ldap3.SUBTREE}
 NEVER = re.compile(r"userpassword|unicodepwd|.*(nt|lm)password|krbprincipalkey|olcrootpw|ms-mcs-admpwd|(ms)?laps.*|supplementalcredentials|msds-(managed|groupmsa)password.*|.*recoverypassword|authpassword|sshprivatekey", re.I)
 PAGED = "1.2.840.113556.1.4.319"
 MOST = 200_000
+MOST_PIECES = 2000
 CUT = (3, 4, 11)  # time limit, size limit, administrative limit
+RANGE = re.compile(r"(.+);range=(\d{1,9})-(\d{1,9}|\*)", re.I)      # Active Directory hands out long lists in pieces
+WITHOUT_AUDIT = security_descriptor_control(sdflags=7)      # owner, group and rights. The list of what is logged needs a right of its own, and asking for it hides all
 
 
 class _Tls(ldap3.Tls):
@@ -45,7 +49,7 @@ class Ldap:
         guard = _Tls(way)
         self._server = ldap3.Server(host, port=way.port, use_ssl=not plain_port, tls=guard, connect_timeout=min(way.seconds, 10), get_info=ldap3.NONE)
         who = {"user": credential["user"], "password": credential["password"], "authentication": ldap3.SIMPLE} if credential else {"authentication": ldap3.ANONYMOUS}
-        self._link = ldap3.Connection(self._server, read_only=True, receive_timeout=way.seconds, auto_referrals=False, raise_exceptions=False, **who)
+        self._link = ldap3.Connection(self._server, read_only=True, auto_range=False, receive_timeout=way.seconds, auto_referrals=False, raise_exceptions=False, **who)
         try:
             self._link.open()
             if plain_port and not self._link.start_tls(read_server_info=False):
@@ -67,18 +71,20 @@ class Ldap:
         if not attributes or {"*", "+"} & set(attributes) or scope not in SCOPES:
             return answer("failed", why="a search has to name its attributes and its scope")
         out: list[str] = []
-        cookie, count = None, 0
+        cookie, count, whole = None, 0, True
+        controls = WITHOUT_AUDIT if "ntsecuritydescriptor" in (name.lower() for name in attributes) else None
         try:
             while True:
                 paged = {"paged_size": 500, "paged_cookie": cookie} if scope != "base" else {}
-                self._link.search(base, wanted, SCOPES[scope], attributes=attributes, time_limit=int(self.way.seconds), **paged)
+                self._link.search(base, wanted, SCOPES[scope], attributes=attributes, time_limit=int(self.way.seconds), controls=controls, **paged)
                 result = self._link.result
                 code = result["result"]
+                cookie = ((result.get("controls") or {}).get(PAGED) or {}).get("value", {}).get("cookie")
                 for entry in self._link.response or []:
                     if entry["type"] == "searchResEntry":
+                        whole &= self._pieces(entry["dn"], entry["raw_attributes"])
                         out.append(_ldif(entry["dn"], entry["raw_attributes"]))
                         count += 1
-                cookie = ((result.get("controls") or {}).get(PAGED) or {}).get("value", {}).get("cookie")
                 if code in CUT or count >= MOST:
                     return answer("ok", "\n".join(out), code=code, cut=True)
                 if code == 32:
@@ -88,9 +94,26 @@ class Ldap:
                 if code:
                     return answer("failed", code=code, why=f"the directory answered {result['description']}")
                 if not cookie:
-                    return answer("ok", "\n".join(out))
+                    return answer("ok", "\n".join(out), cut=not whole)
         except LDAPException as error:
             return answer("failed", why=f"the connection to the directory broke off ({type(error).__name__})")
+
+    def _pieces(self, dn: str, attributes: dict[str, list[bytes]]) -> bool:
+        """Fetches the rest of every list that came as `member;range=0-1499`. False when an end was not reached."""
+        whole = True
+        for name in [name for name in attributes if RANGE.fullmatch(name)]:
+            plain, _, last = RANGE.fullmatch(name).groups()
+            values, piece = attributes.pop(name), True
+            for _ in range(MOST_PIECES):
+                if last == "*" or not piece:
+                    break
+                self._link.search(dn, "(objectClass=*)", ldap3.BASE, attributes=[f"{plain};range={int(last) + 1}-*"], time_limit=int(self.way.seconds))
+                more = [one["raw_attributes"] for one in self._link.response or [] if one["type"] == "searchResEntry"]
+                found = [(RANGE.fullmatch(key), part) for one in more for key, part in one.items() if RANGE.fullmatch(key)]
+                piece = found[0][1] if len(found) == 1 and int(found[0][0][2]) == int(last) + 1 else []
+                values, last = values + piece, found[0][0][3] if piece else last
+            attributes[plain], whole = attributes.get(plain, []) + values, whole and last == "*"
+        return whole
 
     def close(self) -> None:
         try:

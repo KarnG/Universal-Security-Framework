@@ -1,0 +1,455 @@
+# Microsoft Active Directory over LDAPS, with an ordinary account of the domain. Only searches: no password is tried and no ticket is
+# asked for. Password hashes, LAPS passwords and the like are never asked for, see usvaf/transports/ldap.py.
+adapter: active_directory
+title: Active Directory
+for: [active_directory, ad]
+over: ldap
+sign_in: [bind]
+pages: none        # the transport asks for page after page until the directory says that it was the last
+account: An ordinary user of the domain, in no group but Domain Users. Give its name as NAME@DOMAIN. It needs no other right.
+notes: |
+  One domain controller answers for one domain. Ask one of each domain in the forest.
+  What LDAP does not show, and what is therefore not judged here: settings in the registry of a certificate authority
+  (EDITF_ATTRIBUTESUBJECTALTNAME2) and its web pages for requests, local groups of computers, files in SYSVOL,
+  password rules for single groups (only administrators see them), the audit list of an entry.
+  A refusal for a group is not subtracted from a permission for another one, so the list of who may change something is rather too long.
+
+values:
+  base:   {of: base, first: A-Za-z, chars: "A-Za-z0-9=,._-", most: 200}
+  config: {of: config, first: A-Za-z, chars: "A-Za-z0-9=,._-", most: 230}
+
+ask:
+  root:        {ask: "ldap:///?defaultNamingContext,configurationNamingContext,dnsHostName,supportedCapabilities?base?(objectClass=*)", as: root}
+  domain:      {ask: "ldap:///<base>?objectClass,objectSid,minPwdLength,lockoutThreshold,ms-DS-MachineAccountQuota,gPLink,nTSecurityDescriptor?base?(objectClass=*)", as: entries, each: root, most: 1}
+  accounts:    {ask: "ldap:///<base>?sAMAccountName,sAMAccountType,objectSid,userAccountControl,accountExpires,primaryGroupID,memberOf,sIDHistory,pwdLastSet,lastLogonTimestamp,whenCreated,servicePrincipalName,msDS-SupportedEncryptionTypes,uidNumber,gidNumber,loginShell,dNSHostName,operatingSystem?sub?(|(sAMAccountType=805306368)(sAMAccountType=805306369)(sAMAccountType=805306370))", as: entries, each: root, most: 1}
+  groups:      {ask: "ldap:///<base>?sAMAccountName,objectSid,member,memberOf,gidNumber?sub?(objectClass=group)", as: entries, each: root, most: 1}
+  rights:      {ask: "ldap:///<base>?objectClass,objectSid,sAMAccountName,displayName,gPLink,nTSecurityDescriptor?sub?(|(objectClass=user)(objectClass=group)(objectClass=organizationalUnit)(objectClass=container)(objectClass=groupPolicyContainer))", as: entries, each: root, most: 1}
+  laps:        {ask: "ldap:///<base>?sAMAccountName?sub?(|(ms-Mcs-AdmPwdExpirationTime=*)(msLAPS-PasswordExpirationTime=*))", as: entries, each: root, most: 1}
+  trusts:      {ask: "ldap:///<base>?trustPartner,trustDirection,trustType,trustAttributes?sub?(objectClass=trustedDomain)", as: entries, each: root, most: 1}
+  templates:   {ask: "ldap:///<config>?cn,msPKI-Certificate-Name-Flag,msPKI-Enrollment-Flag,msPKI-RA-Signature,pKIExtendedKeyUsage,msPKI-Certificate-Application-Policy,nTSecurityDescriptor?sub?(objectClass=pKICertificateTemplate)", as: entries, each: root, most: 1}
+  authorities: {ask: "ldap:///<config>?cn,dNSHostName,certificateTemplates?sub?(objectClass=pKIEnrollmentService)", as: entries, each: root, most: 1}
+
+ways:
+  account_change: [domain, accounts, groups, rights, templates, authorities]
+  config_server: [domain, accounts, groups, rights]
+
+tables:
+  admins: {each: accounts, from: [groups]}
+
+facts:
+  host:             {each: root}
+  account:          {each: accounts}
+  group:            {each: groups}
+  group.everybody:  {each: root}
+  member:           {each: groups, from: [accounts]}
+  member.everybody: {each: accounts}
+  member.history:   {each: accounts, from: [groups]}
+  may_change:       {each: domain, from: [accounts, groups, rights, templates, authorities]}
+  admin:            {each: domain, from: [accounts, groups]}
+  admin.computer:   {each: rights, from: [accounts, groups, domain, templates, authorities]}
+  admin.policy:     {each: rights, from: [accounts, groups, domain]}
+  runs:             {each: domain, from: [accounts]}
+  runs.policy:      {each: rights, from: [accounts, domain]}
+
+checks:
+  AD-ROAST:
+    each: accounts
+    object: "{dn}"
+    class: kerberos.crackable_service
+    weight: high
+    says: an account that runs a service has old or weak keys, so everybody in the domain can take its ticket home and try passwords against it
+    want: a group managed service account, or only AES and a password from the last year
+    fix: Replace it with a group managed service account. Otherwise set msDS-SupportedEncryptionTypes to 24, and a new random password of 25 characters or more.
+    breaks: The service, until it has the new password. Old programs that only know RC4 can no longer sign in to it.
+    confirm: "ldapsearch -b BASE '(&(sAMAccountType=805306368)(servicePrincipalName=*))' msDS-SupportedEncryptionTypes pwdLastSet"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["msDS-SupportedEncryptionTypes: 24", "msDS-SupportedEncryptionTypes: 28"]}
+    also:
+      - {"what": "no kinds of keys named", "change": {"accounts": ["msDS-SupportedEncryptionTypes: 24\n", ""]}, "want": "fail"}
+      - {"what": "a password from 2023", "change": {"accounts": ["pwdLastSet: 134426824479947600", "pwdLastSet: 133300000000000000"]}, "want": "fail"}
+    may_miss: [accounts.a.msds-supportedencryptiontypes, accounts.a.serviceprincipalname]
+  AD-NO-PREAUTH:
+    each: accounts
+    object: "{dn}"
+    class: kerberos.no_preauth
+    weight: high
+    says: an account needs no pre-authentication, so anybody on the network gets something from which its password can be cracked
+    want: pre-authentication for every account
+    fix: "Clear \"Do not require Kerberos preauthentication\" on the account and give it a new password."
+    breaks: Very old Kerberos programs that sign in with this account.
+    confirm: "ldapsearch -b BASE '(userAccountControl:1.2.840.113556.1.4.803:=4194304)' dn"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["userAccountControl: 512", "userAccountControl: 4194816"]}
+    also:
+      - {"what": "the same on accounts that are switched off", "change": {"accounts": ["userAccountControl: 512", "userAccountControl: 4194818"]}, "want": "pass"}
+  AD-DELEGATE-ANY:
+    each: accounts
+    object: "{dn}"
+    class: kerberos.unconstrained_delegation
+    weight: critical
+    says: a computer or service that is no domain controller keeps the tickets of everybody who connects, so whoever holds it can act as each of them, also as an administrator
+    want: "no account with \"Trust for delegation to any service\", besides domain controllers"
+    fix: "Name the services under \"Trust this computer for delegation to specified services only\", or switch delegation off."
+    breaks: A service that passes its users on to another server, until that server is named.
+    confirm: "ldapsearch -b BASE '(userAccountControl:1.2.840.113556.1.4.803:=524288)' dn"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["userAccountControl: 4096", "userAccountControl: 528384"]}
+  AD-REVERSIBLE:
+    each: accounts
+    object: "{dn}"
+    class: account.readable_password
+    weight: high
+    says: the password of an account is stored so that it can be read back
+    want: "\"Store password using reversible encryption\" switched off"
+    fix: Clear the option and give the account a new password. The old one stays readable until then.
+    breaks: Sign-in methods that need the password in clear, such as CHAP and digest.
+    confirm: "ldapsearch -b BASE '(userAccountControl:1.2.840.113556.1.4.803:=128)' dn"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["userAccountControl: 512", "userAccountControl: 640"]}
+  AD-NO-PASSWORD:
+    each: accounts
+    object: "{dn}"
+    class: account.no_password
+    weight: high
+    says: an account may have an empty password, whatever the rules of the domain say
+    want: no account with PASSWD_NOTREQD
+    fix: Clear the switch PASSWD_NOTREQD (32) in userAccountControl and set a new password.
+    breaks: A program that signs in with an empty password.
+    confirm: "ldapsearch -b BASE '(userAccountControl:1.2.840.113556.1.4.803:=32)' dn"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["userAccountControl: 512", "userAccountControl: 544"]}
+  AD-KRBTGT-OLD:
+    each: accounts
+    object: "{dn}"
+    class: kerberos.old_master_key
+    weight: high
+    says: the key with which the domain signs all tickets is old, so whoever copied it once still makes tickets for every account
+    want: a new password for krbtgt every 180 days
+    fix: "Change the password of krbtgt twice, with at least 10 hours between, with Microsoft's script New-KrbtgtKeys.ps1."
+    breaks: When both changes come too soon after each other, all tickets stop working and everybody has to sign in again.
+    confirm: "ldapsearch -b BASE '(sAMAccountName=krbtgt)' pwdLastSet"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["pwdLastSet: 134426822563645040", "pwdLastSet: 134100000000000000"]}
+    also:
+      - {"what": "a moment in the future", "change": {"accounts": ["pwdLastSet: 134426822563645040", "pwdLastSet: 135100000000000000"]}, "want": "not proved"}
+  AD-SID-HISTORY:
+    each: accounts
+    object: "{dn}"
+    class: account.hidden_group
+    weight: critical
+    says: an account carries the SID of a powerful group or of another account of this domain as a leftover, so it has those rights and is on no list
+    want: no SID of this domain and of no administrators in sIDHistory
+    fix: Find out who set it, then clear sIDHistory of the account.
+    breaks: Access that the account has only through the old SID.
+    confirm: "ldapsearch -b BASE '(sIDHistory=*)' sIDHistory"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["sAMAccountName: mara\n", "sAMAccountName: mara\nsIDHistory:: AQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmAAIAAA==\n"]}
+    also:
+      - {"what": "a SID from an older domain", "change": {"accounts": ["sAMAccountName: mara\n", "sAMAccountName: mara\nsIDHistory:: AQUAAAAAAAUVAAAABwAAAAgAAAAJAAAA3AUAAA==\n"]}, "want": "pass"}
+    may_miss: [accounts.a.sidhistory]
+  AD-UID-ZERO:
+    each: accounts
+    object: "{dn}"
+    class: account.root
+    weight: critical
+    says: the directory has an account with user number 0, so it is root on every Linux computer that uses the numbers of the directory
+    want: no account with uidNumber 0
+    fix: Find out who set the number, then remove it.
+    breaks: Programs and people that sign in under that name.
+    confirm: "ldapsearch -b BASE '(uidNumber=0)' dn"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["uidNumber: 2001", "uidNumber: 0"]}
+    may_miss: [accounts.a.uidnumber]
+  AD-ADMIN-ENDLESS:
+    each: admins
+    object: "{dn}"
+    class: admin.endless_password
+    weight: medium
+    says: the password of an administrator of the domain never ends
+    want: administrators change their password like everybody else
+    fix: "Clear \"Password never expires\" and set a new password."
+    breaks: A service or a task that runs under this account. It needs an account of its own.
+    confirm: "ldapsearch -b BASE '(&(adminCount=1)(userAccountControl:1.2.840.113556.1.4.803:=65536))' dn"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["userAccountControl: 512", "userAccountControl: 66048"]}
+    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-ADMIN-PROTECTED:
+    each: admins
+    object: "{dn}"
+    class: admin.not_protected
+    weight: medium
+    says: an administrator of the domain is not in Protected Users, so a computer where they sign in may keep something from which their identity can be stolen
+    want: every administrator but the first one, which is kept aside, is in Protected Users
+    fix: Put the account into the group Protected Users. Try it with one administrator first.
+    breaks: Signing in with NTLM, with RC4 keys or without contact to a domain controller, and delegation.
+    confirm: "ldapsearch -b BASE '(cn=Protected Users)' member"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"groups": ["sAMAccountName: Protected Users\nmember: CN=dana-adm,OU=Services,DC=corp,DC=example\n", "sAMAccountName: Protected Users\n"], "accounts": ["memberOf: CN=Protected Users,CN=Users,DC=corp,DC=example\n", ""]}
+    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-ADMIN-IDLE:
+    each: admins
+    object: "{dn}"
+    class: admin.unused
+    weight: medium
+    says: an administrator of the domain has not signed in for more than 90 days, and nobody notices when somebody else does
+    want: administrators that are needed
+    fix: Ask the owner, then switch the account off and take it out of the groups.
+    breaks: Nothing that ran in the last 90 days. Look for yearly tasks.
+    confirm: "ldapsearch -b BASE '(sAMAccountName=NAME)' lastLogonTimestamp"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"accounts": ["lastLogonTimestamp: 134426827902936090", "lastLogonTimestamp: 134300000000000000"]}
+    also:
+      - {"what": "never signed in", "change": {"accounts": ["lastLogonTimestamp: 134426827902936090\n", ""]}, "want": "fail"}
+    may_miss: [accounts.a.lastlogontimestamp, accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-OPERATORS:
+    each: groups
+    object: "{dn}"
+    class: admin.operators
+    weight: high
+    says: somebody is in a group of operators. Its members can take over the domain, although they do not look like administrators
+    want: empty groups Account, Server, Print and Backup Operators, Key Admins and Enterprise Key Admins
+    fix: Take everybody out and give the one right that they need, on the entries where they need it.
+    breaks: The work that these people did through the group.
+    confirm: "ldapsearch -b BASE '(sAMAccountName=Backup Operators)' member"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"groups": ["objectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n", "member: CN=jonas,OU=Staff,DC=corp,DC=example\nobjectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n"]}
+    also:
+      - {"what": "a group inside it", "change": {"groups": ["objectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n", "member: CN=helpdesk,OU=Groups,DC=corp,DC=example\nobjectSid:: AQIAAAAAAAUgAAAAJwIAAA==\n"]}, "want": "fail"}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-OPEN-READ:
+    each: groups
+    object: "{dn}"
+    class: directory.open_to_strangers
+    weight: medium
+    says: strangers without an account can read the directory, because Everyone or Anonymous is in Pre-Windows 2000 Compatible Access
+    want: neither Everyone nor Anonymous Logon in that group
+    fix: Take Everyone and Anonymous Logon out of the group.
+    breaks: Very old systems that ask without signing in.
+    confirm: "ldapsearch -b BASE '(sAMAccountName=Pre-Windows 2000 Compatible Access)' member"
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"groups": ["CN=S-1-5-11,", "CN=S-1-1-0,"]}
+    also:
+      - {"what": "Anonymous", "change": {"groups": ["CN=S-1-5-11,", "CN=S-1-5-7,"]}, "want": "fail"}
+    may_miss: [groups.a.member]
+  AD-PASSWORD-SHORT:
+    each: domain
+    object: "{dn}"
+    class: account.short_password
+    weight: medium
+    says: the rule for the whole domain accepts short passwords. Stricter rules for single groups are not visible to an ordinary account
+    want: 12 characters or more
+    fix: Set Minimum password length to 14 in the Default Domain Policy.
+    breaks: Nobody at once. The rule counts from the next change of each password.
+    confirm: ldapsearch -s base -b BASE minPwdLength
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"domain": ["minPwdLength: 14", "minPwdLength: 7"]}
+  AD-LOCKOUT:
+    each: domain
+    object: "{dn}"
+    class: account.lockout
+    weight: medium
+    says: the domain lets somebody try passwords as often as they like
+    want: a lock after 1 to 20 wrong passwords
+    fix: Set Account lockout threshold to 10 and its duration to 15 minutes.
+    breaks: Services with an old password lock their account.
+    confirm: ldapsearch -s base -b BASE lockoutThreshold
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"domain": ["lockoutThreshold: 10", "lockoutThreshold: 0"]}
+  AD-MACHINE-QUOTA:
+    each: domain
+    object: "{dn}"
+    class: directory.anybody_adds_computers
+    weight: medium
+    says: every account may add computers to the domain, and an own computer is what several takeovers need
+    want: ms-DS-MachineAccountQuota 0
+    fix: Set ms-DS-MachineAccountQuota to 0 and give the right to those who add computers.
+    breaks: People who joined their own computer to the domain.
+    confirm: ldapsearch -s base -b BASE ms-DS-MachineAccountQuota
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"domain": ["ms-DS-MachineAccountQuota: 0", "ms-DS-MachineAccountQuota: 10"]}
+  AD-COPY-HASHES:
+    each: domain
+    from: [accounts, groups]
+    object: "{dn}"
+    class: directory.copies_hashes
+    weight: critical
+    says: somebody who is no administrator may copy the password hashes of all accounts from a domain controller
+    want: only administrators and domain controllers have Replicating Directory Changes All
+    fix: Take Replicating Directory Changes and Replicating Directory Changes All from them on the entry of the domain.
+    breaks: Programs that copy the accounts to another directory. They get an account of their own that is guarded like an administrator.
+    confirm: dsacls BASE
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"domain": ["JvIBAAAFADgAAAEAAAEAAACt9jERB5zREfefAMBPwtzSAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBAIA", "JlUEAAAFADgAAAEAAAEAAACt9jERB5zREfefAMBPwtzSAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmVQQA"]}
+    also:
+      - {"what": "only the harmless half", "change": {"domain": ["JvIB", "JlUE"]}, "want": "pass"}
+      - {"what": "an account of an administrator", "change": {"domain": ["JvIBAAAFADgAAAEAAAEAAACt9jERB5zREfefAMBPwtzSAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBAIA", "JlAEAAAFADgAAAEAAAEAAACt9jERB5zREfefAMBPwtzSAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmUAQA"]}, "want": "pass"}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-DOMAIN-CHANGE:
+    each: domain
+    from: [accounts, groups]
+    object: "{dn}"
+    class: directory.domain_change
+    weight: critical
+    says: somebody who is no administrator may change the entry of the domain, and so give themselves every right in it
+    want: only administrators
+    fix: Take the named right from them on the entry of the domain.
+    breaks: Setup programs that use this right. Exchange once asked for it and no longer needs it.
+    confirm: dsacls BASE
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"domain": ["MCYAAgAA", "MCZVBAAA"]}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-ADMIN-CHANGE:
+    each: rights
+    from: [accounts, groups]
+    object: "{dn}"
+    class: admin.changed_by_others
+    weight: critical
+    says: somebody who is no administrator may change an administrator, a group of administrators or a domain controller, and so become one
+    want: only administrators may change them
+    fix: Take the named right from them on this entry. When it comes back within an hour, it stands on the entry AdminSDHolder.
+    breaks: Whoever looks after these accounts today without being an administrator.
+    confirm: "dsacls \"DN\""
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"rights": ["DwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAP8BDwABAQAAAAAABRIAAAAAABQA", "DwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCZVBAAAAAAUAP8BDwABAQAAAAAABRIAAAAAABQA"]}
+    also:
+      - {"what": "the account of an administrator", "change": {"rights": ["FAkyAAAAAAAkAP8BDwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAP8BDwABAQAAAAAABRIAAAAAABgA/wEPAAECAAAA", "FAkyAAAAAAAkAP8BDwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCZVBAAAAAAUAP8BDwABAQAAAAAABRIAAAAAABgA/wEPAAECAAAA"]}, "want": "fail"}
+      - {"what": "an ordinary group", "change": {"rights": ["Z8d8eTswJgACAAAAABQA", "Z8d8eTswJlUEAAAAABQA"]}, "want": "pass"}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-EVERYBODY-CHANGE:
+    each: rights
+    object: "{dn}"
+    class: directory.everybody_changes
+    weight: critical
+    says: every account may change this entry
+    want: nobody but its administrators
+    fix: Take the named right from this group on the entry.
+    breaks: People who changed the entry through this right. Name them one by one.
+    confirm: "dsacls \"DN\""
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"rights": ["XAkzAAAAAAAkAP8BDwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAP8BDwABAQAAAAAABRIAAAAAABgA/wEPAAEC", "XAkzAAAAAAAkAP8BDwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYBAgAAAAAUAP8BDwABAQAAAAAABRIAAAAAABgA/wEPAAEC"]}
+  AD-COMPUTER-TAKE:
+    each: rights
+    from: [accounts, groups]
+    object: "{dn}"
+    class: computer.takeover
+    weight: medium
+    says: a single account may write the entry of a computer, and can make itself administrator there
+    want: only groups of administrators may write it
+    fix: Give the entry to Domain Admins as its owner and remove the rights of the account. They often come from the person who added the computer.
+    breaks: That person can no longer join the same computer again.
+    confirm: "dsacls \"DN\""
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"rights": ["fHk7MCYAAgAAAAAY", "fHk7MCZPBAAAAAAY"]}
+    also:
+      - {"what": "a group that looks after computers", "change": {"rights": ["fHk7MCYAAgAAAAAY", "fHk7MCZVBAAAAAAY"]}, "want": "pass"}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-POLICY-CHANGE:
+    each: rights
+    from: [accounts, groups]
+    object: "{dn}"
+    class: policy.changed_by_others
+    weight: high
+    says: somebody who is no administrator of the domain may change a group policy, and so start programs on every computer that follows it
+    want: only administrators, or a small group that looks after exactly these computers
+    fix: Take Edit settings from them in the Group Policy Management Console under Delegation.
+    breaks: Whoever looks after this policy today.
+    confirm: "dsacls \"DN\""
+    tried: {on: Samba 4.19.5 as domain controller, grade: real, date: 2026-12-25}
+    broken_by: {"rights": ["fHk7MCYAAgAAAAIk", "fHk7MCZVBAAAAAIk"]}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
+  AD-LAPS:
+    each: root
+    from: [accounts, laps]
+    excused_by: [laps]
+    object: "LAPS"
+    class: computer.shared_admin_password
+    weight: medium
+    says: computers show no sign that their local administrator password is changed by LAPS, so one stolen password may open many
+    want: every Windows computer has a password of its own that LAPS changes
+    fix: Switch Windows LAPS on by group policy (Configure password backup directory), first for a few computers.
+    breaks: People who know the old local password.
+    confirm: "ldapsearch -b BASE '(msLAPS-PasswordExpirationTime=*)' dn"
+    tried: {on: Samba 4.19.5 as domain controller without the schema of LAPS, grade: example, date: 2026-12-25}
+    broken_by: {"laps": ["dn: CN=ws1,", "dn: CN=ws9,"]}
+    may_miss: [accounts.a.operatingsystem]
+  AD-TRUST-SID:
+    each: trusts
+    empty: na
+    object: "{dn}"
+    class: trust.unfiltered
+    weight: high
+    says: the domain believes everything that another organization says about its people, so an administrator there can become one here
+    want: SID filtering on, and no delegation of tickets over the trust
+    fix: "netdom trust THIS /domain:OTHER /quarantine:yes for one domain, or /enablesidhistory:no for a forest, and /enabletgtdelegation:no."
+    breaks: People from there who still have access through SIDs of an older domain.
+    confirm: "ldapsearch -b BASE '(objectClass=trustedDomain)' trustAttributes trustDirection"
+    tried: {on: Samba 4.19.5 as domain controller with a trust put in by hand, grade: example, date: 2026-12-25}
+    broken_by: {"trusts": ["trustAttributes: 4", "trustAttributes: 0"]}
+    also:
+      - {"what": "a forest, which filters by itself", "change": {"trusts": ["trustAttributes: 4", "trustAttributes: 8"]}, "want": "pass"}
+      - {"what": "a forest with old SIDs let in", "change": {"trusts": ["trustAttributes: 4", "trustAttributes: 72"]}, "want": "fail"}
+      - {"what": "tickets are passed on", "change": {"trusts": ["trustAttributes: 4", "trustAttributes: 2056"]}, "want": "fail"}
+      - {"what": "only this domain is trusted there", "change": {"trusts": ["trustDirection: 2", "trustDirection: 1"]}, "want": "does not apply"}
+  AD-CERT-NAME:
+    each: templates
+    from: [authorities, accounts, groups]
+    empty: na
+    object: "{dn}"
+    class: certificate.any_name
+    weight: critical
+    says: ordinary accounts can ask for a certificate in the name of anybody, also of an administrator, and sign in with it
+    want: the directory gives the name, or an administrator agrees to each request
+    fix: "Under Subject Name choose \"Build from this Active Directory information\", or under Issuance Requirements \"CA certificate manager approval\"."
+    breaks: "Requests for other names, such as those of web servers. They need an administrator's yes."
+    confirm: certutil -v -template NAME
+    tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
+    broken_by: {"templates": ["msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: -2113929216", "msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: 1"]}
+    also:
+      - {"what": "an administrator has to agree", "change": {"templates": ["msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: -2113929216", "msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 43\nmsPKI-Certificate-Name-Flag: 1"]}, "want": "pass"}
+      - {"what": "no authority offers it", "change": {"templates": ["msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: -2113929216", "msPKI-RA-Signature: 0\nmsPKI-Enrollment-Flag: 41\nmsPKI-Certificate-Name-Flag: 1"], "authorities": ["certificateTemplates: StaffWebAccess\n", ""]}, "want": "pass"}
+    may_miss: [accounts.a.memberof, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
+  AD-CERT-ANY:
+    each: templates
+    from: [authorities, accounts, groups]
+    empty: na
+    object: "{dn}"
+    class: certificate.any_purpose
+    weight: high
+    says: ordinary accounts get certificates that are good for every purpose
+    want: a list of purposes
+    fix: Name the purposes under Application Policies and take Any Purpose out.
+    breaks: Uses of these certificates that are not on the new list.
+    confirm: certutil -v -template NAME
+    tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
+    broken_by: {"templates": ["pKIExtendedKeyUsage: 1.3.6.1.5.5.7.3.2\n", "pKIExtendedKeyUsage: 2.5.29.37.0\n"]}
+    may_miss: [accounts.a.memberof, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
+  AD-CERT-AGENT:
+    each: templates
+    from: [authorities, accounts, groups]
+    empty: na
+    object: "{dn}"
+    class: certificate.agent
+    weight: critical
+    says: ordinary accounts get certificates of an enrollment agent, who asks for certificates in the name of others
+    want: only those who hand out smart cards may ask, and an administrator agrees
+    fix: Take the right to enroll from everybody but the people who hand out cards, and switch approval on.
+    breaks: Whoever used this template without being named.
+    confirm: certutil -v -template NAME
+    tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
+    broken_by: {"templates": ["pKIExtendedKeyUsage: 1.3.6.1.5.5.7.3.2\n", "pKIExtendedKeyUsage: 1.3.6.1.4.1.311.20.2.1\n"]}
+    may_miss: [accounts.a.memberof, authorities.a.certificatetemplates, groups.a.member, groups.a.memberof, templates.a.mspki-certificate-application-policy, templates.a.pkiextendedkeyusage]
+  AD-CERT-CHANGE:
+    each: templates
+    from: [accounts, groups]
+    empty: na
+    object: "{dn}"
+    class: certificate.template_changed
+    weight: critical
+    says: somebody who is no administrator may change a certificate template, and so make it one that lets them be anybody
+    want: only administrators may write templates
+    fix: Take Write, Change permissions and ownership of the template from them.
+    breaks: Whoever looks after this template today.
+    confirm: certutil -v -template NAME
+    tried: {on: Samba 4.19.5 as domain controller with certificate templates put in by hand, grade: example, date: 2026-12-25}
+    broken_by: {"templates": ["lBQAAAAwAAAAAAAAAEwAAAABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYHAgAAAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBwIAAAQAnAAEAAAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYHAgAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAJQAAgABAQAAAAAABQsAAAAFADgAAAEAAAEAAABoyRAO+3jSEZDUAMBPedxVAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmAQIA", "lBQAAAAwAAAAAAAAAEwAAAABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYHAgAAAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmBwIAAAQAnAAEAAAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCZVBAAAAAAkAP8ADwABBQAAAAAABRUAAACXAI8JlGfHfHk7MCYAAgAAAAAUAJQAAgABAQAAAAAABQsAAAAFADgAAAEAAAEAAABoyRAO+3jSEZDUAMBPedxVAQUAAAAAAAUVAAAAlwCPCZRnx3x5OzAmAQIA"]}
+    may_miss: [accounts.a.memberof, groups.a.member, groups.a.memberof]
