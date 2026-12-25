@@ -20,7 +20,7 @@ from usvaf.manifest import load
 from usvaf.reach import answer
 from usvaf.reach.names import Computers
 from usvaf.reach.tables import Tables
-from usvaf.transports import SignInFailed, Way
+from usvaf.transports import NotReached, SignInFailed, Way
 from usvaf.transports.aws import LINE, NEVER, Aws
 
 FOLDER = Path(__file__).resolve().parent.parent / "checks" / "aws"
@@ -337,6 +337,9 @@ def test_a_service_that_a_region_does_not_have(monkeypatch):
     monkeypatch.setattr(botocore.client.BaseClient, "_make_api_call", nobody)
     link = Aws(Way("iam.example", "127.0.0.1", 443, ADAPTER, {"kind": "aws", "access_key": "AKIAEXAMPLE", "secret_key": "practice-only"}))
     question = ADAPTER.questions["fsx"]
+    with pytest.raises(NotReached):
+        link.ask(question, "fsx@eu-central-1 DescribeFileSystems {}")      # the first question of all: there is no way out of here
+    link._reached = True
     without = next(r for r in MAKER.get_available_regions("ec2") if r not in MAKER.get_available_regions("fsx"))
     assert link.ask(question, f"fsx@{without} DescribeFileSystems {{}}")["state"] == "absent"
     assert link.ask(question, "fsx@eu-central-1 DescribeFileSystems {}")["state"] == "failed", "it is offered there, so silence is no proof"

@@ -4,7 +4,7 @@ for: [aws-account]
 over: aws
 sign_in: [aws]
 pages: none                                   # said for each list; a test compares it with the maker's own description
-calm: {per_second: 10, seconds: 60}
+calm: {per_second: 10, seconds: 60, stop_after: 40}      # one question that fails in every region must not end all others
 notes: |
   One target is one account: `classes: [aws-account]`, `at: iam.amazonaws.com`. A question is `service@region Operation {parameters}`. All regions that are
   switched on come from `regions`, and every regional list is asked once for each. A region that refuses is a gap: a fault found elsewhere still counts, but nothing
