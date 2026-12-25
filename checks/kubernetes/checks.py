@@ -32,7 +32,7 @@ TOKEN_LIES_IN = "/var/run/secrets/kubernetes.io/serviceaccount"
 ONLY_LOGS = re.compile(r"/var/log(/.*)?")
 # Volumes that are no folder of a file server: disks for one node at a time, and what the cluster itself puts into a pod.
 DISKS = {"ebs.csi.aws.com", "pd.csi.storage.gke.io", "disk.csi.azure.com", "rbd.csi.ceph.com", "driver.longhorn.io", "csi.vsphere.vmware.com", "iscsi", "fc", "rbd", "awsElasticBlockStore", "gcePersistentDisk", "azureDisk", "cinder", "vsphereVolume"}
-FROM_THE_CLUSTER = {"configMap", "secret", "emptyDir", "projected", "downwardAPI", "ephemeral", "image", "gitRepo"}
+FROM_THE_CLUSTER = {"configMap", "secret", "emptyDir", "projected", "downwardAPI", "image", "gitRepo"}
 ABOUT_A_VOLUME = {"accessModes", "capacity", "claimRef", "mountOptions", "nodeAffinity", "persistentVolumeReclaimPolicy", "storageClassName", "volumeAttributesClassName", "volumeMode"}
 DASHBOARD = re.compile(r"dashboard|headlamp|kubeview|octant|weave-?scope", re.I)
 OTHER_NETWORK_RULES = {"cilium.io", "crd.projectcalico.org", "projectcalico.org", "policy.networking.k8s.io"}
@@ -99,7 +99,7 @@ def read_pods(raw: str) -> list[dict]:
         programs = [_container(c, user) for part in ("containers", "initContainers", "ephemeralContainers") for c in _get(spec, part, [])]
         out.append({**_base(one), "workload": workload, "node": _get(spec, "nodeName", ""), "account": _get(spec, "serviceAccountName", "") or "default", "token": _token(spec),
                     "over": _get(one, "status.phase", "") in ("Succeeded", "Failed"), "labels": _pairs(labels), "host_network": _get(spec, "hostNetwork", False), "host_pid": _get(spec, "hostPID", False), "host_ipc": _get(spec, "hostIPC", False),
-                    "own_users": spec.get("hostUsers") is False, "containers": programs, "volumes": [_volume(v) for v in _get(spec, "volumes", [])]})
+                    "own_users": spec.get("hostUsers") is False, "containers": programs, "volumes": [_volume(v, meta["name"]) for v in _get(spec, "volumes", [])]})
     return out
 
 
@@ -123,8 +123,11 @@ def _container(one: dict, user: str) -> dict:
             "mounts": [{"volume": m["name"], "inside": _get(m, "subPath", "") or _get(m, "subPathExpr", ""), "read_only": _get(m, "readOnly", False)} for m in _get(one, "volumeMounts", [])]}
 
 
-def _volume(one: dict) -> dict:
+def _volume(one: dict, pod: str = "") -> dict:
+    """A pod may have a claim made for itself (`ephemeral`). The cluster names it after the pod and the volume."""
     kind = next((name for name in one if name != "name"), "emptyDir")
+    if kind == "ephemeral":
+        one = {"name": one["name"], (kind := "persistentVolumeClaim"): {"claimName": f"{pod}-{one['name']}"}}
     what = one.get(kind) or {}
     server, path = _of_driver(what) if kind == "csi" else (str(what.get("server", "")), str(what.get("path", "")))
     return {"name": one["name"], "kind": kind, "driver": str(what.get("driver", "")), "server": server, "path": path, "claim": str(what.get("claimName", "")), "options": [], "nodes": []}
@@ -584,7 +587,7 @@ def _open_in(pod, see) -> tuple[bool, list[str], bool, str]:
                 hits = hits or bool(RULES_THE_NODE.fullmatch(volume["path"])) and not ONLY_LOGS.fullmatch(volume["path"]) and not mount["read_only"]
             elif volume["kind"] == "persistentVolumeClaim":
                 claim = claims.get(f"{pod['namespace']}/{volume['claim']}")
-                found, why = _behind(claim, pod["node"]) if claim else ([], "")
+                found, why = _behind(claim, pod["node"]) if claim else ([], f"{pod['name']} has the claim {volume['claim']} open, and no volume says that it belongs to it" if pod["node"] else "")
             else:
                 found, why = _behind(volume, pod["node"])
             inside = mount["inside"] if "$" not in mount["inside"] else ""

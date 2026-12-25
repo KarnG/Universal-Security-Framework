@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import re
+import time
 
 import pytest
 import test_hypervisor as hypervisor
 import test_network as network
 import test_windows as windows
 from test_aws import CODE
-from test_kube import GROUP, STARTS, facts_of, names, office
+from test_kube import EXEC, GROUP, LOOKS, STARTS, facts_of, names, office
+from test_storage import CHECKS
 
 from usvaf.configs import Mask, lets_everybody
+from usvaf.judging import functions_of
 from usvaf.reach.names import Computers
 from usvaf.reach.tables import Tables
 from usvaf.readers import Odd
@@ -184,3 +187,30 @@ def test_the_windows_script_opens_no_path_on_another_computer():
     script = (network.CHECKS.parent / "scripts" / "windows-evidence.ps1").read_text(encoding="utf-8")
     pattern = re.search(r"if \(\$Path -match '([^']+)'\)", script)[1]
     assert all(re.search(pattern, path) for path in ("\\\\files\\x", "//files/x", "\\/files\\x", "\\??\\UNC\\files\\x", "\\\\?\\UNC\\files\\x")) and not re.search(pattern, "C:\\Windows")
+
+
+ROOT_IN_REPORT = ('"image":"registry.example/report:1.0"', '"image":"registry.example/report:1.0","securityContext":{"runAsUser":0}')
+INSIDE = {"bindings": [LOOKS], "roles": [EXEC]}      # interns may open a shell in the pod of beta
+
+
+@pytest.mark.parametrize("change", [
+    {"pods": [ROOT_IN_REPORT], "volumes": [('"namespace":"beta","name":"files"', '"namespace":"beta","name":"older"')]},
+    {"pods": [ROOT_IN_REPORT, ('"volumes":[{"name":"files","persistentVolumeClaim":{"claimName":"files"}},{"name":"kube', '"volumes":[{"name":"files","ephemeral":{"volumeClaimTemplate":{"spec":{}}}},{"name":"kube')]}])
+def test_a_folder_that_a_pod_has_open_and_nobody_can_name_is_a_question(change):
+    """The pod runs with a folder, but none of the volumes says that it belongs to it."""
+    said = office({**INSIDE, **change}, "beta")
+    assert names(said["possible"]) == ["jonas"], said
+
+
+def test_a_folder_that_a_pod_makes_for_itself_is_followed_to_its_volume():
+    own = [('"volumes":[{"name":"files","persistentVolumeClaim":{"claimName":"files"}},{"name":"kube', '"volumes":[{"name":"files","ephemeral":{"volumeClaimTemplate":{"spec":{}}}},{"name":"kube')]
+    said = office({**INSIDE, "pods": [ROOT_IN_REPORT, *own], "volumes": [('"namespace":"beta","name":"files"', '"namespace":"beta","name":"report-0-files"')]}, "beta")
+    assert names(said["people"]) == ["jonas"], said
+
+
+def test_a_long_release_number_does_not_hold_up_the_judge():
+    long = "25.05.1" + "a" * 26 + "!"
+    begun = time.monotonic()
+    with pytest.raises(NotProved):
+        functions_of((CHECKS / "slurm" / "checks.py").read_text())["slurm_version"]({"SLURM_VERSION": long}, None)
+    assert time.monotonic() - begun < 1
