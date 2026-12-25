@@ -125,6 +125,9 @@ a switch; any other `ask` is a key of `answers` in a collection that a script wr
 `ways` says which questions show a kind of way: `nfs: [volumes, policies]`. An empty list means that the product has no such way at all
 (`sudo_keys: []`: nobody gets a shell there). A kind that is not named counts as not asked.
 
+`pages: {rows:, count:, number: page}` is for a product that numbers its pages and says how many rows there are: the next one is asked
+with `&page=2`, and an empty object where the list would stand means that there is none.
+
 ## Facts for `reach`
 
 The tables and their fields are in `usvaf/reach/facts.yaml`. A row that could not be read completely carries
