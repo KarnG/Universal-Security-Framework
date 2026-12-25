@@ -21,6 +21,14 @@ def test_invented_companies(seed):
         assert not set(said["people"]) - right, "somebody was named who cannot reach it"
 
 
+def test_the_invented_companies_have_windows_servers_that_matter():
+    """Without people who get in, and without people whom only a denial stops, the comparison would prove nothing about access lists."""
+    worlds = [company.some_world(seed) for seed in range(60)]
+    ours = [w for w in worlds if w.windows]
+    assert len(ours) > 20 and sum(bool(company.truth(w)["pay"]) for w in ours) > 10
+    assert any(not e.allow for w in ours for rows in w.windows["win01"].folders.values() for e in rows)
+
+
 def small(**more):
     """One file server with one folder, open to the group staff, and three people."""
     facts = {

@@ -618,13 +618,17 @@ class Names:
             self._cache[key] = Some(sure & self.real, maybe, tuple(open_))
         return self._cache[key]
 
-    def group_named(self, realm: str, name: str, look: Look = NOW) -> Some:
+    def _sids_only(self, realm: str) -> bool:
+        """Windows compares SIDs. The number that a group has for Unix means nothing to it."""
+        return realm.startswith("host:") and bool(self.computers.rows.get(realm[5:], {}).get("two_lists"))
+
+    def group_named(self, realm: str, name: str, look: Look = NOW, windows: bool = False) -> Some:
         """As sshd and sudo see it: the names of all groups that a person carries, the first group included."""
         parts = [self.members((r, name), look) for r in self.order(realm) if (r, name) in self.direct]
         parts = [self._swapped(p, realm) for p in parts]
         if not parts:
             return Some(0, self.all, (Question(f"Who is in the group {name}? It was not read.", realm),))
-        gids = {g for r in self.order(realm) for g in self.gids.get((r, name), ())}
+        gids = set() if windows or self._sids_only(realm) else {g for r in self.order(realm) for g in self.gids.get((r, name), ())}
         parts += [self.with_gid(realm, g, look) for g in gids]
         return Some(self._join(p.sure for p in parts), self._join(p.maybe for p in parts), tuple(dict.fromkeys(q for p in parts for q in p.open)))
 
@@ -634,13 +638,14 @@ class Names:
             return Some(self.real, self.all)
         if kind == "number":
             return self._numbered(realm, who, look)
+        windows = self._sids_only(realm)
         realm, name, known = self._by_sid(realm, who)
         kind = known or kind
         if kind == "group":
-            return self.group_named(realm, name, look)
+            return self.group_named(realm, name, look, windows)
         if kind == "either":
             if self.group(realm, name):
-                return self.group_named(realm, name, look)
+                return self.group_named(realm, name, look, windows)
             kind = "account" if any(name in self.account.get(r, ()) for r in self.order(realm)) else ""
         if kind != "account":
             return Some(0, self.all, (Question(f"What does {who} mean here?", realm),))
