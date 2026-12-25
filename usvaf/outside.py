@@ -127,3 +127,14 @@ def summary(seen: dict) -> list[dict]:
             what = " ".join(str(fields[key]) for key in ("product", "version") if isinstance(fields.get(key), str))
             out.append({"port": row["port"], "service": plain(found.get("service") or CALM.get(row["port"], "unknown"), 40), "says": plain(what, 120)})
     return out
+
+
+def closed(seen: dict) -> list[list[int]]:
+    """The ports that said no, as [first, last]. A port that said nothing is not among them: that can be a firewall."""
+    out: list[list[int]] = []
+    for port in sorted(row["port"] for row in seen["ports"] if row["state"] == "closed"):
+        if out and out[-1][1] == port - 1:
+            out[-1][1] = port
+        else:
+            out.append([port, port])
+    return out

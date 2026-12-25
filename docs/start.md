@@ -160,7 +160,7 @@ One small server takes about 20 seconds. The end of the output names the report,
 | fewer ports and the short questions | `usvaf scan --depth fast` |
 | all ports and testssl.sh | `usvaf scan --depth deep`. The approval has to allow it: end the old one, and say `--depth deep` in the new one |
 
-Test one system before you test a hundred. Four are asked at the same time.
+Before the first scan of real systems go through [sign-off.md](sign-off.md). Test one system before you test a hundred. Four are asked at the same time.
 Tell the people who watch your network before you begin: open ports are tried one by one, and that looks like an attack.
 
 | Exit code | Meaning |
@@ -204,8 +204,12 @@ usvaf=$HOME/.local/bin/usvaf
 "$usvaf" admin lists
 "$usvaf" --passphrase-fd 3 scan 3< "$HOME/.usvaf-passphrase"
 code=$?
+"$usvaf" report --since
 [ "$code" -le 1 ] || { echo "usvaf ended with $code" >&2; exit "$code"; }
 ```
+
+The line with `--since` writes what is new, what is repaired and who came or left since the run before. In the first week it only says that there is nothing to compare.
+For a SIEM or Prometheus add one of the lines from [report.md](report.md#for-a-siem-events) there.
 
 Make it executable with `chmod 700 ~/bin/usvaf-weekly` and run it once by hand. Then choose one of three ways.
 

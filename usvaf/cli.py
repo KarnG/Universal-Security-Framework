@@ -1,7 +1,7 @@
 """usvaf: what is weak, what lies open, and who can reach your data. Read-only.
 
   usvaf scan [NAME ...]      check the approved systems, one page at the end
-  usvaf report [RUN]         the last page again
+  usvaf report [RUN]         the last page again, --since RUN: what changed
   usvaf accept KEY           accept a risk, with a reason and an end
 
 First steps: usvaf target add, usvaf approve, usvaf credential add, usvaf doctor.
@@ -21,10 +21,14 @@ from .config import MAY, Config, Target
 from .gateway import Gateway, port_of
 from .keys import open_log, signer
 from .leaks import homes, script
-from .report import page, words
+from .report import change_words, compare, events, metrics, page, standard_page, standards, words
 from .report.words import counted
 from .util import Denied, UsvafError, iso, now, plain, write_private
 from .vault import Vault, ask_passphrase
+
+
+BEFORE = "the run before"        # --since without a name
+MOST_RUNS = 200                  # so many older results say what was open before
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -49,6 +53,11 @@ def _parser() -> argparse.ArgumentParser:
     report = verbs.add_parser("report", help="show the last result")
     report.add_argument("run", nargs="?")
     report.add_argument("--json", action="store_true")
+    form = report.add_mutually_exclusive_group()
+    form.add_argument("--since", nargs="?", const=BEFORE, metavar="RUN", help="what changed since this run: new, repaired, still there, and what nobody can say any more. Without a name: since the run before")
+    form.add_argument("--standard", choices=standards.NAMES, help="the evidence sorted by the requirements of a standard. No certification")
+    form.add_argument("--events", action="store_true", help="for a SIEM: one JSON object for each finding and system, one per line")
+    form.add_argument("--metrics", action="store_true", help="for Prometheus: numbers in its text format, for the textfile collector")
 
     bring = verbs.add_parser("import", help="add the result file of another scanner to the report: Nessus, Trivy, OpenSCAP, SARIF and nine more")
     bring.add_argument("files", nargs="*", metavar="FILE")
@@ -254,23 +263,61 @@ def _results(home: Path) -> list[Path]:
     return sorted((home / "results").glob("*/result.json"))
 
 
+def _load(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise UsvafError("result", f"{path} cannot be read: {type(error).__name__}") from None
+
+
 def _read(home: Path, run: str | None) -> dict:
     found = [path for path in _results(home) if not run or path.parent.name == run]
     if not found:
-        raise UsvafError("no_result", "there is no result yet. Start with: usvaf scan")
-    result = json.loads(found[-1].read_text(encoding="utf-8"))
+        raise UsvafError("no_result", f"there is no result {run}. RUN is the name of a folder in {home / 'results'}" if run and _results(home) else "there is no result yet. Start with: usvaf scan")
+    result = _load(found[-1])
     return result if run else imports.join(result, home, config.load(home))        # what was imported since then belongs to the last one
+
+
+def _older(home: Path, result: dict) -> list[Path]:
+    """The results before this one, oldest first."""
+    return [path for path in _results(home) if path.parent.name < result["run"]]
 
 
 def _report(given: argparse.Namespace, home: Path) -> int:
     config.guard(home)
+    try:
+        return _show(given, home)
+    except KeyError as error:       # the form of a result can change from release to release
+        raise UsvafError("other_release", f"one of these results was written by another release and has no {error}. Scan once more, and compare from then on") from None
+
+
+def _show(given: argparse.Namespace, home: Path) -> int:
     result = _read(home, given.run)
-    if given.json:
-        print(json.dumps(result, indent=1, ensure_ascii=False))
+    folder = home / "results" / result["run"]
+    if given.metrics:
+        print(metrics(result), end="")
         return 0
-    path = home / "results" / result["run"] / "report.html"
-    write_private(path, page(result))
-    print("\n".join(words(result)) + f"\n\nReport: {path}")
+    if given.events:
+        older = [{**_load(path), "reach": None} for path in _older(home, result)[-MOST_RUNS:]]
+        print("\n".join(events([*older, result])))
+        return 0
+    if given.standard:
+        known = {(adapter.name, name): check["class"] for adapter in _products(home).values() for name, check in adapter.checks.items()}
+        found = standards.evidence(result, given.standard, known)
+        path, html, lines = folder / f"standard-{given.standard}.html", standard_page(found), standards.words(found)
+    elif given.since:
+        before = _older(home, result)
+        if given.since == BEFORE and not before:
+            raise UsvafError("no_result", f"there is no result before {result['run']}, so there is nothing to compare")
+        found = compare(_load(before[-1]) if given.since == BEFORE else _read(home, given.since), result)
+        path, html, lines = folder / f"since-{found['old']['run']}.html", page(result, found), change_words(found)
+    else:
+        found, path, html, lines = result, folder / "report.html", page(result), words(result)
+    if given.json:
+        print(json.dumps(found, indent=1, ensure_ascii=False))
+        return 0
+    write_private(path, html)
+    print("\n".join("  " * line.startswith("  ") + plain(line, 500) if not given.standard else line for line in lines) + f"\n\nReport: {path}")
     return 0
 
 
