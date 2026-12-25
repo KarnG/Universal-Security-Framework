@@ -19,6 +19,9 @@ ask:
   settings:  {ask: "grep -hE '^[[:space:]]*(\\[|[a-z-]+[[:space:]]*=)' <file>", as: settings, root: true, each: found, most: 300}
   passwords: {ask: "ls -ldn <folder>/passwd", as: listing, root: true, each: found, most: 300, none_if: No such file or directory}
 
+facts:
+  open: {each: settings, from: [servers]}
+
 checks:
   SVN-ANONYMOUS:
     each: settings
@@ -31,7 +34,6 @@ checks:
     breaks: Scripts and build servers that fetch without an account.
     confirm: svn ls svn://SERVER/REPOSITORY --non-interactive --no-auth-cache
     empty: na
-    opens: data
     tried: {on: Subversion 1.14.3, grade: real, date: 2026-12-25}
     broken_by: {settings: ["anon-access = none\n", ""]}
     also:

@@ -68,7 +68,7 @@ checks:
     weight: high
     says: the network reaches the web interface of lmadmin, and whoever gets in there administers every licence
     want: lmadmin listens only on this server, or a firewall lets nobody but the administrators through
-    fix: Allow its port only from the computers of the administrators, or use lmgrd, which has no web interface. Change the first password of its account admin.
+    fix: Allow its port only from the computers of the administrators, or use lmgrd, which has no web interface. Up to release 11.19.11 a stranger gets in with a password that is built in (CVE-2026-19572), so changing passwords is not enough.
     breaks: People who look at the state of the licences in a browser.
     confirm: ss -ltnp | grep lmadmin
     empty: na

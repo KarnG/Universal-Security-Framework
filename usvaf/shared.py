@@ -57,6 +57,6 @@ def listening(raw: str) -> list[dict]:
         words = line.split()
         if len(words) < 5 or words[0] != "LISTEN" or not (at := re.fullmatch(r"(.+):(\d+)", words[3])):
             raise Odd("a line that is no open port")
-        address = at[1].strip("[]").partition("%")[0]
+        address = at[1].partition("%")[0].strip("[]")
         out.append({"at": words[3], "port": int(at[2]), "programs": sorted(set(re.findall(r'\("([^"]*)",pid=', line))), "only_here": address not in ("*", "::", "0.0.0.0") and ipaddress.ip_address(address.removeprefix("::ffff:")).is_loopback})
     return out

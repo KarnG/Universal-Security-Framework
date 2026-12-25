@@ -61,7 +61,7 @@ checks:
     weight: high
     says: the network reaches the web interface of RLM. Its first account is admin with the password admin, until somebody signs in and changes it
     want: "`-nows`, or a firewall that lets nobody but the administrators through"
-    fix: Add -nows to the start line, or allow this port only from the computers of the administrators. Change the password of admin.
+    fix: Add -nows to the start line, or allow this port only from the computers of the administrators. Change the password of admin, and update to 18.1, because older ones have holes that need no login (CVE-2026-119226).
     breaks: People who look at the state of the licences in a browser.
     confirm: ss -ltnp | grep rlm
     empty: na

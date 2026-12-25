@@ -29,6 +29,26 @@ def read_marked(raw: str) -> list[dict]:
     return [{"repository": folder} for folder, _, name in found if name == "git-daemon-export-ok"]
 
 
+def _open(see, place: str, seen: str) -> dict | None:
+    ports = [port for port in see.all("listening") if "git-daemon" in port["programs"]]
+    if ports and all(port["only_here"] for port in ports):
+        return None
+    return {"host": see.one("target")["name"], "port": ports[0]["port"] if ports else 9418, "service": "git daemon", "gives": "data", "seen": seen, "places": [place]}
+
+
+def fact_open(row, see) -> dict | None:
+    """Whoever reaches the port has the whole repository, whatever the rights of its folder say."""
+    return _open(see, row["repository"], "git-daemon-export-ok")
+
+
+def fact_open_all(row, see) -> dict | None:
+    if "--export-all" not in row["options"]:
+        return None
+    if not row["root"].startswith("/"):
+        raise NotProved("it hands out more than one folder")
+    return _open(see, row["root"], "--export-all")
+
+
 def gitd_open(row, see) -> Judged:
     ports = [port for port in see.all("listening") if "git-daemon" in port["programs"]]
     if not ports:

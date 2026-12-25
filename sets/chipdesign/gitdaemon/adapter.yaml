@@ -18,6 +18,10 @@ ask:
   marked:    {ask: "find <root> -maxdepth 4 -name objects -prune -o -type f -name 'git-daemon-export*' -printf '%p\\n'", as: marked, root: true, each: servers, where: root, most: 20}
   listening: {ask: ss -H -l -t -n -p, as: listening, root: true}
 
+facts:
+  open: {each: marked, from: [listening]}
+  open.all: {each: servers, from: [listening]}
+
 checks:
   GITD-OPEN:
     each: marked
@@ -31,7 +35,6 @@ checks:
     breaks: Scripts and build servers that fetch over git://.
     confirm: git ls-remote git://SERVER/REPOSITORY
     empty: na
-    opens: data
     tried: {on: git 2.43.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
     broken_by: {listening: ["127.0.0.1:9418", "0.0.0.0:9418"]}
   GITD-ALL:

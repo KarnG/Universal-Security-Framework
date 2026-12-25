@@ -17,7 +17,8 @@ def read_servers(raw: str) -> list[dict]:
         if words[0].rpartition("/")[2] != "svnserve":
             raise Odd("a line that is no svnserve")
         root = next((value for sign, value in zip(words, words[1:]) if sign in ("-r", "--root")), None) or next((word[7:] for word in words if word.startswith("--root=")), None)
-        out.append({"root": root or "without -r"})
+        port = next((value for sign, value in zip(words, words[1:]) if sign == "--listen-port"), None) or next((word[14:] for word in words if word.startswith("--listen-port=")), "3690")
+        out.append({"root": root or "without -r", "port": int(port)})
     return out
 
 
@@ -50,6 +51,14 @@ def read_settings(raw: str) -> list[dict]:
     if not part:
         raise Odd("a file without [general]")
     return [out]
+
+
+def fact_open(row, see) -> dict | None:
+    """Whoever reaches the port has the whole repository, whatever the rights of its folder say."""
+    if row["anon"] == "none":
+        return None
+    ports = {server["port"] for server in see.all("servers")}
+    return {"host": see.one("target")["name"], "port": min(ports), "service": "svnserve", "gives": "data", "seen": f"anon-access = {row['anon']}", "places": [row["asked_for.repository"]]}
 
 
 def svn_anonymous(row, see) -> Judged:
