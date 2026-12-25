@@ -482,14 +482,18 @@ class Names:
         return Some(owner & group.sure, owner | group.maybe, (Question(f"Is {who} the number of an account or of a group?", realm),))
 
     def _by_sid(self, realm: str, who: str) -> tuple[str, str, str]:
-        """SMB compares SIDs. Names appear as DOMAIN\\NAME or NAME@DOMAIN."""
+        """SMB compares SIDs. Names appear as DOMAIN\\NAME or NAME@DOMAIN, and Windows does not care about capital letters in them."""
         if who.upper() in self.sid:
             kind, realm, name = self.sid[who.upper()]
             return realm, name, kind
-        if "\\" in who:
-            return realm, who.rpartition("\\")[2], ""
-        found = any(who in self.account.get(r, ()) or (r, who) in self.direct for r in self.order(realm))
-        return realm, who.partition("@")[0] if "@" in who and not found else who, ""
+
+        def known(name: str) -> bool:
+            return any(name in self.account.get(r, ()) or (r, name) in self.direct for r in self.order(realm))
+
+        if "\\" not in who and ("@" not in who or known(who)):
+            return realm, who, ""
+        name = who.rpartition("\\")[2] if "\\" in who else who.partition("@")[0]
+        return realm, name.lower() if known(name.lower()) and not known(name) else name, ""
 
     def list(self, bits: int) -> list[str]:
         return sorted({p.label for i, p in enumerate(self.people) if bits >> i & 1})
