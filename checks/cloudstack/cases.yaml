@@ -1,0 +1,76 @@
+# A healthy cloud in the form of the source of CloudStack 4.22.2 (api/response and ApiResponseSerializer), with invented names. No real one has answered yet.
+target: {name: cloud1}
+healthy:
+  version: |
+    {"listcapabilitiesresponse": {"capability": {"securitygroupsenabled": true, "dynamicrolesenabled": true, "cloudstackversion": "4.22.2.0", "userpublictemplateenabled": true, "apilimitinterval": 1}}}
+  root: |
+    {"listdomainsresponse": {"count": 1, "domain": [{"id": "d1", "name": "ROOT", "level": 0, "haschild": true, "path": "ROOT", "state": "Active"}]}}
+  domains: |
+    {"listdomainsresponse": {"count": 2, "domain": [{"id": "d1", "name": "ROOT", "level": 0, "haschild": true, "path": "ROOT", "state": "Active"},
+     {"id": "d2", "name": "design", "level": 1, "parentdomainid": "d1", "parentdomainname": "ROOT", "haschild": false, "path": "ROOT/design", "state": "Active"}]}}
+  users: |
+    {"listusersresponse": {"count": 5, "user": [
+     {"id": "u1", "username": "mara", "firstname": "Mara", "lastname": "Lind", "state": "enabled", "account": "admin", "accounttype": 1, "usersource": "native", "rolename": "Root Admin", "is2faenabled": true, "is2famandated": false, "roleid": "r1", "roletype": "Admin", "domainid": "d1", "domain": "ROOT", "accountid": "c1", "iscallerchilddomain": false, "isdefault": false, "apikeyaccess": "inherit"},
+     {"id": "u2", "username": "scan", "firstname": "Read", "lastname": "Only", "state": "enabled", "account": "scan", "accounttype": 1, "usersource": "native", "rolename": "Lists Only", "is2faenabled": false, "is2famandated": false, "roleid": "r2", "roletype": "Admin", "domainid": "d1", "domain": "ROOT", "accountid": "c2", "iscallerchilddomain": false, "isdefault": false, "apikeyaccess": "inherit"},
+     {"id": "u3", "username": "jonas", "firstname": "Jonas", "lastname": "Berg", "state": "enabled", "account": "chips", "accounttype": 0, "usersource": "ldap", "rolename": "User", "is2faenabled": false, "is2famandated": false, "roleid": "r4", "roletype": "User", "domainid": "d2", "domain": "design", "accountid": "c3", "iscallerchilddomain": false, "isdefault": false, "apikeyaccess": "inherit"},
+     {"id": "u4", "username": "dana", "firstname": "Dana", "lastname": "Voss", "state": "enabled", "account": "design-lead", "accounttype": 2, "usersource": "ldap", "rolename": "Domain Admin", "is2faenabled": true, "is2famandated": false, "roleid": "r3", "roletype": "DomainAdmin", "domainid": "d2", "domain": "design", "accountid": "c4", "iscallerchilddomain": false, "isdefault": false, "apikeyaccess": "inherit"},
+     {"id": "u5", "username": "ivo", "firstname": "Ivo", "lastname": "Kern", "state": "enabled", "account": "helpdesk", "accounttype": 2, "usersource": "ldap", "rolename": "Operators", "is2faenabled": false, "is2famandated": false, "roleid": "r5", "roletype": "DomainAdmin", "domainid": "d1", "domain": "ROOT", "accountid": "c5", "iscallerchilddomain": false, "isdefault": false, "apikeyaccess": "inherit"}]}}
+  accounts: |
+    {"listaccountsresponse": {"count": 5, "account": [{"id": "c1", "name": "admin", "accounttype": 1, "roleid": "r1", "roletype": "Admin", "rolename": "Root Admin", "domainid": "d1", "domain": "ROOT", "domainpath": "ROOT", "state": "enabled", "isdefault": true, "groups": []},
+     {"id": "c2", "name": "scan", "accounttype": 1, "roleid": "r2", "roletype": "Admin", "rolename": "Lists Only", "domainid": "d1", "domain": "ROOT", "domainpath": "ROOT", "state": "enabled", "isdefault": false, "groups": []},
+     {"id": "c3", "name": "chips", "accounttype": 0, "roleid": "r4", "roletype": "User", "rolename": "User", "domainid": "d2", "domain": "design", "domainpath": "ROOT/design", "state": "enabled", "isdefault": false, "groups": []},
+     {"id": "c4", "name": "design-lead", "accounttype": 2, "roleid": "r3", "roletype": "DomainAdmin", "rolename": "Domain Admin", "domainid": "d2", "domain": "design", "domainpath": "ROOT/design", "state": "enabled", "isdefault": false, "groups": []},
+     {"id": "c5", "name": "helpdesk", "accounttype": 2, "roleid": "r5", "roletype": "DomainAdmin", "rolename": "Operators", "domainid": "d1", "domain": "ROOT", "domainpath": "ROOT", "state": "enabled", "isdefault": false, "groups": []}]}}
+  roles: |
+    {"listrolesresponse": {"count": 5, "role": [{"id": "r1", "name": "Root Admin", "description": "Default root admin role", "ispublic": true, "type": "Admin", "isdefault": true, "state": "enabled"},
+     {"id": "r2", "name": "Lists Only", "ispublic": false, "type": "Admin", "isdefault": false, "state": "enabled"},
+     {"id": "r3", "name": "Domain Admin", "description": "Default domain admin role", "ispublic": true, "type": "DomainAdmin", "isdefault": true, "state": "enabled"},
+     {"id": "r4", "name": "User", "description": "Default user role", "ispublic": true, "type": "User", "isdefault": true, "state": "enabled"},
+     {"id": "r5", "name": "Operators", "ispublic": true, "type": "DomainAdmin", "isdefault": false, "state": "enabled"}]}}
+  permissions: |
+    {"listrolepermissionsresponse": {"count": 14, "rolepermission": [{"id": "p1", "roleid": "r1", "rolename": "Root Admin", "rule": "*", "permission": "allow"},
+     {"id": "p2", "roleid": "r2", "rolename": "Lists Only", "rule": "list*", "permission": "allow"}, {"id": "p3", "roleid": "r2", "rolename": "Lists Only", "rule": "*", "permission": "deny"},
+     {"id": "p4", "roleid": "r3", "rolename": "Domain Admin", "rule": "attachVolume", "permission": "allow"}, {"id": "p5", "roleid": "r3", "rolename": "Domain Admin", "rule": "detachVolume", "permission": "allow"}, {"id": "p6", "roleid": "r3", "rolename": "Domain Admin", "rule": "extractVolume", "permission": "allow"}, {"id": "p7", "roleid": "r3", "rolename": "Domain Admin", "rule": "listUsers", "permission": "allow"},
+     {"id": "p8", "roleid": "r4", "rolename": "User", "rule": "attachVolume", "permission": "allow"}, {"id": "p9", "roleid": "r4", "rolename": "User", "rule": "detachVolume", "permission": "allow"}, {"id": "p10", "roleid": "r4", "rolename": "User", "rule": "extractVolume", "permission": "allow"},
+     {"id": "p11", "roleid": "r5", "rolename": "Operators", "rule": "listVirtualMachines", "permission": "allow"}, {"id": "p12", "roleid": "r5", "rolename": "Operators", "rule": "stopVirtualMachine", "permission": "allow"}, {"id": "p13", "roleid": "r5", "rolename": "Operators", "rule": "startVirtualMachine", "permission": "allow"}, {"id": "p14", "roleid": "r5", "rolename": "Operators", "rule": "*", "permission": "deny"}]}}
+  machines: |
+    {"listvirtualmachinesresponse": {"count": 3, "virtualmachine": [
+     {"id": "m1", "name": "files1", "displayname": "files1", "account": "design-lead", "userid": "u4", "username": "dana", "domainid": "d2", "domain": "design", "domainpath": "ROOT/design", "state": "Running", "haenable": true, "zoneid": "z1", "zonename": "one", "hypervisor": "KVM", "securitygroup": [], "nic": [{"id": "n1", "networkid": "w1", "networkname": "office", "netmask": "255.255.255.0", "gateway": "10.20.0.1", "ipaddress": "10.20.0.31", "traffictype": "Guest", "type": "Isolated", "isdefault": true, "macaddress": "02:01:00:00:00:31", "secondaryip": []}]},
+     {"id": "m2", "name": "layout7", "displayname": "layout7", "account": "chips", "userid": "u3", "username": "jonas", "domainid": "d2", "domain": "design", "domainpath": "ROOT/design", "state": "Running", "haenable": false, "zoneid": "z1", "zonename": "one", "hypervisor": "KVM", "securitygroup": [], "nic": [{"id": "n2", "networkid": "w2", "networkname": "tier1", "netmask": "255.255.255.0", "gateway": "10.20.5.1", "ipaddress": "10.20.5.7", "traffictype": "Guest", "type": "Isolated", "isdefault": true, "macaddress": "02:01:00:00:00:07", "secondaryip": []}]},
+     {"id": "m3", "name": "build1", "displayname": "build1", "projectid": "e1", "project": "alpha", "domainid": "d2", "domain": "design", "domainpath": "ROOT/design", "state": "Running", "haenable": false, "zoneid": "z1", "zonename": "one", "hypervisor": "KVM", "securitygroup": [], "nic": [{"id": "n3", "networkid": "w2", "networkname": "tier1", "netmask": "255.255.255.0", "gateway": "10.20.5.1", "ipaddress": "10.20.5.8", "traffictype": "Guest", "type": "Isolated", "isdefault": true, "macaddress": "02:01:00:00:00:08", "secondaryip": []}]}]}}
+  projects: |
+    {"listprojectsresponse": {"count": 1, "project": [{"id": "e1", "name": "alpha", "displaytext": "alpha", "domainid": "d2", "domain": "design", "owner": [{"account": "design-lead", "userid": "u4"}], "state": "Active", "tags": []}]}}
+  members:
+    e1: |
+      {"listprojectaccountsresponse": {"count": 1, "projectaccount": [{"projectid": "e1", "project": "alpha", "accountid": "c4", "account": "design-lead", "accounttype": 2, "role": "Admin", "domainid": "d2", "domain": "design", "domainpath": "ROOT/design"}]}}
+  networks: |
+    {"listnetworksresponse": {"count": 2, "network": [{"id": "w1", "name": "office", "displaytext": "office", "traffictype": "Guest", "zoneid": "z1", "state": "Implemented", "type": "Isolated", "account": "design-lead", "domainid": "d2", "domain": "design", "egressdefaultpolicy": false},
+     {"id": "w2", "name": "tier1", "displaytext": "tier1", "traffictype": "Guest", "zoneid": "z1", "state": "Implemented", "type": "Isolated", "account": "chips", "domainid": "d2", "domain": "design", "vpcid": "v1", "vpcname": "lab", "aclid": "a1", "aclname": "tier1-in"}]}}
+  firewall: |
+    {"listfirewallrulesresponse": {"count": 1, "firewallrule": [{"cidrlist": "0.0.0.0/0", "id": "f1", "protocol": "tcp", "startport": 443, "endport": 443, "ipaddressid": "i1", "networkid": "w1", "ipaddress": "192.0.2.40", "state": "Active", "tags": [], "fordisplay": true}]}}
+  tier_rules: |
+    {"listnetworkaclsresponse": {"count": 2, "networkacl": [{"id": "k1", "protocol": "tcp", "startport": "22", "endport": "22", "traffictype": "Ingress", "state": "Active", "cidrlist": "10.20.0.0/24", "tags": [], "aclid": "a1", "aclname": "tier1-in", "number": 1, "action": "Allow", "fordisplay": true},
+     {"id": "k2", "protocol": "all", "traffictype": "Egress", "state": "Active", "cidrlist": "0.0.0.0/0", "tags": [], "aclid": "a1", "aclname": "tier1-in", "number": 2, "action": "Allow", "fordisplay": true}]}}
+  groups: |
+    {"listsecuritygroupsresponse": {"count": 1, "securitygroup": [{"id": "g1", "name": "web", "account": "chips", "domainid": "d2", "domain": "design", "ingressrule": [{"ruleid": "s1", "protocol": "tcp", "startport": 22, "endport": 22, "cidr": "10.20.0.0/16", "tags": []}, {"ruleid": "s2", "protocol": "tcp", "startport": 5432, "endport": 5432, "securitygroupname": "app", "account": "chips", "tags": []}], "egressrule": [], "tags": [], "virtualmachinecount": 1, "virtualmachineids": ["m2"]}]}}
+  templates: |
+    {"listtemplatesresponse": {"count": 2, "template": [{"id": "t1", "name": "SystemVM Template (KVM)", "ispublic": false, "isready": true, "account": "system", "domainid": "d1", "domain": "ROOT", "templatetype": "SYSTEM", "isextractable": false, "isfeatured": false},
+     {"id": "t2", "name": "layout-tools", "ispublic": false, "isready": true, "account": "chips", "domainid": "d2", "domain": "design", "templatetype": "USER", "isextractable": false, "isfeatured": false}]}}
+  directories: |
+    {"ldapconfigurationresponse": {"count": 1, "LdapConfiguration": [{"id": "l1", "hostname": "dir1.corp.example", "port": 636}]}}
+  api_port: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "integration.api.port", "value": "0", "defaultvalue": "0", "isdynamic": false, "component": "ApiServer"}]}}
+  sources_on: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "api.source.cidr.checks.enabled", "value": "true", "defaultvalue": "true", "isdynamic": true, "component": "ApiServiceConfiguration"}]}}
+  sources: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "api.allowed.source.cidr.list", "value": "10.20.0.0/24", "defaultvalue": "0.0.0.0/0,::/0", "isdynamic": true, "component": "ApiServiceConfiguration"}]}}
+  attempts: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "incorrect.login.attempts.allowed", "value": "5", "defaultvalue": "5", "isdynamic": false, "component": "management-server"}]}}
+  saml: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "saml2.enabled", "value": "false", "defaultvalue": "false", "isdynamic": true, "component": "SAML2-PLUGIN"}]}}
+  saml_signed: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "saml2.check.signature", "value": "true", "defaultvalue": "true", "isdynamic": true, "component": "SAML2-PLUGIN"}]}}
+  console: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "consoleproxy.sslEnabled", "value": "true", "defaultvalue": "false", "isdynamic": false, "component": "ConsoleProxyManager"}]}}
+  truststore: |
+    {"listconfigurationsresponse": {"count": 1, "configuration": [{"category": "Advanced", "name": "ldap.truststore", "value": "/etc/cloudstack/management/ldap.jks", "isdynamic": true, "component": "LdapConfiguration"}]}}

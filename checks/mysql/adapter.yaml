@@ -1,0 +1,257 @@
+# MySQL 8.0 or newer and MariaDB 10.5 or newer, asked on their own server through the program `mysql` and the local socket.
+# --no-defaults leaves out every option file, so nobody's stored password is used. The session is read only before the first question.
+# The parts in /*!80000 ... */ are read by MySQL alone, those in /*M! ... */ by MariaDB alone. Every list ends with a row {"end": 1},
+# because this program prints nothing at all for an empty list, and nothing at all is no answer.
+adapter: mysql
+title: MySQL and MariaDB
+for: [mysql, mariadb]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 10, seconds: 45}
+account: |
+  a database account of the same name as the account on the server. It signs in through the socket without a password, reads settings and
+  the lists of accounts, and nothing of your data. As root in the database, with your account's name in place of usvaf@localhost:
+  In MySQL:
+    INSTALL PLUGIN auth_socket SONAME 'auth_socket.so';
+    CREATE USER usvaf@localhost IDENTIFIED WITH auth_socket WITH MAX_USER_CONNECTIONS 3;
+    CREATE DATABASE usvaf;
+    CREATE VIEW usvaf.passwords AS SELECT User AS user, Host AS host, CASE WHEN plugin = 'auth_socket' THEN 'socket'
+      WHEN plugin NOT IN ('caching_sha2_password', 'sha256_password', 'mysql_native_password') THEN 'elsewhere'
+      WHEN COALESCE(authentication_string, '') = '' THEN 'none' ELSE 'set' END AS kind, account_locked AS locked FROM mysql.user;
+    GRANT SELECT (User, Host, plugin, Select_priv, Update_priv, File_priv, Super_priv, Create_user_priv) ON mysql.user TO usvaf@localhost;
+    GRANT SELECT ON mysql.global_grants TO usvaf@localhost;
+    GRANT SELECT ON mysql.role_edges TO usvaf@localhost;
+    GRANT SELECT ON mysql.component TO usvaf@localhost;
+  In MariaDB:
+    CREATE USER usvaf@localhost IDENTIFIED VIA unix_socket WITH MAX_USER_CONNECTIONS 3;
+    CREATE DATABASE usvaf;
+    CREATE VIEW usvaf.passwords AS SELECT User AS user, Host AS host, CASE WHEN JSON_VALUE(Priv, '$.is_role') THEN 'role'
+      WHEN JSON_VALUE(Priv, '$.plugin') = 'unix_socket' THEN 'socket'
+      WHEN COALESCE(JSON_VALUE(Priv, '$.plugin'), '') NOT IN ('', 'mysql_native_password', 'mysql_old_password', 'ed25519', 'parsec') THEN 'elsewhere'
+      WHEN COALESCE(JSON_VALUE(Priv, '$.authentication_string'), '') = '' THEN 'none' ELSE 'set' END AS kind,
+      IF(JSON_VALUE(Priv, '$.account_locked'), 'Y', 'N') AS locked FROM mysql.global_priv;
+    GRANT SELECT (User, Host, plugin, is_role, Select_priv, Update_priv, File_priv, Super_priv, Create_user_priv) ON mysql.user TO usvaf@localhost;
+    GRANT SELECT ON mysql.roles_mapping TO usvaf@localhost;
+  In both:
+    GRANT SELECT ON usvaf.passwords TO usvaf@localhost;
+    GRANT SELECT ON mysql.db TO usvaf@localhost;
+  The view says how a password is stored, never the password or its hash. The database keeps the name usvaf whatever the account is called.
+  No sudo rule is needed. Where MariaDB brings only the program mariadb, install the package with the old names (mariadb-client-compat).
+notes: |
+  Rights on single tables and columns are not read. A second server on the same computer, with a socket of its own, is not seen.
+  A password is told apart from none only for the plug-ins named in the view.
+
+ask:
+  server:
+    ask: >-
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("version", VERSION(), "comment", @@version_comment, "me", CURRENT_USER(), "bind", IF(@@skip_networking, "none", COALESCE(@@bind_address, "*")), "port", @@port, "data", @@datadir, "name", @@hostname, "require_tls", IF(@@require_secure_transport, "ON", "OFF"), "local_infile", IF(@@local_infile, "ON", "OFF") /*!80000 , "tls", IF(@@ssl_cert = "", "DISABLED", "YES"), "files", COALESCE(@@secure_file_priv, "NULL") */ /*M! , "tls", @@have_ssl, "files", COALESCE(@@secure_file_priv, "") */)'
+    as: json
+  accounts:
+    ask: >-
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("user", User, "host", Host, "plugin", plugin, "all_tables", Select_priv, "changes_all", Update_priv, "files", File_priv, "super", Super_priv, "makes_accounts", Create_user_priv /*!80000 , "role", "N", "more", COALESCE((SELECT JSON_ARRAYAGG(PRIV) FROM mysql.global_grants g WHERE g.USER = u.User AND g.HOST = u.Host), JSON_ARRAY()) */ /*M! , "role", is_role, "more", JSON_ARRAY() */) FROM mysql.user u UNION ALL SELECT JSON_OBJECT("end", 1)'
+    as: rows
+  passwords:
+    ask: >-
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("user", user, "host", host, "kind", kind, "locked", locked) FROM usvaf.passwords UNION ALL SELECT JSON_OBJECT("end", 1)'
+    as: rows
+  databases:
+    ask: >-
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("user", User, "host", Host, "database", Db, "changes", Insert_priv = "Y" OR Update_priv = "Y", "holds_accounts", "mysql" LIKE Db) FROM mysql.db UNION ALL SELECT JSON_OBJECT("end", 1)'
+    as: rows
+  roles:
+    ask: >-
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT /*!80000 JSON_OBJECT("user", TO_USER, "host", TO_HOST, "role", FROM_USER, "role_host", FROM_HOST) FROM mysql.role_edges */ /*M! JSON_OBJECT("user", User, "host", Host, "role", Role, "role_host", "") FROM mysql.roles_mapping */ UNION ALL SELECT JSON_OBJECT("end", 1)'
+    as: rows
+  rules:
+    ask: >-
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("name", PLUGIN_NAME) FROM information_schema.PLUGINS WHERE PLUGIN_TYPE IN ("PASSWORD VALIDATION", "VALIDATE PASSWORD") AND PLUGIN_STATUS = "ACTIVE" /*!80000 UNION ALL SELECT JSON_OBJECT("name", component_urn) FROM mysql.component WHERE component_urn LIKE "%validate_password" */ UNION ALL SELECT JSON_OBJECT("end", 1)'
+    as: rows
+
+tables:
+  password_rules: {each: server, from: [rules]}
+
+facts:
+  open:         {each: passwords, from: [server, accounts]}
+  open.no_list: {each: server}
+
+checks:
+  MY-NO-LIST:
+    each: server
+    object: skip-grant-tables
+    class: database.no_accounts
+    weight: critical
+    says: the database runs without its list of accounts, so everybody is administrator
+    want: a start without skip-grant-tables
+    fix: Remove skip-grant-tables from the configuration and from the start command, then start the server again.
+    breaks: Whoever forgot a password still has to be helped, see "How to Reset the Root Password" in the manual.
+    confirm: mysql -e 'SELECT CURRENT_USER()'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"me": "usvaf@localhost"', '"me": "skip-grants user@skip-grants host"']}
+    also:
+      - {what: the same in MariaDB, change: {server: ['"me": "usvaf@localhost"', '"me": "@"']}, want: fail}
+  MY-NO-PASSWORD:
+    each: passwords
+    object: "{user}@{host}"
+    class: database.no_password
+    weight: critical
+    says: an account of the database has no password at all
+    want: a password, the socket of the system account, or the account locked
+    fix: "ALTER USER NAME@HOST IDENTIFIED BY a new password, or ALTER USER NAME@HOST ACCOUNT LOCK."
+    breaks: Programs that sign in without a password today.
+    confirm: mysql -e 'SELECT * FROM usvaf.passwords'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {passwords: ['"kind": "set", "user": "app", "locked": "N"', '"kind": "none", "user": "app", "locked": "N"']}
+    also:
+      - {what: no password but locked, change: {passwords: ['"kind": "set", "user": "app", "locked": "N"', '"kind": "none", "user": "app", "locked": "Y"']}, want: pass}
+  MY-ANONYMOUS:
+    each: passwords
+    object: "@{host}"
+    class: database.anonymous
+    weight: high
+    says: an account without a name lets in everybody who gives an unknown name
+    want: no account with an empty name
+    fix: "DROP USER ''@HOST. In a new MariaDB, mariadb-secure-installation does it."
+    breaks: Programs that never gave a name.
+    confirm: mysql -e "SELECT user, host FROM mysql.user WHERE user = ''"
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {passwords: ['"kind": "set", "user": "app"', '"kind": "none", "user": ""']}
+  MY-ADMIN-FROM-NETWORK:
+    each: accounts
+    from: [server, databases, roles, passwords]
+    excused_by: [passwords]
+    object: "{user}@{host}"
+    class: database.admin_from_network
+    weight: high
+    says: an account with rights over the whole database server may sign in from other computers
+    want: such accounts from localhost only
+    fix: "RENAME USER NAME@HOST TO NAME@localhost, or take the rights back with REVOKE."
+    breaks: Administration from other computers. Use SSH to the server for it.
+    confirm: mysql -e 'SHOW GRANTS FOR NAME@HOST'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {accounts: ['"user": "app", "files": "N"', '"user": "app", "files": "Y"']}
+    also:
+      - {what: a right of the new kind, change: {accounts: ['"host": "10.20.0.%", "more": []', '"host": "10.20.0.%", "more": ["SYSTEM_VARIABLES_ADMIN"]']}, want: fail}
+      - {what: it may change the list of accounts, change: {databases: ['"user": "app", "changes": true, "database": "projects", "holds_accounts": false', '"user": "app", "changes": true, "database": "%", "holds_accounts": true']}, want: fail}
+      - {what: the right comes from a role, change: {accounts: ['"user": "reader", "files": "N"', '"user": "reader", "files": "Y"']}, want: fail}
+  MY-ADMIN:
+    each: accounts
+    from: [databases, roles, passwords]
+    excused_by: [passwords]
+    object: "{user}@{host}"
+    class: database.admin
+    weight: medium
+    says: one more account has rights over the whole database server. With FILE it reads and writes files of the server, with the others it makes itself administrator
+    want: root alone, and rights on named databases for the others
+    fix: "Grant what the program needs on its own database, then REVOKE the right from NAME@HOST."
+    breaks: Whatever this account does beyond its own database, such as backups.
+    confirm: mysql -e 'SHOW GRANTS FOR NAME@HOST'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {accounts: ['"user": "app", "files": "N", "super": "N"', '"user": "app", "files": "N", "super": "Y"']}
+  MY-ANY-HOST:
+    each: passwords
+    object: "{user}@{host}"
+    class: database.from_anywhere
+    weight: medium
+    says: an account may sign in from every computer that reaches the server
+    want: the addresses of the programs that use the account
+    fix: "RENAME USER NAME@'%' TO NAME@'10.20.0.%', with your own network."
+    breaks: Programs outside the new network.
+    confirm: mysql -e 'SELECT user, host FROM mysql.user'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {passwords: ['"host": "10.20.0.%"', '"host": "%"']}
+  MY-OLD-PLUGIN:
+    each: accounts
+    from: [server]
+    excused_by: [server]
+    object: "{user}@{host}"
+    class: database.old_password_hash
+    weight: medium
+    says: the password of this account is stored in an old form that is quickly guessed when somebody gets hold of it, and MySQL 9 does not know it any more
+    want: caching_sha2_password. In MariaDB anything but mysql_old_password
+    fix: "ALTER USER NAME@HOST IDENTIFIED WITH caching_sha2_password BY a new password."
+    breaks: Client libraries from before 2018 cannot sign in with it.
+    confirm: mysql -e 'SELECT user, host, plugin FROM mysql.user'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {accounts: ['"plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}', '"plugin": "mysql_native_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}']}
+  MY-TLS:
+    each: server
+    object: require_secure_transport
+    class: database.no_tls
+    weight: medium
+    says: programs may speak to the database over the network without encryption, so data and queries can be read on the way
+    want: require_secure_transport = ON, with a certificate
+    fix: Put a certificate in place, find programs that do not use TLS, then set require_secure_transport = ON.
+    breaks: Programs that connect without TLS.
+    confirm: mysql -e "SHOW VARIABLES LIKE 'require_secure_transport'"
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"require_tls": "ON"', '"require_tls": "OFF"']}
+    also:
+      - {what: only this computer connects, change: {server: ['"bind": "10.20.0.12"', '"bind": "127.0.0.1"']}, want: pass}
+      - {what: no certificate, change: {server: ['"tls": "YES"', '"tls": "DISABLED"']}, want: fail}
+  MY-FILES:
+    each: server
+    object: secure_file_priv
+    class: database.server_files
+    weight: medium
+    says: an account with the right FILE reads and writes files anywhere on the server that the database itself may touch
+    want: secure_file_priv names one folder, or is NULL in MySQL
+    fix: Set secure_file_priv to a folder for imports, then start the server again.
+    breaks: LOAD DATA and SELECT INTO OUTFILE with files outside that folder.
+    confirm: mysql -e "SHOW VARIABLES LIKE 'secure_file_priv'"
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"files": "NULL"', '"files": ""']}
+  MY-LOCAL-FILES:
+    each: server
+    object: local_infile
+    class: database.local_infile
+    weight: low
+    says: a query may send files of the computer on which it runs, so a program with an SQL hole gives away its own files too
+    want: local_infile = OFF
+    fix: Set local_infile = OFF.
+    breaks: Imports with LOAD DATA LOCAL.
+    confirm: mysql -e "SHOW VARIABLES LIKE 'local_infile'"
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"local_infile": "OFF"', '"local_infile": "ON"']}
+  MY-EVERYBODY:
+    each: databases
+    object: "{database}"
+    class: database.everybody
+    weight: medium
+    says: every account of the server has rights in this database
+    want: rights for named accounts
+    fix: "Take the rights of the empty name, or of PUBLIC, on this database away. For test: DROP DATABASE test, and mariadb-secure-installation."
+    breaks: Programs that used the database without a grant of their own.
+    confirm: mysql -e "SELECT * FROM mysql.db WHERE user IN ('', 'PUBLIC')"
+    empty: {pass_if: accounts}
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {databases: ['"host": "10.20.0.%", "user": "app"', '"host": "", "user": "PUBLIC"']}
+  MY-PASSWORD-RULES:
+    each: password_rules
+    object: validate_password
+    class: database.password_rules
+    weight: low
+    says: the database accepts any password, also 123456
+    want: validate_password in MySQL, simple_password_check or cracklib_password_check in MariaDB
+    fix: "INSTALL COMPONENT 'file://component_validate_password' in MySQL, INSTALL SONAME 'simple_password_check' in MariaDB."
+    breaks: Setting a weak password. Those that exist stay.
+    confirm: mysql -e 'SHOW PLUGINS', and in MySQL SELECT * FROM mysql.component
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {rules: ["{\"name\": \"file://component_validate_password\"}\n", ""]}
+  MY-OLD:
+    each: server
+    object: version
+    class: database.no_repairs
+    weight: high
+    says: the makers no longer repair this version
+    want: a version that still gets repairs, best one with long support
+    fix: Move to a newer version, after a backup and a try.
+    breaks: Programs that were not tried with the new version.
+    confirm: mysql -e 'SELECT VERSION()'
+    tried: {on: "MySQL 8.4 and 9.7, MariaDB 10.11", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"version": "8.4.2"', '"version": "8.0.36"']}
+    also:
+      - {what: an old one that the distribution may still repair, change: {server: ['"version": "8.4.2"', '"version": "8.0.46-0ubuntu0.24.04.6"']}, want: not proved}
+      - {what: MariaDB after its end, change: {server: ['"version": "8.4.2"', '"version": "10.6.28-MariaDB"']}, want: fail}
+      - {what: a version that our list does not know, change: {server: ['"version": "8.4.2"', '"version": "30.1.0"']}, want: not proved}
+      - {what: a list that is too old to say fine, target: {today: "2028-02-01"}, want: not proved}

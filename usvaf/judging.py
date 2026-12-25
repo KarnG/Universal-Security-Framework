@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from .manifest import BUILT_IN, PLACES, PORTS, Adapter, Question, build, fact_function, function_of
+from .manifest import BUILT_IN, PLACES, PORTS, Adapter, Question, build, dig, fact_function, function_of
 from .readers import READERS, Odd, from_json
 from .truth import Judged, NotProved, Opinion, Row, See, Table
 from .util import Denied, UsvafError, plain
@@ -221,7 +221,7 @@ def read(question: Question, raw: dict | None, functions: dict[str, Any]) -> tup
         for body in raw["bodies"]:
             if question.reader == "json":
                 where = question.pages["rows"] if isinstance(question.pages, dict) else question.where_rows
-                rows += from_json(body, where)
+                rows += [] if _nothing_there(question, body) else from_json(body, where)
             else:
                 rows += [dict(row) for row in (READERS.get(question.reader) or functions[f"read_{question.reader}"])(body)]
     except Odd as error:
@@ -232,8 +232,10 @@ def read(question: Question, raw: dict | None, functions: dict[str, Any]) -> tup
         return rows, "the list was cut off"
     count = question.pages.get("count") if isinstance(question.pages, dict) else None
     if count:
-        said = json.loads(raw["bodies"][-1]).get(count)
-        if type(said) is not int or said < len(rows) or len(raw["bodies"]) == 1 and said != len(rows):
+        said = dig(json.loads(raw["bodies"][-1]), count)
+        if "number" in question.pages and said is None and not rows:
+            return [], ""
+        if type(said) is not int or said < len(rows) or (len(raw["bodies"]) == 1 or "number" in question.pages) and said != len(rows):
             return rows, "the list is not as long as the answer says"
     return rows, ""
 
@@ -251,11 +253,32 @@ def next_page(question: Question, raw: dict | None) -> str:
         return ""
     try:
         value: Any = json.loads(raw["bodies"][-1])
+        if "number" in question.pages:
+            return _next_number(question, raw["bodies"], value)
         for part in question.pages["next"].split("."):
             value = value.get(part) if isinstance(value, dict) else None
         return value if isinstance(value, str) else ""
     except (ValueError, RecursionError):
         return ""
+
+
+def _next_number(question: Question, bodies: list[str], last: Any) -> str:
+    """For a product that numbers its pages and says how many rows there are. An empty page ends it, whatever the number says."""
+    count, page = dig(last, question.pages["count"]), dig(last, question.pages["rows"])
+    seen = sum(len(rows) for body in bodies if isinstance(rows := dig(json.loads(body), question.pages["rows"]), list))
+    return str(len(bodies) + 1) if page and type(count) is int and seen < count else ""
+
+
+def _nothing_there(question: Question, body: str) -> bool:
+    """With numbered pages: an empty object, or a count alone, stands where the list would be."""
+    if not isinstance(question.pages, dict) or "number" not in question.pages:
+        return False
+    parent, _, name = question.pages["rows"].rpartition(".")
+    try:
+        around = dig(json.loads(body), parent)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(around, dict) and name not in around and set(around) <= {question.pages["count"].rpartition(".")[2]}
 
 
 def functions_of(source: str) -> dict[str, Any]:

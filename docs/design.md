@@ -75,7 +75,7 @@ Key of a finding: `sha256(asset | class | object)`, first 12 hex digits. `object
 adapter: linux
 title: Linux
 for: [rhel, sles, ubuntu, debian]   # classes of targets; every adapter that serves one of a target's classes runs
-over: ssh                           # ssh, rest, ldap, aws, cloudstack, sql, snmp, service, file
+over: ssh                           # ssh, rest, ldap, aws, cloudstack, snmp, service, file
 sign_in: [key]                      # kinds of credentials that work
 pages: none                         # how a list ends must be said: {rows:, next:, count:} or none
 values:                             # what may fill a <name>: letters, length, nothing else
@@ -128,6 +128,9 @@ a switch; any other `ask` is a key of `answers` in a collection that a script wr
 
 `ways` says which questions show a kind of way: `nfs: [volumes, policies]`. An empty list means that the product has no such way at all
 (`sudo_keys: []`: nobody gets a shell there). A kind that is not named counts as not asked.
+
+`pages: {rows:, count:, number: page}` is for a product that numbers its pages and says how many rows there are: the next one is asked
+with `&page=2`, and an empty object where the list would stand means that there is none.
 
 ## Facts for `reach`
 

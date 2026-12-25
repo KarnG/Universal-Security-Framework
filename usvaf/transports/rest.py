@@ -10,6 +10,7 @@ import json
 import ssl
 import tempfile
 import urllib.parse
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +59,7 @@ class Rest:
         self.way, self._tls = way, tls(way)
         self._headers = {"Accept": "application/json", "User-Agent": "usvaf"}
         self._session: dict | None = None
+        self._signature_counts = False      # CloudStack answers 401 to a wrong signature and to a command that the role does not have. After one good answer it is the role
         credential, kind = way.credential or {}, (way.credential or {}).get("kind")
         session = way.adapter.manifest.get("session")
         if kind == "basic" and session and "session" not in way.adapter.sign_in:
@@ -116,7 +118,7 @@ class Rest:
 
     def ask(self, question: Question, line: str) -> dict:
         if (self.way.credential or {}).get("kind") == "signed":
-            line = _signed(line, self.way.credential)
+            line = _signed(line, self.way.credential, datetime.now(timezone.utc))
         try:
             status, headers, data = self._send("GET", line, self._headers)
         except NotReached as error:
@@ -126,6 +128,8 @@ class Rest:
         if len(data) > MOST_BYTES:
             return answer("ok", data[:MOST_BYTES].decode("utf-8", "replace"), code=status, cut=True)
         text = data.decode("utf-8", "replace")
+        if status == 401 and self._signature_counts:
+            return answer("refused", code=status, why="the role of the account does not allow this command (answer 401)")
         if status == 401:
             raise SignInFailed("sign_in_refused", f"{self.way.host} did not accept the credential (answer 401)")
         if status == 403:
@@ -136,6 +140,7 @@ class Rest:
             if _expected(question.none_if, f"answer {status}"):      # the manifest says that this product answers so when there is nothing
                 return answer("absent", code=status, why=f"the product has nothing here (answer {status})")
             return answer("failed", code=status, why=f"answer {status}")
+        self._signature_counts = (self.way.credential or {}).get("kind") == "signed"
         return answer("ok", text, code=status)
 
     def close(self) -> None:
@@ -176,11 +181,14 @@ def _expected(none_if: Any, said: str) -> bool:
     return said in (none_if if isinstance(none_if, list) else [none_if])
 
 
-def _signed(line: str, credential: dict[str, Any]) -> str:
-    """Apache CloudStack signs the sorted query. HMAC-SHA1 is what its API defines."""
+def _signed(line: str, credential: dict[str, Any], now: datetime | None = None) -> str:
+    """Apache CloudStack signs the sorted query. HMAC-SHA1 is what its API defines. With `now` the request is worth nothing after
+    ten minutes, which a server that enforces timestamps asks for (it allows fifteen)."""
     path, _, query = line.partition("?")
     pairs = [*urllib.parse.parse_qsl(query, keep_blank_values=True), ("apiKey", credential["access_key"]), ("response", "json")]
-    text = "&".join(f"{name}={urllib.parse.quote(value, safe='*')}" for name, value in sorted(pairs, key=lambda pair: pair[0].lower()))
+    if now:
+        pairs += [("signatureVersion", "3"), ("expires", f"{now + timedelta(minutes=10):%Y-%m-%dT%H:%M:%S+0000}")]
+    text = "&".join(f"{name}={urllib.parse.quote(value, safe='*').replace('~', '%7E')}" for name, value in sorted(pairs))      # the order and the letters of the server's own Java
     mark = base64.b64encode(hmac.new(credential["secret_key"].encode(), text.lower().encode(), hashlib.sha1).digest()).decode()
     return f"{path}?{text}&signature={urllib.parse.quote(mark, safe='')}"
 

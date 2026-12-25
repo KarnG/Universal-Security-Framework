@@ -1,0 +1,285 @@
+# PostgreSQL 10 or newer, asked on its own server through psql and the local socket, so that no database password exists anywhere.
+# -X leaves out .psqlrc, -w never asks for a password, and the address turns the whole session read only before the first word of SQL.
+# Every server of this computer is asked (one socket for each), and in each of them every database.
+adapter: postgresql
+title: PostgreSQL
+for: [postgresql]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 10, seconds: 45}
+account: |
+  a database role of the same name as the account on the server, which may read settings and nothing of your data.
+  As the user postgres, in the database postgres of every server (psql -p PORT), with your account's name in place of usvaf:
+    CREATE ROLE usvaf LOGIN CONNECTION LIMIT 3;
+    ALTER ROLE usvaf SET default_transaction_read_only = on;
+    GRANT pg_read_all_settings TO usvaf;
+    GRANT SELECT ON pg_hba_file_rules TO usvaf;
+    GRANT EXECUTE ON FUNCTION pg_hba_file_rules() TO usvaf;
+    CREATE SCHEMA usvaf;
+    CREATE VIEW usvaf.passwords AS SELECT rolname AS name, CASE WHEN rolpassword IS NULL THEN 'none' WHEN left(rolpassword, 3) = 'md5' THEN 'md5'
+      WHEN left(rolpassword, 14) = 'SCRAM-SHA-256$' THEN 'scram-sha-256' ELSE 'other' END AS kind FROM pg_authid;
+    GRANT USAGE ON SCHEMA usvaf TO usvaf;
+    GRANT SELECT ON usvaf.passwords TO usvaf;
+  Then this line at the top of pg_hba.conf, and a reload:  local all usvaf peer
+  The view says how a password is stored, never the password or its hash. The schema keeps the name usvaf whatever the account is called.
+  No sudo rule is needed. Do not use pg_monitor in its place: it also shows the running statements of other people, and those can hold data.
+notes: |
+  pg_hba_file_rules shows the file as it is now. A change that was not loaded yet looks as if it held already.
+  A server whose socket lies in another folder than /var/run/postgresql is not seen.
+
+values:
+  port:   {of: port, first: 0-9, chars: 0-9, most: 5}
+  server: {of: server, first: 0-9, chars: A-Za-z0-9_./-, most: 80}
+
+ask:
+  sockets: {ask: ls -lA /var/run/postgresql, as: sockets}
+  server:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_build_object($$number$$, current_setting($$server_version_num$$)::int, $$version$$, current_setting($$server_version$$), $$listen$$, current_setting($$listen_addresses$$), $$ssl$$, current_setting($$ssl$$), $$password_encryption$$, current_setting($$password_encryption$$), $$log_connections$$, current_setting($$log_connections$$), $$data$$, current_setting($$data_directory$$))'
+    as: json
+    each: sockets
+    most: 20
+  rules:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$line$$, line_number, $$type$$, type, $$database$$, database, $$user$$, user_name, $$address$$, coalesce(address, $$none$$), $$netmask$$, coalesce(netmask, $$none$$), $$method$$, auth_method, $$map$$, coalesce((SELECT substr(o, 5) FROM unnest(options) o WHERE o LIKE $$map=%$$), $$$$), $$broken$$, error IS NOT NULL) ORDER BY line_number) FROM pg_hba_file_rules'
+    as: json
+    each: sockets
+    most: 20
+  roles:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$name$$, rolname, $$superuser$$, rolsuper, $$login$$, rolcanlogin, $$create_role$$, rolcreaterole, $$first$$, oid = 10, $$reads$$, pg_has_role(oid, $$pg_read_server_files$$, $$MEMBER$$), $$writes$$, pg_has_role(oid, $$pg_write_server_files$$, $$MEMBER$$), $$runs$$, pg_has_role(oid, $$pg_execute_server_program$$, $$MEMBER$$)) ORDER BY oid) FROM pg_roles WHERE oid = 10 OR oid >= 16384'
+    as: json
+    each: sockets
+    most: 20
+  passwords:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(p) FROM usvaf.passwords p WHERE left(p.name, 3) <> $$pg_$$'
+    as: json
+    each: sockets
+    most: 20
+  slots:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT coalesce(json_agg(json_build_object($$name$$, slot_name, $$active$$, active, $$type$$, slot_type)), $$[]$$) FROM pg_replication_slots'
+    as: json
+    each: sockets
+    most: 20
+  databases:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$name$$, datname, $$server$$, current_setting($$port$$) || $$/$$ || datname) ORDER BY datname) FROM pg_database WHERE datallowconn'
+    as: json
+    each: sockets
+    most: 20
+  schemas:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<server>?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$name$$, nspname, $$everybody_creates$$, has_schema_privilege($$public$$, oid, $$CREATE$$))) FROM pg_namespace WHERE left(nspname, 8) NOT IN ($$pg_toast$$, $$pg_temp_$$)'
+    as: json
+    each: databases
+    most: 200
+  functions:
+    ask: >-
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<server>?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT coalesce(json_agg(json_build_object($$name$$, p.oid::regprocedure::text, $$owner$$, r.rolname, $$as_owner$$, p.prosecdef, $$path$$, coalesce(p.proconfig::text LIKE $$%search_path=%$$, false), $$language$$, l.lanname, $$trusted$$, l.lanpltrusted OR l.oid < 16384)), $$[]$$) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner JOIN pg_language l ON l.oid = p.prolang WHERE p.oid >= 16384 AND r.rolsuper AND has_function_privilege($$public$$, p.oid, $$EXECUTE$$)'
+    as: json
+    each: databases
+    most: 200
+
+facts:
+  becomes: {each: server, from: [sockets, rules, roles]}
+  open:    {each: rules, from: [server, roles]}
+
+checks:
+  PG-TRUST:
+    each: rules
+    from: [server]
+    excused_by: [server]
+    object: "{asked_for.port}: line {line}"
+    class: database.no_password
+    weight: critical
+    says: other computers get into the database without a password, under any name that the rule allows
+    want: scram-sha-256, cert or gss for every rule with an address
+    fix: Give the roles a password, change trust or ident to scram-sha-256 in this line of pg_hba.conf, then reload.
+    breaks: Programs that sign in without a password today. Give them one first.
+    confirm: psql -c 'SELECT * FROM pg_hba_file_rules'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {rules: ['"method" : "scram-sha-256"', '"method" : "trust"']}
+    also:
+      - {what: a network that is refused, change: {rules: ['"method" : "scram-sha-256"', '"method" : "reject"']}, want: pass}
+      - {what: the other computer says who asks, change: {rules: ['"method" : "scram-sha-256"', '"method" : "ident"']}, want: fail}
+      - {what: a line with a mistake, change: {rules: ['"method" : "scram-sha-256", "map" : "", "broken" : false', '"method" : null, "map" : "", "broken" : true']}, want: not proved}
+  PG-TRUST-HERE:
+    each: rules
+    object: "{asked_for.port}: line {line}"
+    class: database.no_password_here
+    weight: high
+    says: whoever has an account or a program on this server gets into the database under any name that the rule allows, without a password
+    want: peer for the socket, scram-sha-256 for 127.0.0.1 and ::1
+    fix: Change trust to peer (local) or scram-sha-256 (host) in this line of pg_hba.conf, then reload.
+    breaks: Programs on this server that sign in without a password under another name than their own.
+    confirm: psql -c 'SELECT * FROM pg_hba_file_rules'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {rules: ['"user" : ["all"], "address" : "none", "netmask" : "none", "method" : "peer"', '"user" : ["all"], "address" : "none", "netmask" : "none", "method" : "trust"']}
+  PG-CLEAR-PASSWORD:
+    each: rules
+    object: "{asked_for.port}: line {line}"
+    class: database.clear_password
+    weight: high
+    says: passwords travel readable over the network with this rule, and with ldap, pam or radius they are the passwords of the directory
+    want: hostssl for these rules, or scram-sha-256
+    fix: Change host to hostssl in this line of pg_hba.conf, then reload. ssl has to be on.
+    breaks: Programs that connect without TLS.
+    confirm: psql -c 'SELECT * FROM pg_hba_file_rules'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {rules: ['"method" : "reject"', '"method" : "password"']}
+    also:
+      - {what: a password inside TLS only, change: {rules: ['"method" : "scram-sha-256"', '"method" : "ldap"']}, want: pass}
+  PG-ANYWHERE:
+    each: rules
+    object: "{asked_for.port}: line {line}"
+    class: database.from_anywhere
+    weight: medium
+    says: every computer that reaches the server may try to sign in
+    want: the networks of the programs that use the database
+    fix: Name the networks in place of 0.0.0.0/0, ::/0 or all in this line of pg_hba.conf, then reload.
+    breaks: Programs outside the new networks.
+    confirm: psql -c 'SELECT * FROM pg_hba_file_rules'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {rules: ['"address" : "10.20.0.0", "netmask" : "255.255.255.0"', '"address" : "0.0.0.0", "netmask" : "0.0.0.0"']}
+    also:
+      - {what: the word all, change: {rules: ['"address" : "10.20.0.0", "netmask" : "255.255.255.0"', '"address" : "all", "netmask" : "none"']}, want: fail}
+      - {what: a name of a computer, change: {rules: ['"address" : "10.20.0.0", "netmask" : "255.255.255.0"', '"address" : "app1.corp.example", "netmask" : "none"']}, want: pass}
+  PG-TLS:
+    each: server
+    object: "{asked_for.port}: ssl"
+    class: database.no_tls
+    weight: high
+    says: the database is reached over the network and cannot encrypt, so data and queries can be read on the way
+    want: ssl = on
+    fix: Put a certificate in place, set ssl = on, reload, then use hostssl in pg_hba.conf.
+    breaks: Nothing by itself. hostssl then stops programs that cannot use TLS.
+    confirm: psql -c 'SHOW ssl'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"ssl" : "on"', '"ssl" : "off"']}
+    also:
+      - {what: no TLS but only this computer connects, change: {server: ['"listen" : "10.20.0.11", "ssl" : "on"', '"listen" : "localhost", "ssl" : "off"']}, want: pass}
+      - {what: no TLS on every address, change: {server: ['"listen" : "10.20.0.11", "ssl" : "on"', '"listen" : "*", "ssl" : "off"']}, want: fail}
+  PG-MD5:
+    each: passwords
+    object: "{asked_for.port}: {name}"
+    class: database.old_password_hash
+    weight: medium
+    says: the password of this role is stored as MD5. Whoever gets that text, from a backup for example, signs in with it without knowing the password
+    want: scram-sha-256
+    fix: "Set password_encryption = 'scram-sha-256', then let the owner set the password again with \\password."
+    breaks: Client libraries from before 2017 cannot sign in with scram-sha-256.
+    confirm: psql -c 'SELECT * FROM usvaf.passwords'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {passwords: ['{"name":"app","kind":"scram-sha-256"}', '{"name":"app","kind":"md5"}']}
+  PG-SUPERUSER:
+    each: roles
+    object: "{asked_for.port}: {name}"
+    class: database.superuser
+    weight: medium
+    says: one more role is superuser. It reads every table, and it runs programs on this server as the user of the database
+    want: only the first role, which the server itself needs
+    fix: Give the role what it needs, then ALTER ROLE NAME NOSUPERUSER.
+    breaks: Whatever the role does that needs more than it is given.
+    confirm: psql -c '\du'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {roles: ['"name" : "app", "superuser" : false', '"name" : "app", "superuser" : true']}
+  PG-SERVER-FILES:
+    each: roles
+    object: "{asked_for.port}: {name}"
+    class: database.server_files
+    weight: high
+    says: a role that is no superuser may read or write files of the server or run programs there, which leads to superuser
+    want: no login role in pg_read_server_files, pg_write_server_files or pg_execute_server_program
+    fix: "Take the role out: REVOKE pg_execute_server_program FROM NAME. Load data with \\copy in place of COPY."
+    breaks: Imports and exports that use COPY with a file or a program on the server.
+    confirm: psql -c '\drg' or '\du'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {roles: ['"login" : true, "create_role" : false, "first" : false, "reads" : false, "writes" : false, "runs" : false', '"login" : true, "create_role" : false, "first" : false, "reads" : false, "writes" : false, "runs" : true']}
+  PG-CREATE-ROLE:
+    each: roles
+    from: [server]
+    excused_by: [server]
+    object: "{asked_for.port}: {name}"
+    class: database.create_role
+    weight: high
+    says: before version 16 a role with CREATEROLE can put itself into every other role except superusers, also into the one that runs programs on the server
+    want: CREATEROLE only for superusers, or version 16 and newer
+    fix: ALTER ROLE NAME NOCREATEROLE, or move to a newer version.
+    breaks: Programs that create roles for others.
+    confirm: psql -c '\du'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {roles: ['"login" : true, "create_role" : false', '"login" : true, "create_role" : true'], server: ['"number" : 160016', '"number" : 150020']}
+    also:
+      - {what: the same in version 16, change: {roles: ['"login" : true, "create_role" : false', '"login" : true, "create_role" : true']}, want: pass}
+  PG-PUBLIC-SCHEMA:
+    each: schemas
+    object: "{asked_for.server}: {name}"
+    class: database.public_schema
+    weight: medium
+    says: every role may create tables and functions in this schema, and so slip its own function under a name that others call
+    want: nobody but the owner creates there (so since version 15 for new databases)
+    fix: "In this database: REVOKE CREATE ON SCHEMA NAME FROM PUBLIC. Then grant it to the roles that need it."
+    breaks: Programs that create tables there without having been granted it.
+    confirm: psql DATABASE -c '\dn+'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {schemas: ['"name" : "public", "everybody_creates" : false', '"name" : "public", "everybody_creates" : true']}
+  PG-FUNCTION:
+    each: functions
+    object: "{asked_for.server}: {name}"
+    class: database.function_as_superuser
+    weight: high
+    says: everybody may call a function that works with the rights of a superuser and can be led astray, or that is written in a language without limits
+    want: SECURITY DEFINER functions with a fixed search_path, and languages such as plpython3u for named roles only
+    fix: "ALTER FUNCTION NAME SET search_path = pg_catalog, pg_temp; or REVOKE EXECUTE ON FUNCTION NAME FROM PUBLIC and grant it by name."
+    breaks: Callers that were not named, and functions that find their tables only through the search path.
+    confirm: psql DATABASE -c '\df+ NAME'
+    empty: {pass_if: databases}
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {functions: ['"as_owner" : true, "path" : true', '"as_owner" : true, "path" : false']}
+    also:
+      - {what: a function that works with the rights of its caller, change: {functions: ['"as_owner" : true, "path" : true', '"as_owner" : false, "path" : false']}, want: pass}
+      - {what: a language without limits, change: {functions: ['"language" : "sql", "trusted" : true', '"language" : "plpython3u", "trusted" : false']}, want: fail}
+  PG-SLOT:
+    each: slots
+    object: "{asked_for.port}: {name}"
+    class: database.unused_slot
+    weight: low
+    says: a replication slot that nobody reads keeps every change on the disk until it is full, and then the database stops
+    want: only slots that a standby or a backup uses now
+    fix: "Find out whose slot it is, then SELECT pg_drop_replication_slot('NAME')."
+    breaks: A standby that comes back later has to be built anew.
+    confirm: psql -c 'SELECT * FROM pg_replication_slots'
+    empty: {pass_if: server}
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {slots: ['"active" : true', '"active" : false']}
+  PG-OLD:
+    each: server
+    object: "{asked_for.port}: version"
+    class: database.no_repairs
+    weight: high
+    says: the makers no longer repair this version
+    want: a version that still gets repairs
+    fix: Move to a newer version with pg_upgrade, after a backup and a try.
+    breaks: Extensions and programs that were not tried with the new version.
+    confirm: psql -c 'SELECT version()', and https://www.postgresql.org/support/versioning/
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"number" : 160016, "version" : "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)"', '"number" : 140025, "version" : "14.25"']}
+    also:
+      - {what: an old one that the distribution may still repair, change: {server: ['"number" : 160016, "version" : "16.16 (Ubuntu 16.16-0ubuntu0.24.04.1)"', '"number" : 140025, "version" : "14.25 (Ubuntu 14.25-0ubuntu0.22.04.1)"']}, want: not proved}
+      - {what: a version that our list does not know, change: {server: ['"number" : 160016', '"number" : 200001']}, want: not proved}
+      - {what: a list that is too old to say fine, target: {today: "2028-02-01"}, want: not proved}
+  PG-LOG:
+    each: server
+    object: "{asked_for.port}: log_connections"
+    class: log.sign_ins
+    weight: low
+    says: nobody can say later who was connected to the database, or tried to be
+    want: log_connections = on
+    fix: Set log_connections = on (from version 18 on also 'receipt,authentication,authorization') and log_disconnections = on, then reload.
+    breaks: The log grows with every connection.
+    confirm: psql -c 'SHOW log_connections'
+    tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
+    broken_by: {server: ['"log_connections" : "on"', '"log_connections" : "off"']}

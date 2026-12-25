@@ -15,7 +15,7 @@ from usvaf.util import UsvafError
 SHELLS = [adapter for adapter in engine.adapters().values() if adapter.over == "ssh"]
 QUESTIONS = [question for adapter in SHELLS for question in adapter.questions.values() if not question.bill]
 KEY = "ssh-ed25519 " + "A" * 68
-VALUES = {"user": ["mara", "a", "svc_1.x@site"], "home": ["/home/mara", "/"], "folder": ["/srv/projects/a-b", "/x"], "port": ["22"]}
+VALUES = {"user": ["mara", "a", "svc_1.x@site"], "home": ["/home/mara", "/"], "folder": ["/srv/projects/a-b", "/x"], "port": ["22"], "server": ["5432/projects"]}
 EVIL = ["", "-x", "a b", "a;id", "$(id)", "`id`", "a\nid", "a'", 'a"', "../x", "/srv/../root", "a*", "a?", "/srv]", "/srv\\", "/srv|id", "/srv&", "/srv>x", "/srv\t", "~", "é", "/" + "a" * 3000]
 
 

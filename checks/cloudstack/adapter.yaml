@@ -1,0 +1,273 @@
+# Apache CloudStack, through its signed API. Every question is a list command. Names, answers and rights were read in the source of 4.22.2.
+# projectid=-1 together with listall=true means everything, the machines of projects too. A missing count means none.
+# Not seen from here: root on the hypervisors themselves, the database of the management server, and rules of a project role that say less than membership.
+adapter: cloudstack
+title: Apache CloudStack
+for: [cloudstack]
+over: rest
+port: 8443
+sign_in: [signed]
+pages: none
+calm: {per_second: 5, seconds: 60, stop_after: 20}
+account: |
+  a user in an account of its own in the domain ROOT, with a role that you make for it: type Admin, first a rule that allows list*, last a rule that denies *.
+  The built-in role Read-Only Admin also allows get*, and with it getUserKeys, so do not take that one. Then make API keys for the user, and store them as access_key and secret_key.
+  The clocks of this computer and of the management server may differ by less than ten minutes, because every request is good for ten minutes only.
+
+values:
+  project: {of: id, first: a-f0-9, chars: a-z0-9-, most: 64}
+
+ask:
+  version: {ask: "/client/api?command=listCapabilities", rows: listcapabilitiesresponse.capability}
+  root: {ask: "/client/api?command=listDomains&listall=true&level=0&details=min", as: whole, pages: {rows: listdomainsresponse.domain, count: listdomainsresponse.count, number: page}}
+  domains: {ask: "/client/api?command=listDomains&listall=true&details=min", pages: {rows: listdomainsresponse.domain, count: listdomainsresponse.count, number: page}}
+  users: {ask: "/client/api?command=listUsers&listall=true", pages: {rows: listusersresponse.user, count: listusersresponse.count, number: page}}
+  accounts: {ask: "/client/api?command=listAccounts&listall=true&details=min", pages: {rows: listaccountsresponse.account, count: listaccountsresponse.count, number: page}}
+  roles: {ask: "/client/api?command=listRoles", pages: {rows: listrolesresponse.role, count: listrolesresponse.count, number: page}}
+  permissions: {ask: "/client/api?command=listRolePermissions", pages: {rows: listrolepermissionsresponse.rolepermission, count: listrolepermissionsresponse.count, number: page}}
+  machines: {ask: "/client/api?command=listVirtualMachines&listall=true&projectid=-1&details=nics", pages: {rows: listvirtualmachinesresponse.virtualmachine, count: listvirtualmachinesresponse.count, number: page}}
+  projects: {ask: "/client/api?command=listProjects&listall=true", pages: {rows: listprojectsresponse.project, count: listprojectsresponse.count, number: page}}
+  members: {ask: "/client/api?command=listProjectAccounts&projectid=<project>", pages: {rows: listprojectaccountsresponse.projectaccount, count: listprojectaccountsresponse.count, number: page}, each: projects, most: 2000}
+  networks: {ask: "/client/api?command=listNetworks&listall=true&projectid=-1", pages: {rows: listnetworksresponse.network, count: listnetworksresponse.count, number: page}}
+  firewall: {ask: "/client/api?command=listFirewallRules&listall=true&projectid=-1", pages: {rows: listfirewallrulesresponse.firewallrule, count: listfirewallrulesresponse.count, number: page}}
+  tier_rules: {ask: "/client/api?command=listNetworkACLs&listall=true&projectid=-1", pages: {rows: listnetworkaclsresponse.networkacl, count: listnetworkaclsresponse.count, number: page}}
+  groups: {ask: "/client/api?command=listSecurityGroups&listall=true&projectid=-1", pages: {rows: listsecuritygroupsresponse.securitygroup, count: listsecuritygroupsresponse.count, number: page}}
+  templates: {ask: "/client/api?command=listTemplates&templatefilter=all&showunique=true", pages: {rows: listtemplatesresponse.template, count: listtemplatesresponse.count, number: page}}
+  directories: {ask: "/client/api?command=listLdapConfigurations&listall=true", pages: {rows: ldapconfigurationresponse.LdapConfiguration, count: ldapconfigurationresponse.count, number: page}}
+  api_port: {ask: "/client/api?command=listConfigurations&name=integration.api.port", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  sources_on: {ask: "/client/api?command=listConfigurations&name=api.source.cidr.checks.enabled", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  sources: {ask: "/client/api?command=listConfigurations&name=api.allowed.source.cidr.list", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  attempts: {ask: "/client/api?command=listConfigurations&name=incorrect.login.attempts.allowed", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  saml: {ask: "/client/api?command=listConfigurations&name=saml2.enabled", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  saml_signed: {ask: "/client/api?command=listConfigurations&name=saml2.check.signature", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  console: {ask: "/client/api?command=listConfigurations&name=consoleproxy.sslEnabled", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+  truststore: {ask: "/client/api?command=listConfigurations&name=ldap.truststore", pages: {rows: listconfigurationsresponse.configuration, count: listconfigurationsresponse.count, number: page}}
+
+tables:
+  people: {each: users, from: [version, root, domains, accounts, roles, permissions, machines, members]}
+
+facts:
+  host:      {each: version}
+  account:   {each: users, from: [accounts]}
+  admin:     {each: people}
+  runs:      {each: version, from: [root, machines]}
+  runs.part: {each: people, from: [machines]}
+
+ways:
+  hypervisor: [root, domains, users, accounts, roles, permissions, machines, projects, members]
+
+checks:
+  CS-KNOWN-HOLES:
+    each: version
+    object: "version"
+    class: system.known_holes
+    weight: critical
+    says: this version has holes that the maker has closed since. A tenant can become root on a KVM host (CVE-2026-50112), and tokens of one login can reach another one (CVE-2026-61397)
+    want: 4.20.3.1, 4.22.1.1 or newer
+    fix: Update the management servers, then the system machines and the agents, by the maker's guide for the update.
+    breaks: The interface and the API stand still during the update. The virtual machines go on.
+    confirm: cmk list capabilities filter=cloudstackversion
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {version: ['"cloudstackversion": "4.22.2.0"', '"cloudstackversion": "4.22.1.0"']}
+    also:
+      - {what: an older line without the repair, change: {version: ['"cloudstackversion": "4.22.2.0"', '"cloudstackversion": "4.20.3.0"']}, want: fail}
+      - {what: the older line with the repair, change: {version: ['"cloudstackversion": "4.22.2.0"', '"cloudstackversion": "4.20.3.1"']}, want: pass}
+      - {what: a line that gets no repairs, change: {version: ['"cloudstackversion": "4.22.2.0"', '"cloudstackversion": "4.19.3.0"']}, want: fail}
+      - {what: a version that this table does not know, change: {version: ['"cloudstackversion": "4.22.2.0"', '"cloudstackversion": "5.0.0"']}, want: not proved}
+  CS-API-NO-LOGIN:
+    each: api_port
+    object: "integration.api.port"
+    class: admin.no_login
+    weight: critical
+    says: a second port of the management server takes every command without a login
+    want: the port closed (value 0)
+    fix: Set integration.api.port to 0 (Global settings), restart the management server, and give the scripts that used it an account with API keys.
+    breaks: Scripts and old monitoring that talk to this port without keys.
+    confirm: cmk list configurations name=integration.api.port
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {api_port: ['"value": "0"', '"value": "8096"']}
+  CS-ADMIN-PASSWORD:
+    each: people
+    from: [root]
+    may_miss: [users.usersource, machines.projectid]
+    object: "{who}"
+    class: admin.password_only
+    weight: high
+    says: an administrator of the cloud signs in with a password alone, and whoever learns it reads the disks of the virtual machines below
+    want: a second factor for every administrator
+    fix: Turn on enable.user.2fa and mandate.user.2fa (Global settings, or for one domain), then each administrator sets up the second factor at the next login.
+    breaks: Scripts that sign in with name and password. They should use API keys. API keys never ask for a second factor, so keep them few.
+    confirm: cmk list users listall=true filter=username,is2faenabled,is2famandated
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {users: ['"username": "mara", "firstname": "Mara", "lastname": "Lind", "state": "enabled", "account": "admin", "accounttype": 1, "usersource": "native", "rolename": "Root Admin", "is2faenabled": true', '"username": "mara", "firstname": "Mara", "lastname": "Lind", "state": "enabled", "account": "admin", "accounttype": 1, "usersource": "native", "rolename": "Root Admin", "is2faenabled": false']}
+    also:
+      - {what: the setting asks everybody for one, change: {users: ['"is2faenabled": true, "is2famandated": false', '"is2faenabled": false, "is2famandated": true']}, want: pass}
+      - {what: a switched off administrator, change: {users: ['"state": "enabled", "account": "admin", "accounttype": 1, "usersource": "native", "rolename": "Root Admin", "is2faenabled": true', '"state": "disabled", "account": "admin", "accounttype": 1, "usersource": "native", "rolename": "Root Admin", "is2faenabled": false']}, want: pass}
+      - {what: signed in by an identity provider, change: {users: ['"usersource": "native", "rolename": "Root Admin", "is2faenabled": true', '"usersource": "saml2", "rolename": "Root Admin", "is2faenabled": false']}, want: not proved}
+  CS-ROLE-EVERYTHING:
+    each: roles
+    from: [permissions]
+    object: "{name}"
+    class: role.wildcard
+    weight: medium
+    says: a role that somebody made here allows every command, also those that later versions bring
+    want: a role that names what its people need
+    fix: Look at who has the role (Accounts), write rules for the commands they use, and end the list with a rule that denies *.
+    breaks: Work for which no rule was written. Look at the events of the last weeks first.
+    confirm: cmk list rolepermissions roleid=ID
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {permissions: ['"rolename": "Operators", "rule": "listVirtualMachines"', '"rolename": "Operators", "rule": "*"']}
+    also:
+      - {what: a rule behind a rule that denies all, change: {permissions: ['"rule": "startVirtualMachine", "permission": "allow"}, {"id": "p14", "roleid": "r5", "rolename": "Operators", "rule": "*", "permission": "deny"', '"rule": "*", "permission": "deny"}, {"id": "p14", "roleid": "r5", "rolename": "Operators", "rule": "*", "permission": "allow"']}, want: pass}
+  CS-SOURCE-ANY:
+    each: sources
+    from: [sources_on]
+    object: "api.allowed.source.cidr.list"
+    class: admin.reachable_from_anywhere
+    weight: medium
+    says: the API takes commands from every address, so a stolen key works from everywhere
+    want: the addresses of the administrators and of the scripts
+    fix: Set api.allowed.source.cidr.list for each administrator's account (Accounts, Settings) to the networks they work from. For the whole cloud only when tenants come from known networks too.
+    breaks: Whoever works from an address that is not in the list. Keep one session open while you try it.
+    confirm: cmk list configurations name=api.allowed.source.cidr.list
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {sources: ['"value": "10.20.0.0/24"', '"value": "0.0.0.0/0,::/0"']}
+    also:
+      - {what: the list is there, but not looked at, change: {sources_on: ['"value": "true"', '"value": "false"']}, want: fail}
+  CS-GUESSING:
+    each: attempts
+    object: "incorrect.login.attempts.allowed"
+    class: login.no_lockout
+    weight: medium
+    says: nobody stops somebody who guesses passwords of the cloud
+    want: 5 to 10 attempts
+    fix: Set incorrect.login.attempts.allowed to 5 (Global settings) and restart the management server.
+    breaks: A person who mistypes this often is switched off until an administrator helps.
+    confirm: cmk list configurations name=incorrect.login.attempts.allowed
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {attempts: ['"value": "5"', '"value": "0"']}
+    also:
+      - {what: so many that it does not matter, change: {attempts: ['"value": "5"', '"value": "1000"']}, want: fail}
+  CS-SAML-UNSIGNED:
+    each: saml_signed
+    from: [saml]
+    excused_by: [saml]
+    object: "saml2.check.signature"
+    class: login.forged_token
+    weight: critical
+    says: the cloud believes a login of the identity provider without its signature, so anybody can write one for any name
+    want: signatures checked
+    fix: Set saml2.check.signature to true (Global settings), and make sure that the metadata of the identity provider holds its certificate.
+    breaks: Logins, when the identity provider does not sign yet. Turn on signing there first.
+    confirm: cmk list configurations name=saml2.check.signature
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {saml: ['"value": "false"', '"value": "true"'], saml_signed: ['"value": "true"', '"value": "false"']}
+    also:
+      - {what: switched off, but nobody signs in this way, change: {saml_signed: ['"value": "true"', '"value": "false"']}, want: pass}
+  CS-CONSOLE-PLAIN:
+    each: console
+    object: "consoleproxy.sslEnabled"
+    class: transport.plain
+    weight: medium
+    says: the screens and the keyboards of virtual machines cross the network readable, passwords at a login too
+    want: TLS for the console
+    fix: Upload a certificate for the console domain (Infrastructure, SSL certificate), set consoleproxy.sslEnabled to true and consoleproxy.url.domain, then restart the console proxy.
+    breaks: Open consoles close. Browsers have to know the authority of the certificate.
+    confirm: cmk list configurations name=consoleproxy.sslEnabled
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {console: ['"value": "true"', '"value": "false"']}
+  CS-LDAP-PLAIN:
+    each: directories
+    from: [truststore]
+    empty: na
+    may_miss: [directories.domainid, truststore.value]
+    object: "{hostname}"
+    class: transport.plain
+    weight: high
+    says: the cloud sends the passwords of its people readable to the directory
+    want: LDAPS
+    fix: Put the certificate of the directory's authority into a Java truststore on each management server, set ldap.truststore and ldap.truststore.password, and enter the directory again with port 636.
+    breaks: Logins, while the certificate or the port is wrong. Keep one native administrator.
+    confirm: cmk list configurations name=ldap.truststore
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {truststore: [', "value": "/etc/cloudstack/management/ldap.jks"', '']}
+  CS-PORT-OPEN:
+    each: firewall
+    from: [root]
+    empty: {pass_if: root}
+    may_miss: [firewall.startport, firewall.endport]
+    object: "{ipaddress}/{protocol}/{startport}"
+    class: network.open_to_all
+    weight: high
+    says: a public address lets everybody at a port for administration or files
+    want: the networks that need it, or a VPN
+    fix: Replace the rule by one with the networks of the people who need it (Network, Public IP addresses, Firewall), or let them in by VPN.
+    breaks: Whoever comes from elsewhere.
+    confirm: cmk list firewallrules listall=true projectid=-1
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {firewall: ['"startport": 443, "endport": 443', '"startport": 22, "endport": 22']}
+    also:
+      - {what: every protocol, change: {firewall: ['"protocol": "tcp", "startport": 443, "endport": 443', '"protocol": "all"']}, want: fail}
+      - {what: a port for administration from one network, change: {firewall: ['"cidrlist": "0.0.0.0/0", "id": "f1", "protocol": "tcp", "startport": 443, "endport": 443', '"cidrlist": "10.20.0.0/24", "id": "f1", "protocol": "tcp", "startport": 22, "endport": 22']}, want: pass}
+  CS-TIER-OPEN:
+    each: tier_rules
+    from: [networks, root]
+    excused_by: [networks]
+    empty: {pass_if: root}
+    object: "{aclname}/{number}"
+    class: network.open_to_all
+    weight: high
+    says: a list of rules lets everybody at ports for administration or files in a network of a VPC
+    want: the networks that need it
+    fix: Change the source of the rule to the networks that need it (Network, VPC, Network ACL lists), or put a rule that denies before it.
+    breaks: Whoever comes from elsewhere, also other networks of the same VPC.
+    confirm: cmk list networkacls listall=true projectid=-1
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {tier_rules: ['"cidrlist": "10.20.0.0/24"', '"cidrlist": "0.0.0.0/0"']}
+    also:
+      - {what: a list that no network uses, change: {tier_rules: ['"cidrlist": "10.20.0.0/24"', '"cidrlist": "0.0.0.0/0"'], networks: ['"aclid": "a1"', '"aclid": "a2"']}, want: pass}
+  CS-GROUP-OPEN:
+    each: groups
+    from: [root]
+    empty: {pass_if: root}
+    object: "{name}"
+    class: network.open_to_all
+    weight: high
+    says: a security group lets everybody at ports for administration or files of its virtual machines
+    want: the networks that need it
+    fix: Remove the rule and add one with the networks that need it (Network, Security groups, Ingress rule).
+    breaks: Whoever comes from elsewhere.
+    confirm: cmk list securitygroups listall=true projectid=-1
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {groups: ['"cidr": "10.20.0.0/16"', '"cidr": "0.0.0.0/0"']}
+  CS-TEMPLATE-PUBLIC:
+    each: templates
+    from: [accounts, root]
+    excused_by: [accounts]
+    empty: {pass_if: root}
+    object: "{name}"
+    class: data.public_image
+    weight: medium
+    says: somebody has given a copy of a machine to everybody in the cloud, with all files that were on it
+    want: shared with the accounts that need it
+    fix: Take away Public at the template (Images, Templates, Update sharing) and name the accounts or projects that may use it.
+    breaks: New machines of others from this template. Machines that run already stay.
+    confirm: cmk list templates templatefilter=all filter=name,account,ispublic
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {templates: ['"name": "layout-tools", "ispublic": false', '"name": "layout-tools", "ispublic": true']}
+  CS-EGRESS-ANY:
+    each: networks
+    from: [root]
+    empty: {pass_if: root}
+    may_miss: [networks.vpcid]
+    depth: standard
+    object: "{name}"
+    class: network.egress_open
+    weight: low
+    says: the machines of this network may connect to everything outside, which is how copied data leaves
+    want: a network that denies by default, with rules for what is needed
+    fix: Make a network from an offering whose default egress policy is Deny, write the egress rules, and move the machines one by one.
+    breaks: Updates and licence servers outside, until each has a rule.
+    confirm: cmk list networks listall=true projectid=-1 filter=name,egressdefaultpolicy
+    tried: {on: the source of CloudStack 4.22.2, grade: example, date: 2026-12-25}
+    broken_by: {networks: ['"egressdefaultpolicy": false', '"egressdefaultpolicy": true']}

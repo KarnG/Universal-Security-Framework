@@ -17,7 +17,7 @@ from .readers import READERS
 from .truth import EXAMPLE, REAL
 from .util import Denied, UsvafError, digest, parse_yaml
 
-OVER = {"ssh", "rest", "ldap", "aws", "cloudstack", "sql", "snmp", "service", "tool", "places", "file"}
+OVER = {"ssh", "rest", "ldap", "aws", "cloudstack", "snmp", "service", "tool", "places", "file"}
 SIGN_IN = {"key", "password", "certificate", "basic", "bearer", "header", "session", "bind", "aws", "signed", "community", "snmpv3", "kubeconfig"}
 WEIGHTS = ("critical", "high", "medium", "low")
 DEPTHS = ("fast", "standard", "deep")
