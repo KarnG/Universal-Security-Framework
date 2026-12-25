@@ -1,0 +1,5 @@
+# What the tries at a switch with a changed password gave. The name of the product is real, the system is invented.
+healthy:
+  tried: |
+    [{"product": "NVIDIA Cumulus Linux", "account": "cumulus", "port": 22, "over": "SSH", "state": "refused", "tried": 2, "of": 2, "real": true, "note": "",
+      "about": ["release 4.2 and later", "release 4.1 and before"], "label": "the account cumulus of NVIDIA Cumulus Linux/22"}]

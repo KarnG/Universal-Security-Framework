@@ -45,6 +45,8 @@ imports and open places stay unread, and the report says so.
 | `there is no credential LOGIN for NAME` | the name after `--login` was never stored | `usvaf credential add LOGIN ...` |
 | `the credential LOGIN was not made for NAME` | each credential names its systems | `usvaf credential allow LOGIN NAME` |
 | `the credential LOGIN ended on DATE` | its end came | see below, "Change a key or a password" |
+| `nobody sits at the terminal ... so no password was tried` | first passwords need a person, or an approval that says otherwise | start the scan yourself, or see [default-passwords.md](default-passwords.md) |
+| `... were tried ... within 24 hours, more are never tried` | the limit against locked accounts | scan this system again tomorrow, or in an hour when it says "within an hour". There is no switch for it |
 | `this key has a passphrase of its own` | the program cannot type it | make a key for this tool alone, as in [start.md](start.md#4-an-account-for-the-scan) |
 | `a password never goes over a plain line` | the directory offers no TLS | switch on LDAPS or StartTLS there |
 
@@ -95,9 +97,13 @@ usvaf doctor
 3. The compared keys of the systems are forgotten with it. So `usvaf doctor` asks for each of them once more.
 4. Delete the open key file afterwards. Passwords and tokens go the same way: change them at the product first.
 
-**The passphrase itself.** There is no command to change it. Move `~/.usvaf/vault` away and add each credential again: the first one asks for a new passphrase. Results of open places and home
-directories that were sealed with the old one can then only be opened with the old file, and approvals for home directories have to be made again. When the passphrase may be known
-to somebody, change all credentials too, because an old copy of the file still opens with it.
+**The passphrase itself.** `usvaf credential passphrase` asks for the old one and twice for the new one. Credentials, compared keys, sealed results and approvals for home directories stay as they are.
+The new file is written beside the old one and read back before it takes its place, so a power cut leaves one whole file. Two things are left for you:
+
+- Copies of `~/.usvaf/vault` from before, in a backup too, still open with the old passphrase. Delete them. When somebody may know the old one and may have a copy, change all credentials as well.
+- The file for weekly runs needs the new passphrase. Without a terminal, `--new-fd` reads the new one from an open file, as `--passphrase-fd` does with the old one.
+
+If you lost the passphrase there is no way back: move `~/.usvaf/vault` away and add each credential again.
 
 ## What the program cannot do about secrets in memory
 

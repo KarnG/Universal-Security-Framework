@@ -26,6 +26,11 @@ The stop file wins over everything.
 
 **What remains:** an approval is a note, not a proof. `--by` takes any name, and nobody is asked. Someone who holds your account can write one. The log shows it, if the log is kept elsewhere too.
 
+**First passwords of makers.** With `default-passwords` in an approval the program tries published passwords (`usvaf/passwords/`). Misused, that could lock accounts or search for weak devices.
+So the list is part of the program and holds published pairs only, the approval has to name the system, and the tries are counted from the signed log before each one: 2 for an account and 5 for a system in 24 hours,
+2 for one account name in an hour everywhere. What remains: somebody who holds your account can move the log away, and the count with it, or change the program. A device that asks a directory for its accounts can lock
+an account there after its own limit. The program sees that only when the owner says so, with the tag `central-login`. These passwords go to systems whose key nobody has compared, because they are public anyway.
+
 ## 3. The credentials store
 
 **An attacker gets:** with the file and the passphrase, a read-only way into every system that is named in it.
@@ -34,7 +39,7 @@ The stop file wins over everything.
 Each credential names its systems and an end. It is only sent to a system that shows the stored key (`usvaf/gateway.py`, `usvaf/transports/ssh.py`, `usvaf/transports/rest.py`).
 
 **What remains:** a copied file can be tried against word lists for as long as somebody likes, so the passphrase decides. During a run the opened credentials are in memory, readable for other programs of your account.
-Weekly runs need the passphrase in a file. There is no support for hardware keys. An older copy of the file opens with the older passphrase.
+Weekly runs need the passphrase in a file. There is no support for hardware keys. `usvaf credential passphrase` changes it, but an older copy of the file still opens with the older passphrase.
 
 ## 4. The scan account on the systems
 
@@ -105,5 +110,5 @@ account off every server (`sh make-account.sh remove`), withdraw the other crede
 
 ## What an attacker inside the company still gets past
 
-The report only knows what was asked. Somebody who uses a way that no question covers stays unseen: a guessed password, a fault in a program that no list names, a colleague's open session, a server that is not on the list.
+The report only knows what was asked. Somebody who uses a way that no question covers stays unseen: a guessed password (only published first passwords are tried, and only where you allow it), a fault in a program that no list names, a colleague's open session, a server that is not on the list.
 Each report ends with this under "What this report does not know".

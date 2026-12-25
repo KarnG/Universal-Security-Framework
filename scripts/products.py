@@ -17,8 +17,8 @@ from usvaf.truth import REAL  # noqa: E402
 from usvaf.config import SETS, all_sets  # noqa: E402
 
 HOW = {"ssh": "SSH", "rest": "HTTPS", "ldap": "LDAP", "aws": "HTTPS (AWS)", "cloudstack": "HTTPS", "snmp": "SNMP", "service": "open ports, no login", "tool": "a program of others, on open ports",
-       "places": "open places, no login", "file": "a file that you collect"}
-WITHOUT = {"service", "tool", "places"}
+       "places": "open places, no login", "passwords": "a sign-in with a published password", "file": "a file that you collect"}
+WITHOUT = {"service", "tool", "places", "passwords"}
 TOP = """# Products
 
 This page is written by a program from `checks/` and `sets/`. Do not edit it. After a change there: `python3 scripts/products.py > docs/products.md`.

@@ -31,7 +31,7 @@ HOST = re.compile(r"(?=.{1,253}$)[A-Za-z0-9_]([A-Za-z0-9_-]{0,61}[A-Za-z0-9])?(\
 MAY = {
     "services": "look at open ports without a login, and run Nmap, testssl.sh and ssh-audit",
     "login": "sign in with a stored credential and read settings",
-    "default-passwords": "try a short list of published default passwords, a few times at most",
+    "default-passwords": "try the passwords that makers published for the first sign-in, 2 for an account and 5 for a system in 24 hours at most",
     "open-places": "look into shares, buckets and services that let everybody in",
     "homes": "look for passwords and pay data in home directories",
     "find": "look for systems that nobody listed, in the networks of this approval",
@@ -161,6 +161,7 @@ class Approval:
     reference: str = ""
     sensitive: str = ""         # who allowed touching machines that make or move things
     areas: tuple[str, ...] = ()  # for `homes`: whole folders, never one person's
+    unattended: bool = False    # for `default-passwords`: also in a run without a person at the terminal
     signature: str = ""         # for `homes`: made with a key that only the owner's passphrase opens
 
 
@@ -223,7 +224,7 @@ def _target(where: str, row: Any) -> Target:
 
 def _approval(where: str, row: Any) -> Approval:
     got = fields(where, row, {"id": NAME, "by": str, "from": dt.datetime, "until": dt.datetime, "may": [set(MAY)]},
-                 {"targets": [NAME], "networks": [network], "depth": DEPTHS, "reference": str, "sensitive": str, "areas": [str], "signature": str})
+                 {"targets": [NAME], "networks": [network], "depth": DEPTHS, "reference": str, "sensitive": str, "areas": [str], "signature": str, "unattended": bool})
     where = f"{where} ({got['id']})"
     if not got["from"] < got["until"] or got["until"] - got["from"] > LONGEST:
         raise Wrong(where, "`until` comes after `from`, and one year later at most")
@@ -235,10 +236,12 @@ def _approval(where: str, row: Any) -> Approval:
         raise Wrong(where, "`homes` needs `areas`, and `areas` needs `homes`")
     if "homes" in got["may"] and (len(got["may"]) > 1 or len(got["areas"]) > 1):
         raise Wrong(where, "home directories need an approval of their own, one for each area")
+    if "unattended" in got and "default-passwords" not in got["may"]:
+        raise Wrong(where, "`unattended` only has a meaning with `default-passwords`")
     if "homes" in got["may"] and len(got.get("targets", ())) != 1:
         raise Wrong(where, "an approval for home directories names one system")
     return Approval(got["id"], got["by"], got["from"], got["until"], tuple(got.get("targets", ())), tuple(got.get("networks", ())), frozenset(got["may"]),
-                    got.get("depth", "standard"), got.get("reference", ""), got.get("sensitive", ""), tuple(got.get("areas", ())), got.get("signature", ""))
+                    got.get("depth", "standard"), got.get("reference", ""), got.get("sensitive", ""), tuple(got.get("areas", ())), got.get("unattended", False), got.get("signature", ""))
 
 
 def _risk(where: str, row: Any) -> dict:

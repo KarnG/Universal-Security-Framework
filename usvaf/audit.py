@@ -6,6 +6,7 @@ its end looks whole, so every report carries the head of the log. Reports kept e
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import threading
@@ -106,6 +107,29 @@ class AuditLog:
             with file_lock(self._lock_path):
                 self._refresh()
             return {"seq": self._seq, "hash": self._head, "ts": iso()}
+
+    def since(self, moment: dt.datetime) -> list[dict]:
+        """The entries from this moment on, for whoever has to count. The whole chain has to lead to the head that we know,
+        so a line that was taken out or changed since the start is an error and not a smaller number."""
+        with self._lock, file_lock(self._lock_path):
+            if self._fd < 0:
+                raise UsvafError("audit_unavailable", "the log is closed")
+            out, head, number = [], GENESIS, 0
+            try:
+                self._refresh()
+                for number, raw in enumerate(_lines(self.path), start=1):
+                    entry = json.loads(raw)
+                    entry_hash, _ = entry.pop("hash"), entry.pop("signature")
+                    if entry["prev_hash"] != head or entry["seq"] != number or digest(entry) != entry_hash:
+                        raise ValueError(f"line {number} does not fit")
+                    head = entry_hash
+                    if parse_time(entry["ts"]) >= moment:
+                        out.append(entry)
+                if head != self._head:
+                    raise ValueError("its end is missing")
+            except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError) as err:
+                raise UsvafError("audit_integrity", f"the log cannot be read as a whole: {err}") from None
+            return out
 
     def close(self) -> None:
         with self._lock:

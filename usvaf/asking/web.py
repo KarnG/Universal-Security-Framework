@@ -87,13 +87,13 @@ class _Body(io.RawIOBase):
         return io.BufferedReader(self)
 
 
-def get(line: Line, path: str, *, body: bytes | None = None, headers: dict[str, str] | None = None, most: int = MOST_PAGE, host: str = "") -> Page:
-    """One request on a connection of its own. With a body it is a POST. The same GET is not sent twice to one port."""
+def get(line: Line, path: str, *, body: bytes | None = None, headers: dict[str, str] | None = None, most: int = MOST_PAGE, host: str = "", method: str = "") -> Page:
+    """One request on a connection of its own. With a body it is a POST, unless `method` says otherwise. The same GET is not sent twice to one port."""
     if body is None and path in line.pages:
         return line.pages[path]
     host = host or line.name or number_as_host(line)
     host += "" if line.port == (443 if line.tls else 80) else f":{line.port}"
-    lines = [f"{'GET' if body is None else 'POST'} {path} HTTP/1.1", f"Host: {host}", "User-Agent: usvaf", "Accept: */*"]
+    lines = [f"{method or ('GET' if body is None else 'POST')} {path} HTTP/1.1", f"Host: {host}", "User-Agent: usvaf", "Accept: */*"]
     lines += [f"{name}: {value}" for name, value in (headers or {}).items()]
     lines += [f"Content-Length: {len(body)}"] if body is not None else []
     line.open()
