@@ -1,0 +1,74 @@
+# Perforce P4 (Helix Core): what the server's own computer shows. Its settings and rights lie in its database, and only p4 and p4d read
+# that. p4d is not started for it: on a live folder it may write there, and nobody has shown that it does not.
+adapter: perforce
+title: Perforce P4 server
+for: [p4-server]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 5, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+notes: Who may read which depot stands in the protections of P4 itself and was not read. Ask its administrator for `p4 protects -a` and `p4 configure show`.
+
+values:
+  root: {of: root, first: /, chars: A-Za-z0-9_./@-, most: 300}
+
+ask:
+  servers: {ask: "ps -ww -o user:32=,args= -C p4d", as: servers, none_if: 1}
+  release: {ask: p4d -V, as: release}
+  folder:  {ask: "ls -ldn <root>", as: listing, root: true, each: servers, where: root, most: 20}
+
+checks:
+  P4-OLD-DEFAULTS:
+    each: servers
+    from: [release]
+    object: p4d
+    class: repository.old_defaults
+    weight: high
+    says: as this release is delivered, a stranger may make an account, see the names of all users and read what is open to everybody. Release 2026.1 is the first that forbids it by itself
+    want: release 2026.1 or newer
+    fix: "Update to 2026.1 or newer. Until then set security=4, dm.user.noautocreate=2, run.users.authorize=1, dm.user.hideinvalid=1 and dm.info.hide=1. Give one super user a strong password first, or nobody gets in."
+    breaks: Accounts with weak passwords, scripts that use a password in place of a ticket, and old servers that use the user remote.
+    confirm: p4 configure show security, as a super user of P4
+    empty: na
+    tried: {on: the maker's description of the release line, grade: example, date: 2026-12-25}
+    broken_by: {release: ["2026.1/2900001", "2025.2/2900001"]}
+  P4-FOLDER-OPEN:
+    each: folder
+    object: "{path}"
+    class: repository.folder_open
+    weight: critical
+    says: everybody with an account on this computer may look into the folder of the server, past all rights that P4 keeps
+    want: no right for others on the folder of the server
+    fix: "chmod 700 FOLDER, with the account of p4d as owner. Do the same for depots that lie elsewhere."
+    breaks: Backups and scripts of other accounts that read this folder.
+    confirm: ls -ld FOLDER
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {folder: ["drwx------", "drwxr-xr-x"]}
+  P4-ROOT:
+    each: servers
+    object: p4d
+    class: service.root
+    weight: high
+    says: the server runs as root, so a hole in it gives away the whole computer
+    want: an account of its own that nobody signs in to
+    fix: Stop it, give its folders to an account of its own, then start it from that one.
+    breaks: Files that still belong to root. Change their owner while the server is down.
+    confirm: ps -ww -o user:32=,args= -C p4d
+    empty: na
+    tried: {on: the maker's description of the start line, grade: example, date: 2026-12-25}
+    broken_by: {servers: ["perforce  /", "root      /"]}
+  P4-CLEARTEXT:
+    each: servers
+    object: p4d
+    class: repository.cleartext
+    weight: medium
+    says: clients and server speak in clear text, so somebody on the way reads designs and tickets
+    want: a port that begins with ssl
+    fix: Make a certificate with p4d -Gc, then start the server with -p ssl:1666 and change P4PORT of the clients.
+    breaks: Every client, until its P4PORT is changed and it trusts the certificate.
+    confirm: p4 -p SERVER:1666 info
+    empty: na
+    tried: {on: the maker's description of the start line, grade: example, date: 2026-12-25}
+    broken_by: {servers: ["-p ssl:1666", "-p 1666"]}

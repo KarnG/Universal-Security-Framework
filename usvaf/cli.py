@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, access, cage, config, engine, finding, known_holes, policy, setup, tools
+from . import __version__, access, cage, config, engine, finding, imports, known_holes, policy, setup, tools
 from .config import MAY, Config, Target
 from .gateway import Gateway
 from .keys import open_log, signer
@@ -49,6 +49,12 @@ def _parser() -> argparse.ArgumentParser:
     report = verbs.add_parser("report", help="show the last result")
     report.add_argument("run", nargs="?")
     report.add_argument("--json", action="store_true")
+
+    bring = verbs.add_parser("import", help="add the result file of another scanner to the report: Nessus, Trivy, OpenSCAP, SARIF and nine more")
+    bring.add_argument("files", nargs="*", metavar="FILE")
+    bring.add_argument("--for", dest="target", default="", metavar="NAME", help="the system that it is about, for files that do not say it")
+    bring.add_argument("--list", action="store_true", help="what was imported")
+    bring.add_argument("--forget", default="", metavar="NAME", help="take one out again")
 
     accept = verbs.add_parser("accept", help="accept a risk for some time")
     accept.add_argument("key", help="the key of the finding, 12 signs")
@@ -147,6 +153,9 @@ def _parser() -> argparse.ArgumentParser:
     small.add_argument("--account", default="usvaf")
     small.add_argument("--from", dest="source", default="", metavar="ADDRESS", help="the key only works from here")
     admin.add_parser("lists", help="get today's lists of known holes. Nothing about your systems is sent")
+    groups = admin.add_parser("sets", help="optional groups of products, off until you switch them on")
+    groups.add_argument("--on", action="append", default=[], metavar="NAME")
+    groups.add_argument("--off", action="append", default=[], metavar="NAME")
     admin.add_parser("questions", help="every line that this program may send").add_argument("product", nargs="?")
     return top
 
@@ -158,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
             raise UsvafError("root", "do not run this as root: as root the lock around other programs cannot work, and nothing here needs it")
         os.umask(0o077)
         home = config.folder(given.home)
-        return {"scan": _scan, "find": _find, "report": _report, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "homes": _homes, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
+        return {"scan": _scan, "find": _find, "report": _report, "import": _import, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "homes": _homes, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
     except Denied as error:
         print(f"Refused: {error.message}", file=sys.stderr)
         return 3
@@ -185,7 +194,7 @@ def _chosen(settings: Config, names: list[str]) -> list[Target]:
 
 def _scan(given: argparse.Namespace, home: Path) -> int:
     settings = config.load(home)
-    targets, known = _chosen(settings, given.targets), engine.adapters()
+    targets, known = _chosen(settings, given.targets), engine.in_use(settings)
     if not targets:
         raise UsvafError("nothing_to_do", "no system is approved. Begin with: usvaf target add, then usvaf approve")
     if unknown := set(given.only) - set(known):
@@ -200,11 +209,14 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
             print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] not in ("service", "places") else "", end="")
         print("Nothing was sent.")
         return 0
+    imports.stored(home)        # a damaged one is named now, not after an hour of work
     needs = any(target.login for target in targets) and any(known[name].over not in engine.WITHOUT_LOGIN for name in only)
     run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True))
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
     result["homes"] = [row for row in homes.newest(home) if row["target"] in [target["name"] for target in result["targets"]]]
+    write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))      # our own is safe before anything foreign is added
+    imports.join(result, home, settings)
     write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))
     write_private(folder / "report.html", page(result))
     for name, text in run.whole_lists.items():
@@ -246,7 +258,8 @@ def _read(home: Path, run: str | None) -> dict:
     found = [path for path in _results(home) if not run or path.parent.name == run]
     if not found:
         raise UsvafError("no_result", "there is no result yet. Start with: usvaf scan")
-    return json.loads(found[-1].read_text(encoding="utf-8"))
+    result = json.loads(found[-1].read_text(encoding="utf-8"))
+    return result if run else imports.join(result, home, config.load(home))        # what was imported since then belongs to the last one
 
 
 def _report(given: argparse.Namespace, home: Path) -> int:
@@ -258,6 +271,31 @@ def _report(given: argparse.Namespace, home: Path) -> int:
     path = home / "results" / result["run"] / "report.html"
     write_private(path, page(result))
     print("\n".join(words(result)) + f"\n\nReport: {path}")
+    return 0
+
+
+def _import(given: argparse.Namespace, home: Path) -> int:
+    settings = config.load(home)
+    if given.forget:
+        imports.forget(home, given.forget)
+        open_log(home).write("import forgotten", detail={"import": given.forget})
+        print(f"{given.forget} is out.")
+        return 0
+    for name in given.files:
+        row = imports.bring(Path(name).expanduser(), home, settings, given.target)
+        found = sum(len(host["findings"]) for host in row["hosts"])
+        open_log(home).write("imported", target=given.target, detail={"import": row["name"], "tool": row["tool"], "made": row["made"], "findings": found})
+        print(plain(f"{imports.mark(row)}: {counted(found, 'finding')} about {counted(len(row['hosts']), 'computer')}." + (f" It replaces the result of {row['replaced'][:10]}." if row["replaced"] else "") + ("" if found else " That proves nothing: this program does not know what was looked at."), 300))
+        fits = imports.Matcher(settings)
+        for host in row["hosts"]:
+            target, why = fits(host, given.target)
+            if not target:
+                print(plain(f"  {', '.join(host['names'][:2] + host['addresses'][:2])}: {why}. {counted(len(host['findings']), 'finding')}, listed at the end of the report", 300))
+    if given.list or not given.files:
+        for one in imports.stored(home):
+            print(plain(f"{one['name']:28} {imports.mark(one)}, from {one['file']}" + (f", for {one['for']}" if one["for"] else ""), 300))
+    else:
+        print("See it with: usvaf report" if _results(home) else "It comes into the next report: usvaf scan")
     return 0
 
 
@@ -426,7 +464,7 @@ def _doctor(given: argparse.Namespace, home: Path) -> int:
     for tool in tools.all_tools(home):
         print(f"{tool.title}: {tool.why or 'here'}")
     print(known_holes.old_lists(home) or "The lists of known holes are fresh")
-    known = engine.adapters()
+    known = engine.in_use(settings)
     print(f"{len(known)} products with {sum(len(a.checks) for a in known.values())} checks")
     vault = _vault(given, home) if any(t.login for t in settings.targets.values()) and (home / "vault").exists() else None
     for target in settings.targets.values():
@@ -445,6 +483,26 @@ def _doctor(given: argparse.Namespace, home: Path) -> int:
                 fine &= "stored" in said and "NOT" not in said
                 print(f"{target.name}: {over}, {said}")
     return 0 if fine and lock.ok else 1
+
+
+def _products(home: Path) -> dict:
+    """With the sets that are switched on, when there is a folder of the owner already."""
+    return engine.in_use(config.load(home)) if home.exists() else engine.adapters()
+
+
+def _sets(given: argparse.Namespace, home: Path) -> None:
+    config.make(home)
+    before = config.load(home).sets
+    if given.on or given.off:
+        after = [name for name in dict.fromkeys([*before, *given.on]) if name not in given.off]
+        if unknown := set(given.off) - set(config.all_sets()):
+            raise UsvafError("unknown_set", f"{sorted(unknown)[0]} is no set of this program. There is: {', '.join(config.all_sets())}")
+        setup.store(home, "sets", "sets", after)
+        open_log(home).write("sets changed", by=getpass.getuser(), detail={"before": list(before), "after": after})
+    now_on = config.load(home).sets
+    for name in config.all_sets():
+        about = engine.about_set(name)
+        print(f"{name:12} {'on ' if name in now_on else 'off'}  {about['title']}. For targets of the class {' or '.join(about['class'])}")
 
 
 def _admin(given: argparse.Namespace, home: Path) -> int:
@@ -469,7 +527,7 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
         for tool in tools.all_tools(home):
             print(tools.fetch(tool.name, home) if given.fetch else f"{tool.title}: {tool.why or 'version ' + tool.version}")
     elif given.what == "access":
-        fits = [a for a in engine.adapters().values() if set(a.serves) & set(given.classes)]
+        fits = [a for a in _products(home).values() if set(a.serves) & set(given.classes)]
         if not fits:
             raise UsvafError("unknown_class", f"no product serves {', '.join(given.classes)}")
         for title, account in access.others(fits):
@@ -486,12 +544,14 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
         known_holes.refresh(home)
         for what, made in known_holes.ages(home):
             print(f"{what}: of {made:%Y-%m-%d %H:%M} UTC")
+    elif given.what == "sets":
+        _sets(given, home)
     elif given.what == "coverage":
-        for adapter in engine.adapters().values():
+        for adapter in _products(home).values():
             real = sum(check["tried"]["grade"] == "real" for check in adapter.checks.values())
             print(f"{adapter.name:12} {adapter.title:45} {len(adapter.checks):3} checks, {real} tried on the real product, {len(adapter.checks) - real} on a maker's example")
     else:
-        for adapter in engine.adapters().values():
+        for adapter in _products(home).values():
             if given.product in (None, adapter.name):
                 print(f"{adapter.name}: {adapter.title}")
                 print("".join(f"    {'(root) ' if q.root else ''}{q.line}{f'   for each of {q.each}, at most {q.most}' if q.each else ''}\n" for q in adapter.questions.values()), end="")

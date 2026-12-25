@@ -12,7 +12,7 @@ from usvaf.manifest import load
 from usvaf.truth import Judged
 
 ROOT = Path(__file__).resolve().parent.parent
-FOLDERS = sorted(p.parent for place in ("checks", "sets") for p in (ROOT / place).glob("*/adapter.yaml"))
+FOLDERS = sorted(p.parent for where in ("checks/*", "sets/*/*") for p in ROOT.glob(f"{where}/adapter.yaml"))
 
 
 @pytest.mark.parametrize("folder", FOLDERS, ids=lambda p: p.name)

@@ -1,0 +1,65 @@
+# git://, as `git daemon` hands it out. It knows no accounts: whoever reaches the port gets every repository that is handed out.
+# Git behind GitLab, a web server or SSH has rules of its own, and nothing here says something about those.
+adapter: gitdaemon
+title: Git server without accounts (git daemon)
+for: [git-server]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 10, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  root: {of: root, first: /, chars: A-Za-z0-9_./@-, most: 300}
+
+ask:
+  servers:   {ask: "ps -ww -o args= -C git-daemon", as: servers, none_if: 1}
+  # The star, because the program refuses every find with -ok in it: that option of find asks and then starts programs
+  marked:    {ask: "find <root> -maxdepth 4 -name objects -prune -o -type f -name 'git-daemon-export*' -printf '%p\\n'", as: marked, root: true, each: servers, where: root, most: 20}
+  listening: {ask: ss -H -l -t -n -p, as: listening, root: true}
+
+facts:
+  open: {each: marked, from: [listening]}
+  open.all: {each: servers, from: [listening]}
+
+checks:
+  GITD-OPEN:
+    each: marked
+    from: [listening]
+    object: "{repository}"
+    class: repository.open
+    weight: critical
+    says: anybody on the network can read this repository without an account
+    want: no file git-daemon-export-ok in a repository that is not public
+    fix: Delete the file git-daemon-export-ok in this repository. It holds from the next connection on. Better stop git daemon and use SSH.
+    breaks: Scripts and build servers that fetch over git://.
+    confirm: git ls-remote git://SERVER/REPOSITORY
+    empty: na
+    tried: {on: git 2.43.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {listening: ["127.0.0.1:9418", "0.0.0.0:9418"]}
+  GITD-ALL:
+    each: servers
+    object: git daemon
+    class: repository.all_open
+    weight: critical
+    says: git daemon hands out every repository below its folder, whether somebody marked it as public or not
+    want: no --export-all in its start line
+    fix: Take --export-all away and start it again. Then only repositories with a file git-daemon-export-ok are handed out.
+    breaks: Whoever fetches a repository without that file.
+    confirm: ps -ww -o args= -C git-daemon
+    empty: na
+    tried: {on: git 2.43.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {servers: ["--reuseaddr", "--export-all"]}
+  GITD-WRITE:
+    each: servers
+    object: git daemon
+    class: repository.anybody_writes
+    weight: critical
+    says: git daemon takes changes from anybody, without an account
+    want: no --enable=receive-pack in its start line
+    fix: Take --enable=receive-pack away and start it again. Let people push over SSH.
+    breaks: Whoever pushes over git://.
+    confirm: ps -ww -o args= -C git-daemon
+    empty: na
+    tried: {on: git 2.43.0 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {servers: ["--reuseaddr", "--enable=receive-pack"]}

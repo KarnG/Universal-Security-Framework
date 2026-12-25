@@ -1,0 +1,6 @@
+[{"id": "service", "ip": "web1.example/192.0.2.10", "port": "443", "severity": "INFO", "finding": "HTTP"},
+ {"id": "TLS1", "ip": "web1.example/192.0.2.10", "port": "443", "severity": "LOW", "finding": "offered (deprecated)"},
+ {"id": "heartbleed", "ip": "web1.example/192.0.2.10", "port": "443", "severity": "CRITICAL", "cve": "CVE-2014-0160", "cwe": "CWE-119", "finding": "VULNERABLE"},
+ {"id": "ROBOT", "ip": "web1.example/192.0.2.10", "port": "443", "severity": "OK", "cve": "CVE-2017-17382", "finding": "not vulnerable"},
+ {"id": "BREACH", "ip": "web1.example/192.0.2.10", "port": "443", "severity": "WARN", "finding": "failed (HTTP header request stalled)"},
+ {"id": "scanTime", "ip": "web1.example/192.0.2.10", "port": "443", "severity": "INFO", "finding": "61"}]

@@ -29,7 +29,7 @@ else
     "$place/new/bin/pip" install --quiet --disable-pip-version-check -r requirements.txt
 fi
 mkdir "$place/new/program"
-cp -R usvaf checks "$place/new/program/"
+cp -R usvaf checks sets "$place/new/program/"
 rm -rf "$place/old"
 if [ -d "$place/now" ]; then mv "$place/now" "$place/old"; fi
 mv "$place/new" "$place/now"

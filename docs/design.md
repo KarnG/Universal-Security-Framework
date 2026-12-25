@@ -42,6 +42,7 @@ approval + target ──> engine ──> gateway ──> target          the onl
 | `usvaf/reach/` | who can reach the important data |
 | `usvaf/leaks/` | what lies open, and what private data it is |
 | `usvaf/report/` | findings, pages, comparison, accepted risks |
+| `usvaf/imports/` | results of other scanners, read by a process in the cage. Always to confirm, never a pass |
 | `usvaf/changes/` | optional and off by default: approved changes with a way back |
 | `checks/`, `sets/` | one folder per product; optional additions |
 | `scripts/` | what an administrator runs where this program does not sign in: `windows-evidence.ps1` |
@@ -131,6 +132,9 @@ a switch; any other `ask` is a key of `answers` in a collection that a script wr
 
 `pages: {rows:, count:, number: page}` is for a product that numbers its pages and says how many rows there are: the next one is asked
 with `&page=2`, and an empty object where the list would stand means that there is none.
+
+A set is a folder `sets/NAME` with `set.yaml` (`title`, `says`, `class`: a list) and products like those in `checks/`. It is loaded only when
+`~/.usvaf/sets.yaml` names it (`usvaf admin sets --on NAME`). A product of a set cannot take the name of another one.
 
 ## Facts for `reach`
 

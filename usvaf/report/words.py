@@ -13,8 +13,9 @@ def groups(result: dict) -> list[dict]:
     many: dict[tuple, list[dict]] = defaultdict(list)
     for finding in result["findings"]:
         if not finding["accepted"] or finding["accepted"]["over"]:
-            many[finding["target"], finding["class"], finding["sure"]].append(finding)
-    out = [{**found[0], "places": [{"object": f["object"], "seen": f["seen"], "key": f["key"]} for f in found], "over": any(f["accepted"] for f in found)} for found in many.values()]
+            many[finding["target"], finding["class"], finding["sure"], finding["adapter"] == "import"].append(finding)
+    out = [{**found[0], "places": [{"object": f["object"], "seen": f["seen"], "key": f["key"]} for f in found], "over": any(f["accepted"] for f in found),
+            "imported": sorted({mark for f in found for mark in f.get("imported", ())}), "ours": found[0]["adapter"] != "import"} for found in many.values()]
     return sorted(out, key=lambda g: (WEIGHTS.index(g["weight"]), g["sure"] != "proven", -len(g["places"]), g["target"]))
 
 
@@ -40,6 +41,17 @@ def not_assessed(result: dict) -> list[tuple[str, str]]:
     return [(target["name"], "; ".join(dict.fromkeys(part["why"] for part in target["parts"] if part["state"] == "not assessed"))) for target in result["targets"] if not target["assessed"]]
 
 
+def imported(result: dict) -> list[str]:
+    """One line about the results of other scanners. Files that found nothing are named too, and that they prove nothing."""
+    many = result.get("imports") or []
+    if not many:
+        return []
+    hosts = [host for one in many for host in one["hosts"]]
+    empty = sum(not any(host["findings"] for host in one["hosts"]) for one in many)
+    left, old = [host for host in hosts if host["worst"] or host["why"]], sum(one["old"] for one in many)
+    return [f"{counted(len(many), 'result')} of other scanners imported" + (f", {old} of them older than a month" if old else "") + (f", {empty} of them without any fault, which proves nothing" if empty else "") + (f". {counted(len(left), 'computer')} in them {'is' if len(left) == 1 else 'are'} not part of this run, see the end of the report" if left else "") + "."]
+
+
 def words(result: dict) -> list[str]:
     """The end of a run on the screen."""
     out = []
@@ -51,13 +63,14 @@ def words(result: dict) -> list[str]:
     found = groups(result)
     if found:
         out.append(f"{counted(len(found), 'thing')} to repair:")
-        out += [f"  {g['weight']:8} {g['target']}: {g['says']}" + (f" ({len(g['places'])} times)" if len(g["places"]) > 1 else "") + (" [to confirm]" if g["sure"] != "proven" else "") for g in found[:12]]
+        out += [f"  {g['weight']:8} {g['target']}: {g['says']}" + (f" ({len(g['places'])} times)" if len(g["places"]) > 1 else "") + ((" [to confirm]" if g["ours"] else f" [{g['imported'][0]}]") if g["sure"] != "proven" else "") for g in found[:12]]
         if len(found) > 12:
             out.append(f"  and {len(found) - 12} more in the report")
     elif sum(result["counts"].values()):
         out.append("Nothing to repair was found in what was asked.")
     else:
         out.append("No check was made.")
+    out += imported(result)
     open_ = result["counts"]["not proved"]
     if open_:
         out.append(f"{counted(open_, 'check')} could not be decided. The report says why.")

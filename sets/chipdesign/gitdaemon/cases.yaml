@@ -1,0 +1,10 @@
+# The answers of git 2.43.0 on Ubuntu 24.04, with invented repositories.
+target: {name: practice, classes: [git-server]}
+healthy:
+  servers: |
+    /usr/lib/git-core/git-daemon --reuseaddr --base-path=/srv/git /srv/git
+  marked:
+    /srv/git: |
+      /srv/git/open.git/git-daemon-export-ok
+  listening: |
+    LISTEN 0      5      127.0.0.1:9418  0.0.0.0:* users:(("git-daemon",pid=17671,fd=3))

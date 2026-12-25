@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<HealthcheckData xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <EngineVersion>4.1.3.0</EngineVersion><GenerationDate>2026-12-20T15:00:00+02:00</GenerationDate><DomainFQDN>corp.example</DomainFQDN><NetBIOSName>CORP</NetBIOSName>
+  <DomainControllers><HealthcheckDomainController><DCName>DC1</DCName><IP><string>192.0.2.20</string></IP></HealthcheckDomainController></DomainControllers>
+  <RiskRules>
+    <HealthcheckRiskRule><Points>30</Points><Category>PrivilegedAccounts</Category><Model>AccountTakeOver</Model><RiskId>P-Delegated</RiskId><Rationale>Presence of Admin accounts which do not have the flag "this account is sensitive and cannot be delegated": 1</Rationale></HealthcheckRiskRule>
+    <HealthcheckRiskRule><Points>0</Points><Category>Anomalies</Category><Model>WeakPassword</Model><RiskId>A-MinPwdLen</RiskId><Rationale>Policy where the password length is less than 8 characters: 1</Rationale></HealthcheckRiskRule>
+  </RiskRules>
+</HealthcheckData>

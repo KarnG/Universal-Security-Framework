@@ -1,0 +1,9 @@
+{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Example Scan", "semanticVersion": "1.4.0", "rules": [
+  {"id": "EX1", "shortDescription": {"text": "A password stands in the code"}, "helpUri": "https://scan.example/EX1", "properties": {"security-severity": "9.1"}},
+  {"id": "EX2", "shortDescription": {"text": "An old hash"}, "defaultConfiguration": {"level": "note"}}]}},
+  "invocations": [{"executionSuccessful": true, "endTimeUtc": "2026-12-20T08:00:00Z"}],
+  "results": [
+    {"ruleId": "EX1", "ruleIndex": 0, "message": {"text": "A text that looks like a password"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/shop.py"}, "region": {"startLine": 7}}}]},
+    {"ruleId": "EX2", "message": {"text": "md5"}, "locations": [{"physicalLocation": {"artifactLocation": {"uri": "src/sum.py"}, "region": {"startLine": 3}}}]},
+    {"ruleId": "EX2", "message": {"text": "put aside"}, "suppressions": [{"kind": "external", "status": "accepted"}]},
+    {"ruleId": "EX2", "kind": "pass", "level": "none", "message": {"text": "fine"}}]}]}

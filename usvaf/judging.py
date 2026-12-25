@@ -311,33 +311,36 @@ def main() -> None:
 
 # The folder above `usvaf` is not visible in the cage, so the package is loaded by its place.
 START = """import sys
+from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
-code, packages = sys.argv[1:]
+code, packages, module = sys.argv[1:]
 sys.path.insert(0, packages)
 spec = spec_from_file_location("usvaf", code + "/__init__.py", submodule_search_locations=[code])
 sys.modules["usvaf"] = module_from_spec(spec)
 spec.loader.exec_module(sys.modules["usvaf"])
-from usvaf.judging import main
-main()"""
+import_module(module).main()"""
+
+
+def alone(module: str) -> tuple[subprocess.Popen[bytes], bool]:
+    """Starts `main` of one of our modules as a process that has nothing: no network, no credentials, no files of the owner. Where the
+    cage does not work it is only an empty process of its own; the second value says which."""
+    import yaml
+
+    from . import cage
+
+    code, packages = Path(__file__).resolve().parent, Path(yaml.__file__).resolve().parent.parent
+    argv = [os.path.realpath(sys.executable), "-I", "-B", "-c", START, str(code), str(packages), module]
+    if cage.probe().ok:
+        return cage.start(argv, read=[place for place in (code, packages, sys.base_prefix) if not str(place).startswith("/usr")]), True
+    return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}, cwd="/"), False
 
 
 class Judge:
     """One judge process. `locked` says whether it sits in the cage."""
 
     def __init__(self, adapter: Adapter, *, seconds: float = 120):
-        import yaml
-
-        from . import cage
-
         self.adapter, self.seconds = adapter, seconds
-        code, packages = Path(__file__).resolve().parent, Path(yaml.__file__).resolve().parent.parent
-        argv = [os.path.realpath(sys.executable), "-I", "-B", "-c", START, str(code), str(packages)]
-        read_only = [place for place in (code, packages, sys.base_prefix) if not str(place).startswith("/usr")]
-        self.locked = cage.probe().ok
-        if self.locked:
-            self._process = cage.start(argv, read=read_only)
-        else:
-            self._process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}, cwd="/")
+        self._process, self.locked = alone("usvaf.judging")
         self._send({"manifest": adapter.manifest, "source": adapter.source, "cases": adapter.cases})
 
     def __enter__(self) -> Judge:
