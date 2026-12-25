@@ -15,7 +15,7 @@ from usvaf.shared import is_wide, some
 from usvaf.truth import Judged, NotProved
 
 DEEPEST, MOST_WORDS = 60, 4_000_000
-WORD = re.compile(r'"(?:[^"\\]|\\.)*"|#[^\n]*|/\*.*?\*/|[{};\[\]]|[^\s{};\[\]"]+|"', re.S)
+WORD = re.compile(r'"(?:[^"\\]|\\.)*"|#[^\n]*|/\*.*?\*/|/\*|[{};\[\]]|[^\s{};\[\]"]+|"', re.S)
 FIRST_PARTS = {"version", "groups", "apply-groups", "system", "chassis", "security", "interfaces", "snmp", "inactive"}
 CLEAR = {"telnet": "Telnet", "ftp": "FTP", "xnm-clear-text": "the XML interface without encryption", "rlogin": "rlogin", "rsh": "rsh", "finger": "finger"}
 WEAK, GOOD = {"$1$"}, {"$5$", "$6$", "$sha1$"}
@@ -33,6 +33,8 @@ def _tokens(text: str) -> list[str]:
         token = found[0]
         if token == '"':
             raise Odd("a quotation mark is not closed: the file was cut off")
+        if token == "/*":
+            raise Odd("a remark is not closed: the file was cut off")
         if token[0] == "#" or token.startswith("/*"):
             continue
         out.append(token)
