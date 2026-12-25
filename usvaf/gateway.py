@@ -147,7 +147,7 @@ class Gateway:
     def link(self, target: Target, address: str, adapter: Adapter, credential: dict, open_ports: frozenset[int] = frozenset()) -> Any:
         if adapter.over == "tool":
             return connect("tool", Way(target.at, address, 0, adapter, seconds=adapter.calm.get("seconds", 120), options={"_home": self.config.folder, "_open": open_ports}))
-        port = target.ports.get(adapter.over) or adapter.manifest.get("port") or PORT[adapter.over]
+        port = port_of(target, adapter)
         options = dict(target.options)
         jump = None
         if target.via:
@@ -173,6 +173,11 @@ class Gateway:
         for link in self._jumps.values():
             link.close()
         self._jumps = {}
+
+
+def port_of(target: Target, adapter: Adapter) -> int:
+    """What the owner wrote for this target, then the usual port of the product, then that of the protocol."""
+    return target.ports.get(adapter.over) or adapter.manifest.get("port") or PORT[adapter.over]
 
 
 def follow_link(question: Question, line: str, mark: str, base: str = "") -> str:

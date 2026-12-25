@@ -92,13 +92,13 @@ def yes(question: str) -> bool:
     return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
 
-def shown_key(settings: Config, target: Target, over: str, action: str = "login") -> str:
+def shown_key(settings: Config, target: Target, over: str, action: str = "login", usual: int = 0) -> str:
     """What the target shows now: its SSH host key, or the fingerprint of its certificate. Nobody signs in for this."""
     from .transports import rest, ssh
 
     approval = policy.permit(settings, target, action)
     address = policy.address_of(target, approval)
-    port = target.ports.get(over) or PORT[over]
+    port = target.ports.get(over) or usual or PORT[over]
     if over == "ssh":
         return ssh.host_key(address, port)
     try:
@@ -153,10 +153,10 @@ def ask_credential(kind: str, user: str, targets: list[str], until: str, key_fil
     return item
 
 
-def pins(vault: Vault, settings: Config, target: Target, over: str, trust: bool, action: str = "login") -> str:
+def pins(vault: Vault, settings: Config, target: Target, over: str, trust: bool, action: str = "login", usual: int = 0) -> str:
     """Compares what the target shows with what is stored. A new key is stored only after a person has looked at it."""
     try:
-        shown = shown_key(settings, target, over, action)
+        shown = shown_key(settings, target, over, action, usual)
     except Denied as error:
         return error.message
     stored = vault.use(target, list(KINDS)).get("pins", {}).get(f"{target.name}/{over}", "")

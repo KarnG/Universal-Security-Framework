@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import __version__, access, cage, config, engine, finding, imports, known_holes, policy, setup, tools
 from .config import MAY, Config, Target
-from .gateway import Gateway
+from .gateway import Gateway, port_of
 from .keys import open_log, signer
 from .leaks import homes, script
 from .report import page, words
@@ -475,9 +475,10 @@ def _doctor(given: argparse.Namespace, home: Path) -> int:
                 fine = False
                 print(f"{target.name}: {error.message}")
         if target.login and vault:
-            for over in sorted({a.over for a in known.values() if set(a.serves) & set(target.classes) and a.over in ("ssh", "rest", "ldap")}):
+            here = {a.over: port_of(target, a) for a in known.values() if set(a.serves) & set(target.classes) and a.over in ("ssh", "rest", "ldap")}
+            for over, port in sorted(here.items()):
                 try:
-                    said = setup.pins(vault, settings, target, over, given.trust_first)
+                    said = setup.pins(vault, settings, target, over, given.trust_first, usual=port)
                 except UsvafError as error:
                     said = error.message
                 fine &= "stored" in said and "NOT" not in said
