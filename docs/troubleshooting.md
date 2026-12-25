@@ -12,7 +12,7 @@ The frequent ones first. Start with `usvaf doctor`: it finds most of them before
 | `no system is approved` | nothing is on the list, or nobody approved it | [start.md](start.md#3-write-down-who-allowed-it) |
 | `there is no terminal to ask for the passphrase` | a run without a person | `usvaf --passphrase-fd 3 scan 3< ~/.usvaf-passphrase` |
 | `the passphrase is wrong, or the file was changed` | a slip, or the file `vault` is damaged | try again, then take `~/.usvaf/vault` from your backup |
-| `targets.yaml, ...` | a slip in a file that you edited by hand | the message names the entry, the field and what would fit |
+| `targets.yaml`, then `..., entry 2: ...` | a slip in a file that you edited by hand | the message names the entry, the field and what would fit |
 | `another run of this program holds ...` | two runs wrote into the log at the same moment | wait and start it again |
 
 **`Lock around other programs: does NOT work`.** `usvaf doctor` says why and prints the lines that repair it. On Ubuntu since 23.10 AppArmor is the reason: paste the profile that it prints.
@@ -41,7 +41,7 @@ imports and open places stay unread, and the report says so.
 | `NAME shows another certificate than the stored one` | it was renewed, or the same as above | the same |
 | `the certificate of NAME cannot be checked` | it is signed by an authority of your own company | write `ca: /path/to/authority.pem` for that system into `targets.yaml`, or compare and store it with `usvaf doctor` |
 | `NAME did not accept the key of ACCOUNT` | the script for the account was not run, or with another key, or `--from` names another address | run the script again. `/var/log/auth.log` or `journalctl -u ssh` on the server has the reason |
-| `NAME did not accept the account ...` | a wrong or old password, token or role | store it again. It is not tried twice, so that no account gets locked |
+| `NAME did not accept the ...`, "account" or "token" | a wrong or old password, token or role | store it again. It is not tried twice, so that no account gets locked |
 | `there is no credential LOGIN for NAME` | the name after `--login` was never stored | `usvaf credential add LOGIN ...` |
 | `the credential LOGIN was not made for NAME` | each credential names its systems | `usvaf credential allow LOGIN NAME` |
 | `the credential LOGIN ended on DATE` | its end came | see below, "Change a key or a password" |

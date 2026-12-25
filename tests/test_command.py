@@ -96,6 +96,18 @@ def test_a_scan_account_without_its_script_is_no_empty_server(usvaf, tmp_path):
     assert not any(result(usvaf)["counts"].values())
 
 
+@pytest.mark.parametrize("shell", ["sh", "bash"])
+def test_a_program_that_the_script_does_not_find_is_only_not_there(tmp_path, shell):
+    from usvaf.transports.ssh import SCRIPT_GONE
+
+    script = tmp_path / "usvaf-read"
+    script.write_text("exec no-such-program\n")
+    said = subprocess.run([shell, str(script)], capture_output=True, text=True, check=False).stderr
+    assert "no-such-program" in said and not SCRIPT_GONE.search(said)
+    gone = subprocess.run([shell, "-c", str(tmp_path / "gone/usvaf-read")], capture_output=True, text=True, check=False)
+    assert gone.returncode == 127 and SCRIPT_GONE.search(gone.stderr)
+
+
 def test_a_system_can_leave_the_list_when_its_approval_is_over(usvaf):
     usvaf("target", "add", "box", "192.0.2.10", "--class", "ubuntu")
     usvaf("approve", "box", "--by", "Owner")

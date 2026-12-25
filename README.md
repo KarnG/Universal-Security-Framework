@@ -10,8 +10,8 @@ A read-only security check for a company's own servers, storage, directories and
 
 ## What it never does
 
-- It changes nothing, tries no exploits and guesses no passwords. Every line that it may send stands in `checks/`: `usvaf admin questions` prints them.
-- It asks nothing without a written approval with an end, and signs in nowhere before you compared the key of the system.
+- It changes nothing, tries no exploits and guesses no passwords. `usvaf admin questions` prints every line that it may send.
+- It asks nothing without an approval, and signs in nowhere before you compared the key of the system.
 - It sends nothing about your systems to anybody.
 - It never says "secure". A pass means: at this moment, for this question, on this system.
 
@@ -27,7 +27,7 @@ Linux, or Windows with WSL, and Python 3.10 or newer. As yourself, not as root:
 
 ## A first scan in ten minutes
 
-Your own computer is the first system. It needs an SSH server (`sudo apt install openssh-server`). 127.23.0.1 is the computer itself.
+Your own computer comes first. It needs an SSH server (`sudo apt install openssh-server`). 127.23.0.1 is the computer itself.
 We do not take 127.0.0.1, because services that listen there alone are not open to others. Name a folder and a group of your own.
 
     ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf
@@ -35,7 +35,7 @@ We do not take 127.0.0.1, because services that listen there alone are not open 
     usvaf approve this-computer --network 127.23.0.1 --by "Ana Example" --reference TICKET-1
     usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub > make-account.sh
 
-Read `make-account.sh`, then run it as root: `sudo sh make-account.sh`. Its account can ask the listed questions and nothing else. Then:
+Read `make-account.sh`, then run it: `sudo sh make-account.sh`. Its account can ask the listed questions and nothing else. Then:
 
     usvaf credential add check --kind key --for this-computer --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
     usvaf data add projects --title "the project files" --place this-computer:/srv/projects --may group:project-a
@@ -51,11 +51,11 @@ From a practice server, shortened. A web page with all of it lies in `~/.usvaf/r
 ```text
 1 person who should not can reach the project files. 3 of 14 kinds of ways were asked. Not asked: smb, snapshot, copy, backup, ...
 5 things to repair:
-  high     this-computer: root may sign in over SSH with a password, so it can be guessed from everywhere
-  high     this-computer: an account becomes root without typing a password, so its key or its open session is enough
-  medium   this-computer: security updates are not installed (7 times)
-  medium   this-computer: people sign in over SSH with a password alone, which can be guessed or caught (2 times)
-  medium   this-computer: this web server shows a list of the files in its folder to everybody
+  high this-computer: root may sign in over SSH with a password, so it can be guessed from everywhere
+  high this-computer: an account becomes root without typing a password, so its key or its open session is enough
+  medium this-computer: security updates are not installed (7 times)
+  medium this-computer: people sign in over SSH with a password alone, which can be guessed or caught (2 times)
+  medium this-computer: this web server shows a list of the files in its folder to everybody
 1 check could not be decided. The report says why.
 ```
 
@@ -87,4 +87,4 @@ Repairs that close the ways, best first
     pip install -r requirements-dev.txt
     python -m pytest
 
-Run them as an ordinary user. All names, addresses and secrets in tests and guides are invented.
+As an ordinary user. All names in tests and guides are invented.
