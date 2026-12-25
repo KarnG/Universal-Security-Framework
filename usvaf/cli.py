@@ -206,11 +206,13 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
             print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] not in ("service", "places") else "", end="")
         print("Nothing was sent.")
         return 0
+    imports.stored(home)        # a damaged one is named now, not after an hour of work
     needs = any(target.login for target in targets) and any(known[name].over not in engine.WITHOUT_LOGIN for name in only)
     run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True))
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
     result["homes"] = [row for row in homes.newest(home) if row["target"] in [target["name"] for target in result["targets"]]]
+    write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))      # our own is safe before anything foreign is added
     imports.join(result, home, settings)
     write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))
     write_private(folder / "report.html", page(result))
@@ -280,7 +282,7 @@ def _import(given: argparse.Namespace, home: Path) -> int:
         row = imports.bring(Path(name).expanduser(), home, settings, given.target)
         found = sum(len(host["findings"]) for host in row["hosts"])
         open_log(home).write("imported", target=given.target, detail={"import": row["name"], "tool": row["tool"], "made": row["made"], "findings": found})
-        print(plain(f"{imports.mark(row)}: {counted(found, 'finding')} about {counted(len(row['hosts']), 'computer')}." + (f" It replaces the result of {row['replaced'][:10]}." if row["replaced"] else ""), 300))
+        print(plain(f"{imports.mark(row)}: {counted(found, 'finding')} about {counted(len(row['hosts']), 'computer')}." + (f" It replaces the result of {row['replaced'][:10]}." if row["replaced"] else "") + ("" if found else " That proves nothing: this program does not know what was looked at."), 300))
         fits = imports.Matcher(settings)
         for host in row["hosts"]:
             target, why = fits(host, given.target)

@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+import resource
 import sys
 import xml.etree.ElementTree as ET
 from collections.abc import Callable, Iterable
@@ -20,6 +21,7 @@ from urllib.parse import urlsplit
 from xml.parsers import expat
 
 MOST_DEPTH, MOST_ELEMENTS, MOST_FINDINGS = 200, 5_000_000, 50_000
+MOST_MEMORY = 1_000_000_000
 LEVELS = {"critical": "critical", "high": "high", "important": "high", "medium": "medium", "moderate": "medium", "low": "low", "negligible": "low"}
 NOTES = {"info", "informational", "information", "none"}     # the tool says itself that this is no fault
 ORDER = ("critical", "high", "medium", "low")
@@ -111,6 +113,11 @@ def _moment(value: object) -> str:
         return ""
 
 
+def _older(one: str, other: str) -> str:
+    """Of several scans in one file the oldest says how old the file is."""
+    return min(filter(None, (one, other)), default="")
+
+
 def _finding(id_: object, title: object, weight: str, thing: object, seen: object = "", fix: object = "", look: object = "", same: tuple[tuple[str, str], ...] = ()) -> dict:
     return {"id": str(id_ or "without a name"), "title": str(title or id_ or "without a name"), "weight": weight, "object": str(thing or "the whole system"), "seen": str(seen or ""), "fix": str(fix or ""),
             "look": str(look or ""), "same": [list(pair) for pair in same]}
@@ -128,9 +135,10 @@ def _by_score(score: float) -> str:
 
 def _number(value: object) -> float | None:
     try:
-        return float(str(value))
+        number = float(str(value)[:40])
     except ValueError:
         return None
+    return number if number == number else None       # "not a number" is less than nothing, and would count as low
 
 
 def _list(value: Any, key: str = "") -> list[dict]:
@@ -178,11 +186,16 @@ def sarif(data: dict) -> dict:
     """SARIF 2.1.0, chapters 3.13 to 3.27 of the standard."""
     if str(data.get("version")) != "2.1.0":
         raise Unknown("this is SARIF, but not version 2.1.0")
-    host, tools, made = _host(), [], ""
+    host, tools, made, unread = _host(), [], "", []
     for run in _list(data, "runs"):
         driver = run["tool"]["driver"]
         tools.append((str(driver["name"]), driver.get("semanticVersion") or driver.get("version") or ""))
-        made = max([made, *(_moment(one.get("endTimeUtc") or one.get("startTimeUtc")) for one in _list(run, "invocations"))])
+        calls = _list(run, "invocations")
+        made = _older(made, max((_moment(one.get("endTimeUtc") or one.get("startTimeUtc")) for one in calls), default=""))
+        if any(one.get("executionSuccessful") is False for one in calls):
+            unread.append(f"{driver['name']} says itself that it failed, so findings may be missing")
+        if run.get("results") is None:      # chapter 3.14.23: then it did not look. An empty list would mean that it did
+            unread.append(f"{driver['name']} wrote no list of results, so it did not come to look")
         rules = _list(driver, "rules")
         by_id = {rule["id"]: rule for rule in rules}
         for result in _list(run, "results"):
@@ -193,7 +206,7 @@ def sarif(data: dict) -> dict:
     if not tools:
         raise Unknown("the file holds no run of a tool")
     names = list(dict.fromkeys(name for name, _ in tools))
-    return _report(" and ".join(names[:3]), tools[0][1] if len(names) == 1 else "", made, "", [host])
+    return _report(" and ".join(names[:3]), tools[0][1] if len(names) == 1 else "", made, "", [host], dict.fromkeys(unread))
 
 
 def _sarif_one(host: dict, tool: str, id_: str, rule: dict, result: dict) -> None:
@@ -323,13 +336,13 @@ NESSUS_SAME = {"42263": "telnet.cleartext", "57608": "smb.signing", "15901": "tl
 
 def nessus(root: ET.Element) -> dict:
     """`.nessus`, version 2. Severity 0 is a note. The output of a plugin is left out: it repeats what the system said, sometimes secrets."""
-    hosts, made = [], ""
+    hosts, ends, unread = [], [], []
     for node in root.iter("ReportHost"):
         tags = {tag.get("name", ""): _text(tag) for tag in node.iterfind("HostProperties/tag")}
         names = [node.get("name"), *(tags.get(key) for key in ("host-fqdn", "host-rdns", "netbios-name"))]
         names, addresses = _split([name for name in names if name] + [tags.get("host-ip", "")])
         host = _host(names, addresses)
-        made = max(made, _moment(tags.get("HOST_END_TIMESTAMP") or tags.get("HOST_END")))
+        ends.append(_moment(tags.get("HOST_END_TIMESTAMP") or tags.get("HOST_END")))
         for item in node.iterfind("ReportItem"):
             number, port = item.get("pluginID", ""), item.get("port", "0")
             weight = {"0": "", "1": "low", "2": "medium", "3": "high", "4": "critical"}.get(item.get("severity", ""), "medium")
@@ -346,14 +359,19 @@ def nessus(root: ET.Element) -> dict:
     report = root.find("Report")
     if report is None:
         raise Unknown("the file holds a policy of Nessus and no result")
-    return _report("Nessus", "", made, report.get("name"), hosts)
+    if open_ := ends.count(""):
+        unread.append(f"Nessus did not come to its end on {open_} of {len(ends)} computers, so findings may be missing")
+    made, first = max(ends, default=""), min(filter(None, ends), default="")
+    if first and (dt.date.fromisoformat(made[:10]) - dt.date.fromisoformat(first[:10])).days > 7:
+        unread.append(f"not every computer was looked at on the same day, the first one on {first[:10]}")
+    return _report("Nessus", "", made, report.get("name"), hosts, unread)
 
 
 def _split(given: Iterable[str]) -> tuple[list[str], list[str]]:
     """Names here, addresses there."""
     names, addresses = [], []
     for one in given:
-        (addresses if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]+", one or "") else names).append(one)
+        (addresses if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}|[0-9A-Fa-f:]*:[0-9A-Fa-f:.]+", (one or "")[:60]) else names).append(one)
     return names, addresses
 
 
@@ -592,9 +610,17 @@ def read(data: bytes) -> dict:
         return _from_json([_json(line) for line in lines])
 
 
+def _end_to_memory() -> None:
+    """The cage sets this limit too. Where there is no cage, a small file could otherwise fill the whole memory."""
+    hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+    if hard == resource.RLIM_INFINITY or hard > MOST_MEMORY:
+        resource.setrlimit(resource.RLIMIT_AS, (MOST_MEMORY, MOST_MEMORY))
+
+
 def main() -> None:
     """The file on standard input, the report or the reason on standard output."""
     try:
+        _end_to_memory()
         out = read(sys.stdin.buffer.read())
         if sum(len(host["findings"]) for host in out["hosts"]) > MOST_FINDINGS:
             raise Unknown(f"the file has more than {MOST_FINDINGS:,} findings. Take a smaller part of it")

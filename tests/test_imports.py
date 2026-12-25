@@ -269,3 +269,126 @@ def test_the_command(tmp_path, capsys):
     name = capsys.readouterr().out.split()[0]
     assert run("import", "--forget", name) == 0 and run("import", str(tmp_path)) == 2
     assert not list((tmp_path / "home" / "imports").glob("*.json"))
+
+
+# ---- what a second look found
+
+
+def sarif(**run) -> bytes:
+    return json.dumps({"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "Example Scan"}}, **run}]}).encode()
+
+
+def test_a_tool_that_failed_or_did_not_look_says_so():
+    ended = [{"executionSuccessful": False, "endTimeUtc": "2026-12-20T08:00:00Z"}]
+    assert "failed" in formats.read(sarif(results=[], invocations=ended))["unread"][0]
+    assert "did not come to look" in formats.read(sarif())["unread"][0]
+    assert not formats.read(sarif(results=[]))["unread"]
+    cut = (SAMPLES / "weekly.nessus").read_text().replace('<tag name="HOST_END">Sun Dec 20 10:05:00 2026</tag>', "")
+    assert "1 of 2 computers" in formats.read(cut.encode())["unread"][0]
+    mixed = (SAMPLES / "weekly.nessus").read_text().replace("Sun Dec 20 10:05:00 2026", "Tue Oct 20 10:05:00 2026")
+    assert "2026-10-20" in formats.read(mixed.encode())["unread"][0]
+
+
+def test_of_two_runs_in_a_file_the_older_one_gives_the_age():
+    data = json.loads((SAMPLES / "code.sarif").read_text())
+    old = json.loads(json.dumps(data["runs"][0]))
+    old["invocations"][0]["endTimeUtc"] = "2025-01-02T00:00:00Z"
+    assert formats.read(json.dumps(data | {"runs": [data["runs"][0], old]}).encode())["made"].startswith("2025-01-02")
+
+
+def test_a_file_that_found_nothing_is_no_pass(tmp_path, capsys):
+    path = tmp_path / "clean.sarif"
+    path.write_bytes(sarif(results=[]))
+    known = settings(tmp_path, WEB)
+    imports.bring(path, tmp_path, known, "web1")
+    out = imports.join(result(), tmp_path, known, NOW)
+    assert not out["findings"] and out["counts"][PASS] == 3 and "That proves nothing" in page(out)
+    assert any("proves nothing" in line for line in words(out))
+
+
+def test_a_name_that_fits_with_another_address_is_not_ours(tmp_path):
+    fits = imports.Matcher(settings(tmp_path, WEB))
+    target, why = fits({"names": ["web1"], "addresses": ["192.0.2.99"]}, "")
+    assert target == "" and "another address" in why
+    assert fits({"names": ["web1"], "addresses": ["192.0.2.99", "192.0.2.10"]}, "")[0] == "web1"
+    assert fits({"names": ["web1"], "addresses": []}, "")[0] == "web1"
+    twins = imports.Matcher(settings(tmp_path, WEB, Target("web2", ("linux",), "192.0.2.10")))
+    assert twins({"names": [], "addresses": ["192.0.2.10"]}, "") == ("", "it fits web1, web2")
+
+
+def test_a_mild_opinion_does_not_hide_a_serious_one(tmp_path):
+    known = settings(tmp_path, WEB)
+    low = read("grype.json")
+    for one in low["hosts"][0]["findings"]:
+        one["weight"] = "low"
+    worst = {one["same"][0][1]: one["weight"] for one in found(read("trivy.json")) if one["same"]}["openssl"]
+    assert worst in ("critical", "high")
+    for report in (low, read("trivy.json")):
+        row = imports._checked(report, tmp_path / "x", NOW, "web1")
+        (tmp_path / "imports").mkdir(exist_ok=True)
+        (tmp_path / "imports" / f"{row['name']}.json").write_text(json.dumps(row))
+    one = [f for f in imports.join(result(), tmp_path, known, NOW)["findings"] if f["object"] == "openssl"]
+    assert len(one) == 1 and one[0]["weight"] == worst and len(one[0]["imported"]) == 2
+
+
+def test_a_computer_that_nobody_approved_is_listed_and_never_judged(tmp_path):
+    known = bring(tmp_path, "weekly.nessus", known=settings(tmp_path, WEB, Target("old1", ("linux",), "192.0.2.77")))
+    out = imports.join(result(), tmp_path, known, NOW)
+    assert {f["target"] for f in out["findings"]} == {"web1"} and "it was not part of this run" in page(out)
+
+
+def test_a_file_from_the_future_does_not_stay_fresh_for_ever(tmp_path):
+    path, known = tmp_path / "kube.json", settings(tmp_path, WEB)
+    path.write_bytes((SAMPLES / "kube-bench.json").read_bytes())
+    os.utime(path, (4_000_000_000, 4_000_000_000))
+    assert imports.bring(path, tmp_path, known, "web1")["made"] <= imports.iso()
+
+
+def test_a_damaged_import_is_named(tmp_path):
+    (tmp_path / "imports").mkdir()
+    for text in ("{", "[]", "{}", '{"name": "y", "made": "2026-12-25", "hosts": []}', '{"name": "x", "made": "soon", "hosts": []}'):
+        (tmp_path / "imports" / "x.json").write_text(text)
+        with pytest.raises(UsvafError, match="damaged"):
+            imports.stored(tmp_path)
+
+
+def nuclei_rows(number: int, **more) -> bytes:
+    row = {"template-id": "x", "info": {"name": "n", "severity": "high"}, "host": "192.0.2.10", "ip": "192.0.2.10"} | more
+    return b"\n".join(json.dumps(row | {"template-id": f"t{count}"}).encode() for count in range(number))
+
+
+def test_a_flood_of_findings_is_refused_and_a_large_file_is_not(tmp_path):
+    known = settings(tmp_path, WEB)
+    (tmp_path / "flood").write_bytes(nuclei_rows(formats.MOST_FINDINGS + 1))
+    with pytest.raises(UsvafError, match="smaller part"):
+        imports.bring(tmp_path / "flood", tmp_path, known)
+    (tmp_path / "large").write_bytes(nuclei_rows(5000))
+    imports.bring(tmp_path / "large", tmp_path, known)
+    assert len(page(imports.join(result(), tmp_path, known, NOW))) < 20_000_000
+
+
+def test_a_file_that_wants_the_whole_memory_is_refused(tmp_path):
+    path = tmp_path / "bomb.json"
+    path.write_bytes(b"[" + b"[]," * 25_000_000 + b"[]]")
+    with pytest.raises(UsvafError, match="nothing was taken over"):
+        imports.bring(path, tmp_path, settings(tmp_path, WEB))
+
+
+@pytest.mark.parametrize("rows", [
+    {"ip": ":" * 200_000 + "g"}, {"info": {"severity": {"a": 1}, "name": ["\ud800"]}}, {"timestamp": [1]}, {"info": {"severity": "high", "name": "\ud800\u0000\x1b]0;x\x07"}}])
+def test_odd_types_and_signs_bring_no_harm(rows, tmp_path):
+    path, known = tmp_path / "odd.jsonl", settings(tmp_path, WEB)
+    path.write_bytes(nuclei_rows(2, **rows))
+    try:
+        imports.bring(path, tmp_path, known)
+    except UsvafError:
+        return
+    text = page(imports.join(result(), tmp_path, known, NOW))
+    assert text.encode() and not {"\x1b", "\x00", "\x07"} & set(text)
+
+
+def test_a_score_that_is_no_number_is_not_mild():
+    rule = {"id": "R1", "defaultConfiguration": {"level": "error"}, "properties": {"security-severity": "nan"}}
+    data = json.loads(sarif(results=[{"ruleId": "R1", "message": {"text": "x"}}]))
+    data["runs"][0]["tool"]["driver"]["rules"] = [rule]
+    assert found(formats.read(json.dumps(data).encode()))[0]["weight"] == "high"

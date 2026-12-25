@@ -47,8 +47,9 @@ def imported(result: dict) -> list[str]:
     if not many:
         return []
     hosts = [host for one in many for host in one["hosts"]]
+    empty = sum(not any(host["findings"] for host in one["hosts"]) for one in many)
     left, old = [host for host in hosts if host["worst"] or host["why"]], sum(one["old"] for one in many)
-    return [f"{counted(len(many), 'result')} of other scanners imported" + (f", {old} of them older than a month" if old else "") + (f". {counted(len(left), 'computer')} in them {'is' if len(left) == 1 else 'are'} not part of this run, see the end of the report" if left else "") + "."]
+    return [f"{counted(len(many), 'result')} of other scanners imported" + (f", {old} of them older than a month" if old else "") + (f", {empty} of them without any fault, which proves nothing" if empty else "") + (f". {counted(len(left), 'computer')} in them {'is' if len(left) == 1 else 'are'} not part of this run, see the end of the report" if left else "") + "."]
 
 
 def words(result: dict) -> list[str]:

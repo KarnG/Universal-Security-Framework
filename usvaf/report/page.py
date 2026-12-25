@@ -122,6 +122,8 @@ def _imports(result: dict) -> str:
             out.append(f"<p>It is {t(one['days'])} days old. What it found may be repaired since, and newer faults are not in it.</p>")
         out += [f"<p>{t(why)}.</p>" for why in one["unread"]]
         out.append(f"<p>{counted(sum(h['findings'] for h in here), 'finding')} about {counted(len(here), 'system')} of this run." + (f" It saw no fault in {fine} other places. That is its opinion and no pass of ours." if fine else "") + (f" In {open_} places it could not decide, or somebody put the finding aside there." if open_ else "") + "</p>")
+        if not any(h["findings"] for h in one["hosts"]):
+            out.append("<p>This file names no fault at all. That proves nothing: we do not know what was looked at, and with which rights.</p>")
         if left:
             out.append(f"<details open><summary>Not part of this run ({len(left)})</summary><ul>" + "".join(f"<li><b>{t(h['called'] or 'without a name')}</b>: {t(h['why'])}. {counted(h['findings'], 'finding')}, {counted(h['ports'], 'open port')}{_worst(h)}</li>" for h in left[:200]) + (f"<li>and {len(left) - 200} more, see result.json</li>" if len(left) > 200 else "") + "</ul></details>")
         out.append("</div>")

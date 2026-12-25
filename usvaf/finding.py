@@ -37,7 +37,7 @@ def seconds_for(count: int) -> int:
 def look(settings: Config, network: Any, leave_out: Iterable[Any] = (), say: Callable[[str], None] = lambda text: None) -> list[dict]:
     """`[{at, ports, name, listed, looks_like}]` for every address that showed a sign of life."""
     policy.network_for(settings, network)
-    listed = where_listed(settings)
+    listed = _listed(settings)
     machines = {at for at, name in listed.items() if settings.targets[name].connect_only}
     wanted = [at for at in addresses(network) if at not in machines and not any(ipaddress.ip_address(at) in out for out in leave_out if out.version == network.version)]
     pace, found = Pace(PER_SECOND, 24 * 3600), {}
@@ -79,8 +79,7 @@ def _is_own(at: str) -> bool:
     return True
 
 
-def where_listed(settings: Config) -> dict[str, str]:
-    """The address of every target, with its name."""
+def _listed(settings: Config) -> dict[str, str]:
     out = {}
     for target in settings.targets.values():
         if target.at:

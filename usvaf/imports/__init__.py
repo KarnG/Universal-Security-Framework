@@ -15,7 +15,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from .. import finding
+from .. import policy
 from ..config import Config
 from ..evidence import OLD, open_file
 from ..judging import alone
@@ -35,7 +35,7 @@ CLASS = re.compile(r"[a-z0-9]+\.[a-z0-9_]+")
 def bring(path: Path, home: Path, settings: Config, target: str = "") -> dict:
     """Reads the file, checks that it can be matched, and keeps what it says. The same scan again replaces its older result."""
     data, written = _content(path)
-    row = _checked(_read(data), path, written, target)
+    row = _checked(_read(data), path, min(written, now()), target)
     if target and target not in settings.targets:
         raise UsvafError("unknown_target", f"{target} is not in targets.yaml. There is: {', '.join(settings.targets) or 'nothing yet'}")
     if target and len(row["hosts"]) > 1:
@@ -109,7 +109,11 @@ def _host(host: dict) -> dict:
             old["weight"] = min(old["weight"], row["weight"], key=WEIGHTS.index)
             old["seen"] = old["seen"] if row["seen"] in old["seen"] else plain(f"{old['seen']}; {row['seen']}", 400)
     return {"names": [plain(name, 253) for name in host["names"][:200]], "addresses": [a for a in map(_address, host["addresses"][:500]) if a], "ports": [plain(port, 12) for port in host["ports"][:2000]],
-            "findings": list(findings.values()), "fine": int(host["fine"]), "open": int(host["open"])}
+            "findings": list(findings.values()), "fine": _count(host["fine"]), "open": _count(host["open"])}
+
+
+def _count(given: Any) -> int:
+    return max(0, min(int(given), 10 ** 9))
 
 
 def _finding(one: dict) -> dict:
@@ -135,8 +139,10 @@ def stored(home: Path) -> list[dict]:
     out = []
     for path in sorted((home / FOLDER).glob("*.json")):
         try:
-            out.append(json.loads(path.read_text(encoding="utf-8")))
-        except (OSError, ValueError):
+            one = json.loads(path.read_text(encoding="utf-8"))
+            parse_time(one["made"])
+            out.append(one if one["name"] == path.stem and one["hosts"] is not None else one["damaged"])
+        except (OSError, ValueError, KeyError, TypeError):
             raise UsvafError("import", f"{path} is damaged. Delete it, then import the file again") from None
     return out
 
@@ -160,22 +166,23 @@ class Matcher:
         """The name of the target, or '' and why there is none."""
         if given:
             return (given, "") if given in self.settings.targets else ("", f"{given} is not on our list any more")
-        targets = self.settings.targets.values()
-        found = {t.name for t in targets if {t.name.lower(), t.at.lower()} & {*host["names"], *host["addresses"]} - {""}}
-        if not found and host["addresses"]:
-            found = {name for address, name in self._addresses().items() if address in host["addresses"]}
+        targets, theirs = self.settings.targets.values(), set(host["addresses"])
+        found = {t.name for t in targets if {t.name.lower(), t.at.lower()} & {*host["names"], *theirs} - {""}}
+        if theirs:
+            ours = self._addresses()
+            found |= {name for name, addresses in ours.items() if addresses & theirs}
+            if len(found) == 1 and (known := ours.get(name := next(iter(found)))) and not known & theirs:
+                return "", f"it is called like {name}, but has another address. If it is the same, say it: usvaf import FILE --for {name}"
         if len(found) == 1:
             return found.pop(), ""
         if not host["names"] and not host["addresses"]:
             return "", "the file gives it no name, and no address that is its own"
         return "", f"it fits {', '.join(sorted(found)[:4])}" if found else "it is not on our list"
 
-    def _addresses(self) -> dict[str, str]:
+    def _addresses(self) -> dict[str, set[str]]:
+        """Where each target is. Two targets may share one address, so this cannot be turned around."""
         if self._looked_up is None:
-            try:
-                self._looked_up = finding.where_listed(self.settings)
-            except (OSError, UsvafError):
-                self._looked_up = {}
+            self._looked_up = {target.name: {ip} if (ip := _address(target.at)) else {_address(a) for a in policy.look_up(target.at)} - {""} for target in self.settings.targets.values() if target.at}
         return self._looked_up
 
 
@@ -218,17 +225,24 @@ def _add(known: dict[str, dict], target: str, row: dict, one: dict, old: bool, s
     says = mark(one) + (", old" if old else "")
     for key in keys:
         if key in known:
-            known[key]["imported"] = list(dict.fromkeys([*known[key]["imported"], says]))
+            _agree(known[key], row, says)
             return
     slug = re.sub(r"[^a-z0-9]+", "-", one["tool"].lower()).strip("-")
     cls, thing = _best(row) if row["same"] else (f"{BY}.{slug}.{row['id']}", row["object"])
     key = finding_key(target, cls, thing)
     if key in known:
-        known[key]["imported"] = list(dict.fromkeys([*known[key]["imported"], says]))
+        _agree(known[key], row, says)
         return
     known[key] = {"key": key, "target": target, "check": f"{one['tool']}: {row['id']}", "adapter": BY, "class": cls, "object": thing, "weight": row["weight"], "sure": TO_CONFIRM, "says": row["title"], "seen": row["seen"],
                   "want": f"{one['tool']} reports nothing here", "fix": row["fix"] or f"{one['tool']} says nothing about it", "breaks": "Nobody of us has looked at that. Try it on one system first.", "confirm": row["look"] or f"run {one['tool']} again",
                   "tried": {"on": "nothing of ours: this is the opinion of another scanner", "grade": "imported", "date": one["made"][:10]}, "also": [], "asked": [], "imported": [says], "accepted": _accepted(key, settings, moment)}
+
+
+def _agree(finding: dict, row: dict, says: str) -> None:
+    """Of two foreign opinions the worse one counts, so that a mild one does not hide a serious one. What we saw ourselves stays."""
+    finding["imported"] = list(dict.fromkeys([*finding["imported"], says]))
+    if finding["adapter"] == BY and WEIGHTS.index(row["weight"]) < WEIGHTS.index(finding["weight"]):
+        finding.update(weight=row["weight"], says=row["title"], seen=row["seen"])
 
 
 def _best(row: dict) -> tuple[str, str]:
