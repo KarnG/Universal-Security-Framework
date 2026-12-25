@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import pytest
 import test_network as network
+import test_windows as windows
 from test_aws import CODE
 from test_kube import GROUP, STARTS, facts_of, names, office
 
 from usvaf.configs import Mask, lets_everybody
+from usvaf.reach.names import Computers
+from usvaf.reach.tables import Tables
 from usvaf.truth import NotProved
 
 RUN = '"verbs":["create","patch","delete"],"apiGroups":["apps"],"resources":["deployments"]'
@@ -119,3 +122,30 @@ def test_an_external_id_that_may_be_anything():
 def test_a_token_of_a_sign_in_system_for_the_whole_world(operator, value, want):
     host = "token.actions.githubusercontent.com"
     assert _trust("aws_trust_token", kind="sign-in system", who=f"arn:aws:iam::111122223333:oidc-provider/{host}", limits=[[operator, f"{host}:sub", value]]) == want
+
+
+# ---- names and addresses that two products write in two ways
+
+
+@pytest.mark.parametrize("who", ["CORP/jonas", "CORP/Jonas", "CORP/JONAS"])
+def test_windows_writes_names_with_capitals_and_the_directory_does_not(who):
+    joined = '{"group": "Administrators", "group_sid": "S-1-5-32-544", "who": "WinNT://%s", "sid": "S-1-5-21-700-800-900-2002", "kind": "User"},\n' % who
+    assert windows.names(windows.office({**windows.CLOSED, "members": [(windows.MEMBER, joined + windows.MEMBER)]})["people"]) == {"jonas"}
+
+
+def _found(hosts: list[dict], name: str) -> tuple[str, Tables]:
+    tables = Tables({"host": [{"names": [], "at": one["host"], **one} for one in hosts]})
+    return Computers(tables).find(name), tables
+
+
+def test_a_cloud_writes_an_ipv6_address_in_the_long_way():
+    hosts = [{"host": "db1", "addresses": ["2001:db8::5", "10.0.0.5"]}, {"host": "vm-7", "addresses": ["2001:0DB8:0:0:0:0:0:5"], "told": True}]
+    assert _found(hosts, "vm-7")[0] == "db1" and _found(hosts[:1], "2001:0DB8:0::5")[0] == "db1" and _found(hosts[:1], "::ffff:10.0.0.5")[0] == "db1"
+
+
+def test_an_address_that_moves_between_two_servers_hides_neither_from_the_hypervisor():
+    """10.0.0.100 was on db1 when db1 was read, and on db2 a minute later. The cloud says the same about the second machine."""
+    read = [{"host": "db1", "addresses": ["10.0.0.5", "10.0.0.100"]}, {"host": "db2", "addresses": ["10.0.0.6", "10.0.0.100"]}]
+    assert _found([*read, {"host": "vm-2", "addresses": ["10.0.0.6", "10.0.0.100"], "told": True}], "vm-2")[0] == "db2"
+    found, tables = _found([*read, {"host": "vm-3", "addresses": ["10.0.0.5", "10.0.0.6"], "told": True}], "vm-3")
+    assert found == "vm-3" and "addresses that two machines have" in tables.loose       # nobody knows which one it is, and that is said
