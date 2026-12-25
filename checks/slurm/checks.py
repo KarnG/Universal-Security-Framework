@@ -28,7 +28,7 @@ def _settings(raw: str) -> dict:
     for line in rows[1:]:
         if not line.strip():
             break
-        fits = re.fullmatch(r"([A-Za-z_]+(?:\[\d+\])?)\s*=\s?(.*)", line)
+        fits = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*(?:\[\d+\])?)\s*=\s?(.*)", line)
         if not fits:
             raise Odd("a line that is no setting")
         value = fits[2].strip()

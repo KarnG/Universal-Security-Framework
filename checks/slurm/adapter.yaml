@@ -115,7 +115,7 @@ checks:
     broken_by: {rest: ["nobody ", "root "]}
     also:
       - {what: it runs as SlurmUser, change: {rest: ["nobody ", "slurm "]}, want: fail}
-      - {what: it does not run here, change: {rest: ["nobody                           slurmrestd -a rest_auth/jwt 127.14.0.1:6820", ""]}, want: does not apply}
+      - {what: it does not run here, change: {rest: ["nobody                           slurmrestd -a rest_auth/jwt 192.0.2.1:6820", ""]}, want: does not apply}
   SLURM-VERSION:
     each: config
     object: Slurm
