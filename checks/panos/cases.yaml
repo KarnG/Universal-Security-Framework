@@ -1,0 +1,206 @@
+healthy:
+  config: |
+    <?xml version="1.0"?>
+    <config version="11.1.0" urldb="paloaltonetworks" detail-version="11.1.6">
+      <mgt-config>
+        <users>
+          <entry name="rescue">
+            <phash>$5$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhV</phash>
+            <client-certificate-only>yes</client-certificate-only>
+            <permissions>
+              <role-based>
+                <superuser>yes</superuser>
+              </role-based>
+            </permissions>
+          </entry>
+          <entry name="mara">
+            <authentication-profile>corp-saml</authentication-profile>
+            <permissions>
+              <role-based>
+                <superuser>yes</superuser>
+              </role-based>
+            </permissions>
+          </entry>
+        </users>
+      </mgt-config>
+      <shared>
+        <authentication-profile>
+          <entry name="corp-saml">
+            <multi-factor-auth>
+              <mfa-enable>yes</mfa-enable>
+            </multi-factor-auth>
+          </entry>
+        </authentication-profile>
+        <server-profile>
+          <tacplus>
+            <entry name="t1">
+              <server>
+                <entry name="s1">
+                  <address>10.99.1.20</address>
+                  <secret>-AQ==plantedTacplusSecret</secret>
+                </entry>
+              </server>
+            </entry>
+          </tacplus>
+        </server-profile>
+        <log-settings>
+          <system>
+            <match-list>
+              <entry name="all">
+                <filter>All Logs</filter>
+                <send-syslog>
+                  <member>central-log</member>
+                </send-syslog>
+              </entry>
+            </match-list>
+          </system>
+          <syslog>
+            <entry name="central-log">
+              <server>
+                <entry name="log1">
+                  <transport>SSL</transport>
+                  <server>10.99.1.9</server>
+                </entry>
+              </server>
+            </entry>
+          </syslog>
+        </log-settings>
+      </shared>
+      <devices>
+        <entry name="localhost.localdomain">
+          <network>
+            <interface>
+              <ethernet>
+                <entry name="ethernet1/1">
+                  <layer3>
+                    <ip>
+                      <entry name="192.0.2.10/24"/>
+                    </ip>
+                    <interface-management-profile>ping-only</interface-management-profile>
+                  </layer3>
+                </entry>
+                <entry name="ethernet1/2">
+                  <layer3>
+                    <ip>
+                      <entry name="10.10.0.1/24"/>
+                    </ip>
+                    <interface-management-profile>inside</interface-management-profile>
+                  </layer3>
+                </entry>
+              </ethernet>
+            </interface>
+            <profiles>
+              <interface-management-profile>
+                <entry name="ping-only">
+                  <ping>yes</ping>
+                </entry>
+                <entry name="inside">
+                  <https>yes</https>
+                  <ssh>yes</ssh>
+                  <permitted-ip>
+                    <entry name="10.99.0.0/24"/>
+                  </permitted-ip>
+                </entry>
+              </interface-management-profile>
+            </profiles>
+            <ike>
+              <gateway>
+                <entry name="site2">
+                  <authentication>
+                    <pre-shared-key>
+                      <key>-AQ==plantedPskSecret</key>
+                    </pre-shared-key>
+                  </authentication>
+                </entry>
+              </gateway>
+            </ike>
+            <virtual-router>
+              <entry name="default">
+                <routing-table>
+                  <ip>
+                    <static-route>
+                      <entry name="out">
+                        <destination>0.0.0.0/0</destination>
+                        <interface>ethernet1/1</interface>
+                      </entry>
+                    </static-route>
+                  </ip>
+                </routing-table>
+              </entry>
+            </virtual-router>
+          </network>
+          <deviceconfig>
+            <system>
+              <hostname>fw-edge</hostname>
+              <domain>net.corp.example</domain>
+              <ip-address>10.99.0.31</ip-address>
+              <permitted-ip>
+                <entry name="10.99.0.0/24"/>
+              </permitted-ip>
+              <service>
+                <disable-telnet>yes</disable-telnet>
+                <disable-http>yes</disable-http>
+              </service>
+              <snmp-setting>
+                <access-setting>
+                  <version>
+                    <v2c>
+                      <snmp-community-string>Wd7kPlanted</snmp-community-string>
+                    </v2c>
+                  </version>
+                </access-setting>
+              </snmp-setting>
+              <ntp-servers>
+                <primary-ntp-server>
+                  <ntp-server-address>10.99.1.10</ntp-server-address>
+                </primary-ntp-server>
+              </ntp-servers>
+            </system>
+          </deviceconfig>
+          <vsys>
+            <entry name="vsys1">
+              <zone>
+                <entry name="internet">
+                  <network>
+                    <layer3>
+                      <member>ethernet1/1</member>
+                    </layer3>
+                  </network>
+                </entry>
+                <entry name="office">
+                  <network>
+                    <layer3>
+                      <member>ethernet1/2</member>
+                    </layer3>
+                  </network>
+                </entry>
+              </zone>
+              <rulebase>
+                <security>
+                  <rules>
+                    <entry name="web out">
+                      <from><member>office</member></from>
+                      <to><member>internet</member></to>
+                      <source><member>any</member></source>
+                      <destination><member>any</member></destination>
+                      <application><member>web-browsing</member><member>ssl</member></application>
+                      <service><member>application-default</member></service>
+                      <action>allow</action>
+                    </entry>
+                    <entry name="portal in">
+                      <from><member>internet</member></from>
+                      <to><member>office</member></to>
+                      <source><member>any</member></source>
+                      <destination><member>portal</member></destination>
+                      <application><member>ssl</member></application>
+                      <service><member>service-https</member></service>
+                      <action>allow</action>
+                    </entry>
+                  </rules>
+                </security>
+              </rulebase>
+            </entry>
+          </vsys>
+        </entry>
+      </devices>
+    </config>

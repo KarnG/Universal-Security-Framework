@@ -13,6 +13,7 @@ from usvaf.readers import Odd
 from usvaf.shared import some
 from usvaf.truth import Judged, NotProved
 
+LAST = {"router multicast", "router multicast6", "router isis", "router bgp"}
 DEEPEST, MOST_WORDS = 40, 6_000_000
 WORD = re.compile(r'"(?:[^"\\]|\\.)*"|\n|[^\s"]+|"', re.S)
 SIGN_IN = {"https", "http", "ssh", "telnet"}
@@ -89,8 +90,8 @@ def read_config(raw: str) -> list[dict]:
     for name, vdom in (root.blocks["vdom"].edits.items() if "vdom" in root.blocks else ()):
         vdom.vdom = f"{name}/"
     seen = [name for scope in scopes for name in scope.blocks]
-    # the blocks of routing stand behind everything that is judged, so they show that nothing was cut off
-    if not header or not {"system global", "system interface", "system admin", "firewall policy"} <= set(seen) or not any(name.startswith("router ") for name in seen[seen.index("firewall policy"):]):
+    # these blocks stand behind everything that is judged, so they show that nothing was cut off
+    if not header or not {"system global", "system interface", "system admin", "firewall policy"} <= set(seen) or not LAST & set(seen):
         raise Odd("no `#config-version`, or a part that every FortiGate has is missing: this is not a whole configuration of FortiOS")
     release = tuple(int(part) for part in header.groups()[1:])
     outside = _outside(scopes)

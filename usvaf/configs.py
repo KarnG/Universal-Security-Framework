@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from .readers import Odd
 
-MOST_LINES, MOST_LETTERS, DEEPEST = 400_000, 4_000, 60
+MOST_LINES, MOST_LETTERS, DEEPEST = 2_000_000, 4_000, 60
 _LEADS = re.compile(r"(?i)([a-z0-9-]*(password|passwd|passphrase|secret|pwd|psk|ppk|pre-shared|key-string|keystring|phash|token|auth-pass|passcode)|key|pre-shared-key|authentication-key|privacy-key|shared-key|private-key|wpa-key|"
                     r"authkey|pass|community|community-name|ascii-text|hexadecimal|string|value|text|md5|sha|sha-?\d+|des|3des|aes|aes-?\d+|priv|auth|enc)")
 _KINDS = re.compile(r"(?i)(enc|ascii-text|ascii|hex|hexadecimal|encrypted|clear|cleartext|unencrypted|sha512|sha256|sha-?1?|scrypt|md5|des|3des|aes|set-key|local|remote|\d{1,3})")
@@ -30,10 +30,8 @@ class Mask:
         self.seen: dict[str, int] = {}
 
     def words(self, given: list[str]) -> list[str]:
-        out, hidden = list(given), set()
+        out = list(given)
         for at, word in enumerate(given):
-            if at in hidden:
-                continue
             if _HASH.match(word.strip('"')):
                 out[at] = self._mark(word)
             if not _LEADS.fullmatch(word):
@@ -46,7 +44,6 @@ class Mask:
             if "community" in word.lower() and given[to].strip('"').lower() in ("public", "private"):
                 continue
             out[to] = self._mark(given[to])
-            hidden.add(to)
         return out
 
     def _mark(self, secret: str) -> str:
@@ -100,6 +97,7 @@ def indented(lines: Iterable[str]) -> list[Line]:
             continue
         end = _opens_text(text)
         if end is not None:
+            end = end or None      # "" is a text that ends on the same line
             continue
         depth = len(raw) - len(raw.lstrip())
         while stack and stack[-1][0] >= depth:
@@ -120,7 +118,7 @@ def _opens_text(text: str) -> str | None:
         if not found[1]:
             return "EOF"
         mark = found[1][:2] if found[1][0] == "^" else found[1][0]
-        return None if mark in found[1][len(mark):] else mark
+        return "" if mark in found[1][len(mark):] else mark
     if re.match(r"certificate( self-signed| ca| ra-\S+| rollover)? [0-9A-Fa-f]{2,}$", text):
         return "quit"
     return None

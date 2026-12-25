@@ -86,7 +86,9 @@ def flat(lines: list[str], mask: Mask) -> Words:
     root: Words = {}
     off = []
     for line in lines:
-        words = [_bare(token) for token in _tokens(line) if token not in "[]"]
+        said = _tokens(line)
+        start = said.index("[") if "[" in said and said[-1] == "]" else len(said)
+        words, group = [_bare(token) for token in said[:start]], [_bare(token) for token in said[start + 1:-1]]
         if not words:
             continue
         if words[0] not in ("set", "deactivate", "activate", "protect", "delete"):
@@ -94,7 +96,8 @@ def flat(lines: list[str], mask: Mask) -> Words:
                 continue
             raise Odd("a line that is no `set` statement")
         if words[0] == "set":
-            _put(root, mask.words(words[1:]))
+            for one in group or [None]:
+                _put(root, mask.words(words[1:] + ([one] if one else [])))
         elif words[0] in ("deactivate", "delete"):
             off.append(mask.words(words[1:]))
     for path in off:
