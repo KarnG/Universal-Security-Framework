@@ -22,7 +22,7 @@ from usvaf.transports.rest import _signed
 GUIDE = {"kind": "signed", "access_key": "plgWJfZK4gyS3mOMTVmjUVg-X-jlWlnfaUJ9GAbBbf9EdM-kAYMmAiLqzzq1ElZLYq_u38zCm0bewzGUdP66mg",
          "secret_key": "VDaACYb0LV9eNjTetIOElcVQkvJck_J_QljX_FcHRj87ZKiy0z0ty0ZsYBkoXkY9b7eq1EhwJaw7FF3akA3KBQ"}
 PAGES = {"rows": "listusersresponse.user", "count": "listusersresponse.count", "number": "page"}
-CLOUD = build({**HEAD, "over": "cloudstack", "sign_in": ["signed"], "pages": PAGES, "calm": {"per_second": 1000, "seconds": 5}, "ask": {"users": "/client/api?command=listUsers&listall=true", "hosts": "/client/api?command=listHosts"}}, "", {})
+CLOUD = build({**HEAD, "over": "rest", "sign_in": ["signed"], "pages": PAGES, "calm": {"per_second": 1000, "seconds": 5}, "ask": {"users": "/client/api?command=listUsers&listall=true", "hosts": "/client/api?command=listHosts"}}, "", {})
 
 
 def test_the_signature_of_the_makers_guide():

@@ -4,13 +4,14 @@
 adapter: cloudstack
 title: Apache CloudStack
 for: [cloudstack]
-over: cloudstack
+over: rest
+port: 8443
 sign_in: [signed]
 pages: none
 calm: {per_second: 5, seconds: 60, stop_after: 20}
 account: |
   a user in an account of its own in the domain ROOT, with a role that you make for it: type Admin, first a rule that allows list*, last a rule that denies *.
-  The built-in role Read-Only Admin also allows get*, and with it getUserKeys, so do not take that one. Then make API keys for the user.
+  The built-in role Read-Only Admin also allows get*, and with it getUserKeys, so do not take that one. Then make API keys for the user, and store them as access_key and secret_key.
   The clocks of this computer and of the management server may differ by less than ten minutes, because every request is good for ten minutes only.
 
 values:
