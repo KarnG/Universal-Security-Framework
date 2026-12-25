@@ -1,0 +1,19 @@
+# Invented after https://reprisesoftware.com/docs/general/license-file.html and the pages on start options and the web server beside it.
+target: {name: practice, classes: [license-server]}
+healthy:
+  managers: |
+    rlm      /opt/rlm/rlm -c /opt/rlm/sim.lic -dlog +/var/log/rlm/sim.log -ws 5055 -x rlmdown
+  licence:
+    /opt/rlm/sim.lic: |
+      HOST lic2.example 020000000002 5053
+      ISV simco /opt/rlm/simco options=/opt/rlm/simco.opt port=5060
+  file_rights:
+    /opt/rlm/sim.lic: "-rw-r----- 1 991 991 5120 Dec 20 09:14 /opt/rlm/sim.lic"
+  options_rights:
+    /opt/rlm/simco.opt: "-rw-r----- 1 991 991 120 Dec 20 09:14 /opt/rlm/simco.opt"
+  daemon_rights:
+    /opt/rlm/simco: "-rwxr-xr-x 1 0 0 1512000 Dec 20 09:14 /opt/rlm/simco"
+  listening: |
+    LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=1010,fd=3))
+    LISTEN 0      128          0.0.0.0:5053       0.0.0.0:*    users:(("rlm",pid=1200,fd=6))
+    LISTEN 0      128        127.0.0.1:5055       0.0.0.0:*    users:(("rlm",pid=1200,fd=9))

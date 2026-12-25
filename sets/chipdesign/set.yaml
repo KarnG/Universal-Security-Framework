@@ -1,0 +1,3 @@
+title: Shared engineering computers
+says: Folders that a project shares, the umask of everybody, and Subversion servers. See README.md in this folder for process kits.
+class: engineering, subversion-server

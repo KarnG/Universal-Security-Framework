@@ -1,0 +1,110 @@
+# RLM of Reprise Software. As with FlexNet, only files and the list of processes are read, and no question goes to its ports.
+adapter: rlm
+title: RLM licence server
+for: [license-server]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 5, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+notes: Up to release 15 the file rlm.opt beside the program can take away the right to stop the server. It is not read here, so look there before you act.
+
+values:
+  file: {of: file, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  options: {of: options, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  daemon: {of: daemon, first: /, chars: A-Za-z0-9_./@-, most: 300}
+
+ask:
+  managers:  {ask: "ps -ww -o user:32=,args= -C rlm", as: managers, none_if: 1}
+  licence:   {ask: "grep -hiE '^[[:space:]]*(HOST|SERVER|ISV|DAEMON|VENDOR)([[:space:]]|$)' <file>", as: licence, root: true, each: managers, where: file, most: 50}
+  file_rights:    {ask: "ls -ldn <file>", as: listing, root: true, each: managers, where: file, most: 50}
+  options_rights: {ask: "ls -ldn <options>", as: listing, root: true, each: licence, where: options, most: 50}
+  daemon_rights:  {ask: "ls -ldn <daemon>", as: listing, root: true, each: licence, where: daemon, most: 50}
+  listening: {ask: ss -H -l -t -n -p, as: listening, root: true}
+
+checks:
+  RLM-ROOT:
+    each: managers
+    object: rlm
+    class: service.root
+    weight: high
+    says: the licence manager runs as root, so a hole in it, or in a vendor's program that it starts, gives away the whole server
+    want: an account of its own that nobody signs in to
+    fix: Start it from an account of its own, for example with User= in its systemd unit.
+    breaks: Log, licence and options files that belong to root. Change their owner first, and plan it when nobody works.
+    confirm: ps -o user=,args= -C rlm
+    empty: na
+    tried: {on: the maker's description of the start line, grade: example, date: 2026-12-25}
+    broken_by: {managers: ["rlm      /opt", "root     /opt"]}
+  RLM-ANYBODY-STOPS:
+    each: managers
+    object: rlm
+    class: licence.stop
+    weight: high
+    says: the start line lets every computer on the network ask the licence server to stop, and then nobody can work
+    want: "`-x rlmdown` or `-l` in the start line"
+    fix: Add -l, which takes such orders from the server itself only, or -x, which takes none.
+    breaks: Scripts that stop or reread the server from elsewhere. The change needs one restart of the licence server.
+    confirm: ps -o args= -C rlm
+    empty: na
+    tried: {on: the maker's description of the start line, grade: example, date: 2026-12-25}
+    broken_by: {managers: [" -x rlmdown", ""]}
+    also:
+      - {what: only from the server itself, change: {managers: ["-x rlmdown", "-l"]}, want: pass}
+      - {what: -x without a word switches both off, change: {managers: ["-ws 5055 -x rlmdown", "-x -ws 5055"]}, want: pass}
+      - {what: only rlmremove is off, change: {managers: ["-x rlmdown", "-x rlmremove"]}, want: fail}
+  RLM-WEB:
+    each: managers
+    from: [listening]
+    object: "tcp/{web}"
+    class: licence.web
+    weight: high
+    says: the network reaches the web interface of RLM. Its first account is admin with the password admin, until somebody signs in and changes it
+    want: "`-nows`, or a firewall that lets nobody but the administrators through"
+    fix: Add -nows to the start line, or allow this port only from the computers of the administrators. Change the password of admin.
+    breaks: People who look at the state of the licences in a browser.
+    confirm: ss -ltnp | grep rlm
+    empty: na
+    tried: {on: ss of iproute2 6.1 and an invented rlm, grade: example, date: 2026-12-25}
+    broken_by: {listening: ["127.0.0.1:5055", "0.0.0.0:5055"]}
+    also:
+      - {what: the web interface is off, change: {managers: ["-ws 5055", "-nows"], listening: ["127.0.0.1:5055", "0.0.0.0:5055"]}, want: pass}
+  RLM-WRITABLE-FILE:
+    each: file_rights
+    object: "{path}"
+    class: files.writable
+    weight: high
+    says: everybody on this server may change the licence file, which also names the programs that the licence manager starts
+    want: only the administrators of the licences may write
+    fix: "Take the right away: chmod o-w FILE."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l FILE
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {file_rights: ["-rw-r-----", "-rw-r--rw-"]}
+  RLM-WRITABLE-OPTIONS:
+    each: options_rights
+    object: "{path}"
+    class: files.writable
+    weight: medium
+    says: everybody on this server may change the options file, and so who gets a licence and who may take one home
+    want: only the administrators of the licences may write
+    fix: "Take the right away: chmod o-w FILE."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l FILE
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {options_rights: ["-rw-r-----", "-rw-r--rw-"]}
+  RLM-WRITABLE-DAEMON:
+    each: daemon_rights
+    object: "{path}"
+    class: files.writable
+    weight: critical
+    says: everybody on this server may replace the program that the licence manager starts
+    want: only root or the owner of the installation may write
+    fix: "Take the right away: chmod o-w FILE. Compare the program with that of its maker first."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l FILE
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {daemon_rights: ["-rwxr-xr-x", "-rwxr-xrwx"]}

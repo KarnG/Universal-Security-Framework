@@ -1,0 +1,64 @@
+# Subversion as svnserve hands it out (svn://). Behind a web server or over SSH other rules hold, and svnserve.conf means nothing.
+adapter: subversion
+title: Subversion server (svnserve)
+for: [subversion-server]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 10, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  root: {of: root, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  file: {of: path, first: /, chars: A-Za-z0-9_./@-, most: 500}
+  folder: {of: folder, first: /, chars: A-Za-z0-9_./@-, most: 500}
+
+ask:
+  servers:   {ask: "ps -ww -o args= -C svnserve", as: servers, none_if: 1}
+  found:     {ask: "find <root> -maxdepth 4 -name db -prune -o -type f -name svnserve.conf -printf '%p\\n'", as: found, root: true, each: servers, where: root, most: 20}
+  settings:  {ask: "grep -hE '^[[:space:]]*(\\[|[a-z-]+[[:space:]]*=)' <file>", as: settings, root: true, each: found, most: 300}
+  passwords: {ask: "ls -ldn <folder>/passwd", as: listing, root: true, each: found, most: 300, none_if: No such file or directory}
+
+checks:
+  SVN-ANONYMOUS:
+    each: settings
+    object: "{asked_for.repository}"
+    class: repository.open
+    weight: critical
+    says: anybody on the network can read this repository without an account. svnserve allows that as long as nobody forbids it
+    want: anon-access = none
+    fix: Write anon-access = none under [general] in conf/svnserve.conf of the repository. It holds from the next connection on.
+    breaks: Scripts and build servers that fetch without an account.
+    confirm: svn ls svn://SERVER/REPOSITORY --non-interactive --no-auth-cache
+    empty: na
+    opens: data
+    tried: {on: Subversion 1.14.3, grade: real, date: 2026-12-25}
+    broken_by: {settings: ["anon-access = none\n", ""]}
+    also:
+      - {what: anybody may even write, change: {settings: ["anon-access = none", "anon-access = write"]}, want: fail}
+  SVN-CLEARTEXT:
+    each: settings
+    object: "{asked_for.repository}"
+    class: repository.cleartext
+    weight: medium
+    says: svnserve sends everything in clear text, so somebody on the way reads the whole repository
+    want: use-sasl = true with min-encryption = 128 or more, or no svn:// at all but svn+ssh:// or https://
+    fix: Move the clients to svn+ssh:// or https://, or switch SASL on with min-encryption = 256.
+    breaks: Clients without SASL, and working copies with the old address until svn relocate.
+    confirm: grep -E 'use-sasl|min-encryption' conf/svnserve.conf
+    empty: na
+    tried: {on: Subversion 1.14.3, grade: real, date: 2026-12-25}
+    broken_by: {settings: ["min-encryption = 256", "min-encryption = 0"]}
+  SVN-PASSWORDS-READABLE:
+    each: passwords
+    object: "{path}"
+    class: repository.passwords
+    weight: high
+    says: everybody on this server can read the passwords of the repository, which svnserve keeps as plain text
+    want: no right for others on conf/passwd
+    fix: "chmod 640 conf/passwd, with the account of svnserve as owner. Then let everybody choose a new password."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l conf/passwd
+    empty: na
+    tried: {on: Subversion 1.14.3, grade: real, date: 2026-12-25}
+    broken_by: {passwords: ["-rw-r-----", "-rw-r--r--"]}

@@ -1,0 +1,17 @@
+# The answers are those of Ubuntu 24.04, with invented projects.
+target: {name: practice, classes: [engineering], places: [/srv, /srv/projects, /srv/projects/birch]}
+healthy:
+  folders:
+    /srv: "drwxr-xr-x 3 0 0 4096 Dec 25 09:14 /srv"
+    /srv/projects: "drwxr-xr-x 3 0 0 4096 Dec 25 09:14 /srv/projects"
+    /srv/projects/birch: "drwxrws--- 2 0 3001 4096 Dec 25 09:14 /srv/projects/birch"
+  lists:
+    /srv: "user::rwx\ngroup::r-x\nother::r-x\n\n"
+    /srv/projects: "user::rwx\ngroup::r-x\nother::r-x\n\n"
+    /srv/projects/birch: "user::rwx\ngroup::rwx\nother::---\ndefault:user::rwx\ndefault:group::rwx\ndefault:other::---\n\n"
+  groups: |
+    root:x:0:
+    staff:x:50:
+    project-a:x:3001:mara
+  umask: |
+    /etc/login.defs:UMASK		027

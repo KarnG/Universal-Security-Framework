@@ -1,0 +1,18 @@
+# The answers of Subversion 1.14.3 on Ubuntu 24.04, with an invented repository.
+target: {name: practice, classes: [subversion-server]}
+healthy:
+  servers: |
+    /usr/bin/svnserve -d -r /srv/svn
+  found:
+    /srv/svn: |
+      /srv/svn/chip/conf/svnserve.conf
+  settings:
+    /srv/svn/chip/conf/svnserve.conf: |
+      [general]
+      anon-access = none
+      password-db = passwd
+      [sasl]
+      use-sasl = true
+      min-encryption = 256
+  passwords:
+    /srv/svn/chip/conf: "-rw-r----- 1 0 992 309 Dec 25 09:14 /srv/svn/chip/conf/passwd"

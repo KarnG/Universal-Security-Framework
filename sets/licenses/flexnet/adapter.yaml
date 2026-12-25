@@ -1,0 +1,148 @@
+# FlexNet Publisher: lmgrd or lmadmin, and the vendor daemons that they start. Only files and the list of processes are read.
+# A licence server that stops, stops the company: no question goes to its ports, and lmstat, lmdiag, lmreread and lmdown are never used.
+adapter: flexnet
+title: FlexNet licence server
+for: [license-server]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 5, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  file: {of: file, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  folder: {of: folder, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  options: {of: options, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  daemon: {of: daemon, first: /, chars: A-Za-z0-9_./@-, most: 300}
+
+ask:
+  managers:  {ask: "ps -ww -o user:32=,args= -C lmgrd,lmadmin", as: managers, none_if: 1}
+  # Only these lines: the rest of the file are the signed licences
+  licence:   {ask: "grep -hiE '^[[:space:]]*(SERVER|VENDOR|DAEMON|USE_SERVER)([[:space:]]|$)' <file>", as: licence, root: true, each: managers, where: file, most: 50}
+  borrowed:  {ask: "grep -hoiE '[[:space:]]BORROW(=[0-9]+)?([[:space:]]|$)' <file>", as: borrow, root: true, each: managers, where: file, most: 50, none_if: 1}
+  options:   {ask: "grep -HiE '^[[:space:]]*(INCLUDE|EXCLUDE|INCLUDEALL|EXCLUDEALL|INCLUDE_BORROW|EXCLUDE_BORROW)[[:space:]]' <options>", as: options, root: true, each: licence, where: options, most: 50, none_if: 1}
+  beside:    {ask: "grep -rHiE '--include=*.opt' '^[[:space:]]*(INCLUDE|EXCLUDE|INCLUDEALL|EXCLUDEALL|INCLUDE_BORROW|EXCLUDE_BORROW)[[:space:]]' <folder>", as: options, root: true, each: managers, where: folder, most: 50, none_if: 1}
+  file_rights:    {ask: "ls -ldn <file>", as: listing, root: true, each: managers, where: file, most: 50}
+  options_rights: {ask: "ls -ldn <options>", as: listing, root: true, each: licence, where: options, most: 50}
+  daemon_rights:  {ask: "ls -ldn <daemon>", as: listing, root: true, each: licence, where: daemon, most: 50}
+  listening: {ask: ss -H -l -t -n -p, as: listening, root: true}
+
+tables:
+  vendors: {each: licence}
+
+checks:
+  FLX-ROOT:
+    each: managers
+    object: "{program}"
+    class: service.root
+    weight: high
+    says: the licence manager runs as root, so a hole in it, or in a vendor's daemon that it starts, gives away the whole server
+    want: an account of its own that nobody signs in to
+    fix: Start it from an account of its own, for example with User= in its systemd unit.
+    breaks: Log, licence and options files that belong to root. Change their owner first, and plan it when nobody works.
+    confirm: ps -o user=,args= -C lmgrd,lmadmin
+    empty: na
+    tried: {on: the maker's description of the start line, grade: example, date: 2026-12-25}
+    broken_by: {managers: ["flexlm   /opt", "root     /opt"]}
+  FLX-ANYBODY-STOPS:
+    each: managers
+    object: lmgrd
+    class: licence.stop
+    weight: high
+    says: anybody who reaches the licence server can stop it with lmdown, and then nobody can work
+    want: "`-x lmdown`, or `-local`, in the start line of lmgrd"
+    fix: Add -x lmdown -x lmremove to the start line, or -local -2 -p, which leaves both to an administrator on the server itself.
+    breaks: Scripts that stop or reread the server from elsewhere. The change needs one restart of the licence server.
+    confirm: ps -o args= -C lmgrd
+    empty: na
+    tried: {on: the maker's description of the start line, grade: example, date: 2026-12-25}
+    broken_by: {managers: ["-x lmdown", ""]}
+    also:
+      - {what: only from the server itself, change: {managers: ["-x lmdown", "-local"]}, want: pass}
+      - {what: only lmremove is off, change: {managers: ["-x lmdown", "-x lmremove"]}, want: fail}
+      - {what: "-2 -p without -local, which has no effect", change: {managers: ["-x lmdown", "-2 -p"]}, want: fail}
+  FLX-WEB:
+    each: listening
+    object: "tcp/{port}"
+    class: licence.web
+    weight: high
+    says: the network reaches the web interface of lmadmin, and whoever gets in there administers every licence
+    want: lmadmin listens only on this server, or a firewall lets nobody but the administrators through
+    fix: Allow its port only from the computers of the administrators, or use lmgrd, which has no web interface. Change the first password of its account admin.
+    breaks: People who look at the state of the licences in a browser.
+    confirm: ss -ltnp | grep lmadmin
+    empty: na
+    tried: {on: ss of iproute2 6.1 and an invented lmadmin, grade: example, date: 2026-12-25}
+    broken_by: {listening: ['127.0.0.1:8090', '0.0.0.0:8090']}
+  FLX-WRITABLE-FILE:
+    each: file_rights
+    object: "{path}"
+    class: files.writable
+    weight: high
+    says: everybody on this server may change the licence file, which also names the programs that the licence manager starts
+    want: only the administrators of the licences may write
+    fix: "Take the right away: chmod o-w FILE."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l FILE
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {file_rights: ["-rw-r-----", "-rw-r--rw-"]}
+  FLX-WRITABLE-OPTIONS:
+    each: options_rights
+    object: "{path}"
+    class: files.writable
+    weight: medium
+    says: everybody on this server may change the options file, and so who gets a licence and who may borrow one
+    want: only the administrators of the licences may write
+    fix: "Take the right away: chmod o-w FILE."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l FILE
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {options_rights: ["-rw-r-----", "-rw-r--rw-"]}
+  FLX-WRITABLE-DAEMON:
+    each: daemon_rights
+    object: "{path}"
+    class: files.writable
+    weight: critical
+    says: everybody on this server may replace the program that the licence manager starts
+    want: only root or the owner of the installation may write
+    fix: "Take the right away: chmod o-w FILE. Compare the program with that of its maker first."
+    breaks: Nothing that is meant to work.
+    confirm: ls -l FILE
+    empty: na
+    tried: {on: ls of Ubuntu 24.04, grade: example, date: 2026-12-25}
+    broken_by: {daemon_rights: ["-rwxr-xr-x", "-rwxr-xrwx"]}
+  FLX-EVERYBODY-BORROWS:
+    each: vendors
+    from: [borrowed, options, beside]
+    excused_by: [options, beside]
+    may_miss: [licence.options]
+    object: "{vendor}"
+    class: licence.borrow
+    weight: medium
+    says: everybody may take a licence home for some time, and a borrowed licence does not come back when a computer is lost
+    want: INCLUDE_BORROW names who may borrow
+    fix: Write INCLUDE_BORROW FEATURE GROUP NAME into the options file of this vendor, then reread the licences at a quiet time.
+    breaks: Whoever borrows today without being in the group.
+    confirm: grep -i borrow LICENCE-FILE OPTIONS-FILE
+    empty: na
+    tried: {on: the maker's description of both files, grade: example, date: 2026-12-25}
+    broken_by: {options: ["INCLUDE_BORROW sim", "INCLUDE sim"]}
+    also:
+      - {what: the options file lies beside the licence, change: {licence: ["OPTIONS=/opt/flexlm/toolco.opt ", ""], beside: ["EXCLUDE sim", "INCLUDE_BORROW sim"]}, want: pass}
+      - {what: and it names nobody, change: {licence: ["OPTIONS=/opt/flexlm/toolco.opt ", ""]}, want: fail}
+  FLX-ANY-PORT:
+    each: vendors
+    may_miss: [licence.options]
+    object: "{vendor}"
+    class: licence.port
+    weight: low
+    says: the vendor's daemon takes another port after each start, so the firewall has to leave all of them open
+    want: PORT= at the VENDOR line
+    fix: Add PORT=NUMBER to the VENDOR line, allow that port and the one of the SERVER line in the firewall, and close the others.
+    breaks: Clients behind a firewall that does not know the new port yet. The change needs one restart of the licence server.
+    confirm: grep -i '^VENDOR' LICENCE-FILE
+    empty: na
+    tried: {on: the maker's description of the licence file, grade: example, date: 2026-12-25}
+    broken_by: {licence: [" PORT=27010", ""]}

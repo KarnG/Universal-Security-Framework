@@ -1,0 +1,31 @@
+# Invented after the maker's guide: https://docs.revenera.com/fnp/2026r1/LicAdmin_Guide/Content/helplibrary/lmgrd_Command_Line_Syntax.htm
+# and VENDOR_Lines.htm, Options_File_Syntax.htm beside it.
+target: {name: practice, classes: [license-server]}
+healthy:
+  managers: |
+    flexlm   /opt/flexlm/lmgrd -c /opt/flexlm/tool.lic -l +/var/log/flexlm/tool.log -x lmdown -x lmremove
+    flexlm   /opt/lmadmin/lmadmin -allowStopServer no
+  licence:
+    /opt/flexlm/tool.lic: |
+      SERVER lic1.example 020000000001 27000
+      VENDOR toolco /opt/flexlm/toolco OPTIONS=/opt/flexlm/toolco.opt PORT=27010
+  borrowed:
+    /opt/flexlm/tool.lic: " BORROW=72 "
+  options:
+    /opt/flexlm/toolco.opt: |
+      /opt/flexlm/toolco.opt:INCLUDE_BORROW sim GROUP travellers
+      /opt/flexlm/toolco.opt:EXCLUDE sim USER guest
+  beside:
+    /opt/flexlm: |
+      /opt/flexlm/toolco.opt:EXCLUDE sim USER guest
+  file_rights:
+    /opt/flexlm/tool.lic: "-rw-r----- 1 990 990 5120 Dec 20 09:14 /opt/flexlm/tool.lic"
+  options_rights:
+    /opt/flexlm/toolco.opt: "-rw-r----- 1 990 990 120 Dec 20 09:14 /opt/flexlm/toolco.opt"
+  daemon_rights:
+    /opt/flexlm/toolco: "-rwxr-xr-x 1 0 0 1512000 Dec 20 09:14 /opt/flexlm/toolco"
+  listening: |
+    LISTEN 0      128          0.0.0.0:22         0.0.0.0:*    users:(("sshd",pid=1010,fd=3))
+    LISTEN 0      128          0.0.0.0:27000      0.0.0.0:*    users:(("lmgrd",pid=1200,fd=6))
+    LISTEN 0      128        127.0.0.1:8090       0.0.0.0:*    users:(("lmadmin",pid=1300,fd=9))
+    LISTEN 0      128             [::]:22            [::]:*    users:(("sshd",pid=1010,fd=4))

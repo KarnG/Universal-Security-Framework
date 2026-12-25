@@ -1,0 +1,88 @@
+# Folders that a project shares, on a computer that has them. `places` are the folders that data.yaml names, and those above them.
+adapter: projects
+title: Shared project folders
+for: [engineering]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 10, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  folder: {of: path, first: /, chars: A-Za-z0-9_./@-, most: 500}
+
+ask:
+  folders: {ask: "ls -ldn <folder>", as: listing, root: true, each: places, most: 500, none_if: No such file or directory}
+  lists:   {ask: "getfacl -c -p -n <folder>", as: access_list, root: true, each: places, most: 500, none_if: No such file or directory}
+  groups:  {ask: getent group, as: group}
+  umask:   {ask: "grep -rHsE --include=login.defs --include=profile --include=bashrc --include=bash.bashrc --include=csh.cshrc '^[[:space:]]*(umask|UMASK)[[:space:]]' /etc", as: umask, root: true}
+
+checks:
+  PRJ-OTHERS:
+    each: folders
+    from: [folders, places]
+    object: "{path}"
+    class: project.others
+    weight: high
+    says: everybody with an account may look into this project folder, not only its group
+    want: no right for others, neither here nor through every folder above
+    fix: "Take the right away: chmod o-rwx FOLDER. New files need a umask of 007 or 027 as well."
+    breaks: People and jobs that are not in the group and use the folder all the same. Ask the owner of the project first.
+    confirm: ls -ld FOLDER
+    empty: na
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {folders: ["drwxrws---", "drwxrwsr-x"]}
+  PRJ-NO-SETGID:
+    each: folders
+    from: [places]
+    object: "{path}"
+    class: project.setgid
+    weight: medium
+    says: a new file in this project folder gets the first group of whoever makes it, not the group of the project. Then colleagues cannot open it, and somebody opens it to everybody
+    want: the set-group-ID bit on the folder of the project
+    fix: "chmod g+s FOLDER, and the same for the folders that are in it already."
+    breaks: Nothing. Files that are there keep their group; change it with chgrp.
+    confirm: ls -ld FOLDER
+    empty: na
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {folders: ["drwxrws---", "drwxrwx---"]}
+  PRJ-WIDE-GROUP:
+    each: folders
+    from: [groups, places]
+    object: "{path}"
+    class: project.group
+    weight: high
+    says: the folder belongs to a group that everybody has, so it is no wall
+    want: a group of its own for each project
+    fix: Make a group for the project, put its people in, then chgrp it to the folder and all that is in it.
+    breaks: Everybody outside the new group loses the project at once. Ask the owner of the project for the list first.
+    confirm: ls -ld FOLDER, and getent group NAME
+    empty: na
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {groups: ["project-a:x:3001:", "users:x:3001:"]}
+  PRJ-OTHERS-BY-DEFAULT:
+    each: lists
+    from: [places]
+    object: "{asked_for.path}"
+    class: project.default_list
+    weight: high
+    says: the folder tells the system to open every new file in it to everybody
+    want: a default access list without a right for others, or none
+    fix: "setfacl -m d:o::--- FOLDER, and the same for the folders that are in it already."
+    breaks: People and jobs that are not in the group and use new files all the same.
+    confirm: getfacl FOLDER
+    empty: na
+    tried: {on: acl 2.3.2 on Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {lists: ["default:other::---", "default:other::r-x"]}
+  PRJ-UMASK:
+    each: umask
+    object: "{file}"
+    class: project.umask
+    weight: low
+    says: new files are open to everybody on this computer, unless their folder keeps strangers out
+    want: a umask of 027 or 007
+    fix: Set UMASK 027 in /etc/login.defs, or 007 where people of one group change the files of each other. Scripts in /etc/profile.d can set another one.
+    breaks: Programs that count on others being able to read what a person makes, such as web pages in a home directory.
+    confirm: umask, as an ordinary person after signing in
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {umask: ["027", "022"]}

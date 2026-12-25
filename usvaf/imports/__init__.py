@@ -40,7 +40,7 @@ def bring(path: Path, home: Path, settings: Config, target: str = "") -> dict:
         raise UsvafError("unknown_target", f"{target} is not in targets.yaml. There is: {', '.join(settings.targets) or 'nothing yet'}")
     if target and len(row["hosts"]) > 1:
         raise UsvafError("many_hosts", f"this file is about {len(row['hosts'])} computers, so --for does not fit. Without it, each is matched by its address and name")
-    if not target and any(not host["names"] and not host["addresses"] for host in row["hosts"]):
+    if not target and not any(host["names"] or host["addresses"] for host in row["hosts"]):
         raise UsvafError("no_host", f"a file of {row['tool']} does not say which computer it is about. Say it: usvaf import FILE --for NAME")
     old = {one["name"]: one for one in stored(home)}.get(row["name"])
     if old and old["made"] > row["made"]:
@@ -166,6 +166,8 @@ class Matcher:
             found = {name for address, name in self._addresses().items() if address in host["addresses"]}
         if len(found) == 1:
             return found.pop(), ""
+        if not host["names"] and not host["addresses"]:
+            return "", "the file gives it no name, and no address that is its own"
         return "", f"it fits {', '.join(sorted(found)[:4])}" if found else "it is not on our list"
 
     def _addresses(self) -> dict[str, str]:
