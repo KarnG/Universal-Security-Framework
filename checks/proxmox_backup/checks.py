@@ -199,7 +199,7 @@ def _second(who: str, see) -> bool | None:
     if see.one("domains", realm=who.rpartition("@")[2])["type"] == "openid":
         return None
     _whole(see, "/access/users", "Sys.Audit")
-    return any(entry["type"] != "recovery" and (entry.maybe("enable") is None or _yes(entry["enable"])) for one in see.all("factors") if one["userid"] == who for entry in one["entries"])
+    return any(entry["type"] != "recovery" and _yes(on if (on := entry.maybe("enable")) is not None else True) for one in see.all("factors") if one["userid"] == who for entry in one["entries"])
 
 
 def people(user, see) -> dict:
@@ -221,7 +221,7 @@ def people(user, see) -> dict:
     rules = everything or next((f"may delete the whole datastore {name} (Datastore.Allocate)" for name in stores if "Datastore.Allocate" in _rights(who, f"/datastore/{name}", see)), "")
     asked = bool(rules or reads or deletes)
     return {"who": who, "active": _in_use(user, see), "reads": reads, "deletes": deletes, "all": bool(everything) or bool(found) and len(reads) == len(found), "how": how or rules or "may delete backups of its own",
-            "asked": asked, "strong": bool(rules or deletes), "carries": bool(user.maybe("tokens")) and not everything and how.startswith("may restore the backups of its own"), "second": _second(who, see) if asked else None}
+            "asked": asked, "strong": bool(rules or deletes), "carries": bool(user.maybe("tokens")) and not everything and how.startswith("may restore the backups of its own")}
 
 
 def tokens(user, see) -> list[dict]:
@@ -257,7 +257,7 @@ def _part(person, see) -> str:
 def fact_admin(person, see) -> dict | None:
     if not person["active"] or not (person["all"] or person["reads"]):
         return None
-    second = person.maybe("second")
+    second = _second(person["who"], see)
     return {"system": _part(person, see), "who": person["who"], "kind": "account", "how": person["how"], **({"second_factor": second} if second is not None else {})}
 
 
@@ -284,7 +284,7 @@ def fact_runs_part(person, see) -> list[dict]:
 def pbs_admin_password(person, see) -> Judged:
     if not person["active"] or not person["asked"]:
         return Judged(True, "reads and deletes nothing, or is switched off")
-    second = person.maybe("second")
+    second = _second(person["who"], see)
     if second is None:
         raise NotProved("the identity provider decides whether it asks for a second factor")
     if not second and person["carries"]:
@@ -349,6 +349,17 @@ def _pushes(job) -> bool:
     return way == "push"
 
 
+def _names(see) -> list[str]:
+    """Every account and token that works."""
+    _whole(see, "/access/users", "Sys.Audit")
+    return [one for user in see.all("users") if _in_use(user, see) for one in (user["userid"], *(token["tokenid"] for token in user.maybe("tokens") or () if _in_use(token, see)))]
+
+
+def _reads_only(who: str, store: str, see) -> bool:
+    rights = _rights(who, f"/datastore/{store}", see)
+    return "Datastore.Read" in rights and not rights & {"Datastore.Modify", "Datastore.Allocate"} and not _makes_himself_more(who, see)
+
+
 def pbs_one_place(store, see) -> Judged:
     name = store["name"]
     for right, path in (("Remote.Audit", "/remote"), ("Tape.Audit", "/tape")):
@@ -359,9 +370,9 @@ def pbs_one_place(store, see) -> Judged:
         return Judged(True, "copied to or from another server")
     if any(job.maybe("schedule") for job in see.all("tapes", store=name)):
         return Judged(True, "copied to tape")
-    if not see.all("machines", store=name):
+    if not _snapshots(name, see):
         return Judged(True, "empty")
-    readers = [one["who"] for one in see.all("tokens") if one["active"] and name in one["reads"]] + [one["who"] for one in see.all("people") if one["active"] and not one["strong"] and one["reads"]]
+    readers = [who for who in _names(see) if _reads_only(who, name, see)]
     if readers:
         raise NotProved(f"no job here copies it, but {some(readers)} may read it, so another server perhaps fetches it")
     return Judged(False, "no scheduled copy to another server or to tape, and no account with which another server could fetch one")

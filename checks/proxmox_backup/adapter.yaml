@@ -1,7 +1,7 @@
 # Proxmox Backup Server, through its REST API. Every request is a GET. Fields and rights were read in the maker's own source (github.com/proxmox/proxmox-backup,
 # 3.2.4), its later patches on lists.proxmox.com, and its handbook of version 4 (pbs.proxmox.com/docs). Holes: forum.proxmox.com/threads/149332.
 # A list of this product leaves out what the asking account may not see and does not say so. `mine` are the rights of that account, and every list is held against them.
-# Not to be read with this account: which directory a realm asks, because that needs a right to change realms. So who a person of a realm is stays a question.
+# Not to be read with this account: which directory a realm asks, because that needs a right to change realms. `reach` looks a person of a realm up in the directories that were read.
 adapter: proxmox_backup
 title: Proxmox Backup Server
 for: [proxmox-backup, pbs]
@@ -36,13 +36,13 @@ tables:
   machines: {each: stores, from: [snapshots, deeper, mine, acl]}
   spaces:   {each: stores, from: [machines]}
   feeders:  {each: stores, from: [machines, acl, roles, mine]}
-  people:   {each: users, from: [acl, roles, domains, factors, stores, machines, mine]}
+  people:   {each: users, from: [acl, roles, stores, machines, mine]}
   tokens:   {each: users, from: [acl, roles, stores, mine]}
 
 facts:
   host:      {each: version, from: [domains]}
   account:   {each: users, from: [domains]}
-  admin:     {each: people}
+  admin:     {each: people, from: [factors, domains, mine]}
   runs:      {each: version, from: [machines]}
   runs.part: {each: people, from: [machines]}
 
@@ -52,6 +52,7 @@ ways:
 checks:
   PBS-ADMIN-PASSWORD:
     each: people
+    from: [factors, domains, mine]
     may_miss: [users.enable, users.expire, users.tokens, factors.entries.enable, snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
     object: "{who}"
     class: admin.password_only
@@ -194,9 +195,10 @@ checks:
     broken_by: {deeper: ['1795564801', '1798000000']}
   PBS-ONE-PLACE:
     each: stores
-    from: [machines, syncs, tapes, tokens, people, mine, acl]
+    from: [syncs, tapes, namespaces, snapshots, deeper, users, roles, mine, acl]
+    excused_by: [tapes, namespaces, snapshots, deeper, users, roles]
     empty: na
-    may_miss: [users.enable, users.expire, users.tokens, factors.entries.enable, snapshots.verification, snapshots.comment, deeper.verification, deeper.comment, users.tokens.enable, users.tokens.expire, syncs.remote, syncs.schedule, tapes.schedule]
+    may_miss: [syncs.remote, syncs.schedule]
     object: "{name}"
     class: backup.one_place
     weight: high
@@ -216,7 +218,7 @@ checks:
     each: syncs
     from: [mine, acl]
     empty: {pass_if: syncs}
-    may_miss: [syncs.remove-vanished, syncs.sync-direction, syncs.remote]
+    may_miss: [syncs.remove-vanished]
     object: "{id}"
     class: backup.copy_follows_deletes
     weight: high
@@ -232,7 +234,7 @@ checks:
   PBS-SAME-DIRECTORY:
     each: people
     from: [domains]
-    may_miss: [users.enable, users.expire, users.tokens, factors.entries.enable, snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
+    may_miss: [users.enable, users.expire, users.tokens, snapshots.verification, snapshots.comment, deeper.verification, deeper.comment]
     object: "{who}"
     class: backup.same_directory
     weight: medium
