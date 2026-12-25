@@ -36,24 +36,21 @@ no() {{ echo "not in the list of questions" >&2; exit {BY_THE_ADMINISTRATOR}; }}
 
 # fits VALUE LONGEST FIRST REST: only these letters, and never a way up
 fits() {{
-    [ -n "$1" ] && [ "${{#1}}" -le "$2" ] || no
-    case $1 in *..*) no ;; esac
+    [ -n "$1" ] && [ "${{#1}}" -le "$2" ] || return 1
+    case $1 in *..*) return 1 ;; esac
     first=${{1%"${{1#?}}"}}; rest=${{1#?}}
-    eval "case \\$first in [$3]) ;; *) no ;; esac"
-    eval "case \\$rest in *[!$4]*) no ;; esac"
+    eval "case \\$first in [$3]) ;; *) return 1 ;; esac"
+    eval "case \\$rest in *[!$4]*) return 1 ;; esac"
 }}
 
+# Each question stands alone. A line that does not fit one of them may still be another one.
 ask() {{
-    case $line in
 {lists[False]}
-    esac
     no
 }}
 
 ask_as_root() {{
-    case $line in
 {lists[True]}
-    esac
     no
 }}
 
@@ -72,13 +69,13 @@ esac
 def _case(question: Question) -> str:
     """One branch: the whole line, or its fixed beginning and end around one checked value."""
     if not question.names:
-        return f"    {shlex.quote(question.line)}) exec {question.line} ;;"
+        return f"    case $line in {shlex.quote(question.line)}) exec {question.line} ;; esac"
     before, after = question.texts
     value = question.values[question.names[0]]
     words = shlex.split(before + "\0" + after)
     command = " ".join(_word(word) if "\0" in word else shlex.quote(word) for word in words)
-    return (f"    {shlex.quote(before)}*{shlex.quote(after) if after else ''})\n        value=${{line#{shlex.quote(before)}}}" + (f"; value=${{value%{shlex.quote(after)}}}" if after else "")
-            + f"\n        fits \"$value\" {value.most} '{_letters(value.first)}' '{_letters(value.chars)}'\n        exec {command} ;;")
+    return (f"    case $line in {shlex.quote(before)}*{shlex.quote(after) if after else ''})\n        value=${{line#{shlex.quote(before)}}}" + (f"; value=${{value%{shlex.quote(after)}}}" if after else "")
+            + f"\n        if fits \"$value\" {value.most} '{_letters(value.first)}' '{_letters(value.chars)}'; then exec {command}; fi ;;\n    esac")
 
 
 def _word(word: str) -> str:

@@ -138,3 +138,9 @@ def test_a_folder_behind_a_link_is_refused(home, tmp_path):
     (tmp_path / "link").symlink_to(home.place)
     with pytest.raises(UsvafError):
         config.load(tmp_path / "link")
+
+
+def test_a_switch_of_the_tests_is_no_switch_of_the_owner(home):
+    """`_practice` sends signed requests to another address. Only a test may do that."""
+    with pytest.raises(UsvafError, match="tests"):
+        home(TARGETS.replace("at: 192.0.2.10}", "at: 192.0.2.10, options: {_practice: 'http://192.0.2.7'}}"))

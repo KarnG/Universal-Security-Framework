@@ -15,7 +15,7 @@ from usvaf.util import UsvafError
 SHELLS = [adapter for adapter in engine.adapters().values() if adapter.over == "ssh"]
 QUESTIONS = [question for adapter in SHELLS for question in adapter.questions.values() if not question.bill]
 KEY = "ssh-ed25519 " + "A" * 68
-VALUES = {"user": ["mara", "a", "svc_1.x@site"], "home": ["/home/mara", "/"], "folder": ["/srv/projects/a-b", "/x"], "port": ["22"], "server": ["5432/projects"], "group": ["staff", "chip-a.x@site"], "file": ["/etc/slurm/prolog.d/10-a.sh", "/"]}
+VALUES = {"user": ["mara", "a", "svc_1.x@site"], "home": ["/home/mara", "/"], "folder": ["/srv/projects/a-b", "/x"], "port": ["22"], "server": ["5432/projects"], "uuid": ["6d1f0a52-3c0e-4b7e-9a53-0c6f2f1f7a11"], "group": ["staff", "chip-a.x@site"], "file": ["/etc/slurm/prolog.d/10-a.sh", "/"]}
 EVIL = ["", "-x", "a b", "a;id", "$(id)", "`id`", "a\nid", "a'", 'a"', "../x", "/srv/../root", "a*", "a?", "/srv]", "/srv\\", "/srv|id", "/srv&", "/srv>x", "/srv\t", "~", "é", "/" + "a" * 3000]
 
 
