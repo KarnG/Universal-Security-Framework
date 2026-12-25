@@ -280,6 +280,7 @@ classes:
   package.serious: [updates]
   package.source: [updates]
   package.update: [updates]
+  passwords.first: [default_account]
   passwords.readable: [password_storage]
   passwords.weak_form: [password_storage]
   places.private: [private_data]
