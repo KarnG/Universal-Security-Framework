@@ -1,0 +1,501 @@
+# Windows Server and Windows clients, from a file that their administrator made with scripts/windows-evidence.ps1. Nothing is asked over the network.
+# Each question below is the name of one `Answer` in that script. tests/test_windows.py compares the two lists.
+# Tried without a real Windows, so no check says "fine" yet, and a fault says "to confirm".
+adapter: windows
+title: Windows
+for: [windows]
+over: file
+sign_in: []
+pages: none
+account: None. The administrator of the computer runs scripts/windows-evidence.ps1 and sends back the file.
+notes: Important folders are named as SERVER:/D:/folder. They have to be given to the script too, after -Folder.
+
+ask:
+  system:       {ask: system, as: rows}
+  updates:      {ask: updates, as: rows}
+  settings:     {ask: settings, as: rows}
+  accounts:     {ask: accounts, as: rows}
+  groups:       {ask: groups, as: rows}
+  members:      {ask: members, as: rows}
+  shares:       {ask: shares, as: rows}
+  share_rights: {ask: share_rights, as: rows}
+  folders:      {ask: folders, as: rows}
+  smb:          {ask: smb, as: rows}
+  guard:        {ask: guard, as: rows}
+  winrm:        {ask: winrm, as: rows}
+  firewall:     {ask: firewall, as: rows}
+  defender:     {ask: defender, as: rows}
+  services:     {ask: services, as: rows}
+  tasks:        {ask: tasks, as: rows}
+  programs:     {ask: programs, as: rows}
+  listening:    {ask: listening, as: rows}
+  user_rights:  {ask: user_rights, as: rows}
+  bitlocker:    {ask: bitlocker, as: rows}
+  shadows:      {ask: shadows, as: rows}
+
+facts:
+  host:         {each: system, from: [target, user_rights, groups, members]}
+  account:      {each: accounts, from: [target]}
+  group:        {each: groups, from: [target]}
+  member:       {each: members, from: [target, system, accounts, groups]}
+  admin:        {each: members, from: [target, system, accounts, groups]}
+  admin.rights: {each: user_rights, from: [target, system, accounts, groups]}
+  runs:         {each: system, from: [target, shares]}
+  volume:       {each: shares, from: [target, places, services, shadows]}
+  share:        {each: share_rights, from: [target, places, shares, system, accounts, groups]}
+  rights:       {each: folders, from: [target, places, share_rights, members, accounts, groups]}
+
+ways:
+  smb: [shares, share_rights]
+  nfs: [services]
+  snapshot: [shadows]
+  storage_admin: [groups, members, user_rights]
+  client_root: [groups, members, user_rights]
+
+checks:
+  WIN-OLD-SYSTEM:
+    each: system
+    from: [system, target]
+    object: "system"
+    class: system.unsupported
+    weight: high
+    says: "this Windows gets no more security updates for free"
+    want: "a version that Microsoft still repairs"
+    fix: "Move to a supported version. Until then take the computer off the network of the others, or buy extended updates (ESU)."
+    breaks: "Old programs that only run on this version."
+    confirm: "winver"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {system: ['"build": 20348', '"build": 9600']}
+    also:
+      - {what: "a client that is out of support", change: {system: ['"role": "server"', '"role": "client"']}, want: fail}
+      - {what: "a build that nobody knows", change: {system: ['"build": 20348', '"build": 99999']}, want: "not proved"}
+  WIN-UPDATES-OLD:
+    each: system
+    from: [updates]
+    object: "updates"
+    class: updates.old
+    weight: high
+    says: "the last update is more than 45 days old, and Microsoft closes holes every month"
+    want: "an update from the last 45 days"
+    fix: "Install the waiting updates and find out why they did not come by themselves."
+    breaks: "A restart is needed."
+    confirm: "Get-HotFix | Sort-Object InstalledOn | Select-Object -Last 3"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {updates: ['"2026-12-10"', '"2026-08-13"']}
+  WIN-SMB1:
+    each: smb
+    object: "smb1"
+    class: smb.old_version
+    weight: high
+    says: "the file service still speaks SMB version 1, which can be read and changed on the way and has been the way in for worms"
+    want: "EnableSMB1Protocol False"
+    fix: "Set-SmbServerConfiguration -EnableSMB1Protocol $false. Look first who still uses it: Set-SmbServerConfiguration -AuditSmb1Access $true."
+    breaks: "Very old scanners, machines and Windows XP can no longer open shares."
+    confirm: "Get-SmbServerConfiguration | Select-Object EnableSMB1Protocol"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {smb: ['"smb1": false', '"smb1": true']}
+  WIN-SMB-SIGNING:
+    each: smb
+    object: "signing"
+    class: smb.unsigned
+    weight: medium
+    says: "the file service does not ask for signatures, so somebody in between can use the sign-in of another person"
+    want: "RequireSecuritySignature True"
+    fix: "Set-SmbServerConfiguration -RequireSecuritySignature $true, or the group policy Microsoft network server: Digitally sign communications (always)."
+    breaks: "Devices that cannot sign, and guests without a password."
+    confirm: "Get-SmbServerConfiguration | Select-Object RequireSecuritySignature"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {smb: ['"must_sign": true', '"must_sign": false']}
+  WIN-NTLM-OLD:
+    each: settings
+    from: [system]
+    object: "ntlm"
+    class: ntlm.old_version
+    weight: high
+    says: "old sign-ins (LM, NTLMv1) are used or accepted, and their answers can be turned back into the password's hash"
+    want: "LmCompatibilityLevel 3 or more, 5 on a domain controller"
+    fix: "Group policy Network security: LAN Manager authentication level: Send NTLMv2 response only, on domain controllers with Refuse LM & NTLM."
+    breaks: "Very old devices that only know NTLMv1."
+    confirm: "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa').LmCompatibilityLevel"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"ntlm_level": {"present": true, "value": 5}', '"ntlm_level": {"present": true, "value": 1}']}
+    also:
+      - {what: "not set on a server", change: {settings: ['"ntlm_level": {"present": true, "value": 5}', '"ntlm_level": {"present": false}']}, want: pass}
+      - {what: "not set on a domain controller", change: {system: ['"role": "server"', '"role": "domain controller"'], settings: ['"ntlm_level": {"present": true, "value": 5}', '"ntlm_level": {"present": false}']}, want: fail}
+      - {what: "a key that nobody could open", change: {settings: ['"ntlm_level": {"present": true, "value": 5}', '"ntlm_level": {"failed": "refused"}']}, want: "not proved"}
+  WIN-LDAP-SIGNING:
+    each: settings
+    from: [system]
+    empty: na
+    object: "ldap signing"
+    class: ldap.unsigned
+    weight: high
+    says: "the domain controller takes orders over LDAP without a signature, so somebody in between can use the sign-in of an administrator"
+    want: "LDAPServerIntegrity 2, or LDAPServerEnforceIntegrity 1 on Windows Server 2025"
+    fix: "Group policy Domain controller: LDAP server signing requirements: Require signing. Look before at event 2889, which names who still comes without."
+    breaks: "Programs and devices that sign in over plain LDAP."
+    confirm: "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NTDS\\Parameters').LDAPServerIntegrity"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {system: ['"role": "server"', '"role": "domain controller"']}
+    also:
+      - {what: "required", change: {system: ['"role": "server"', '"role": "domain controller"'], settings: ['"ldap_signing": {"present": false}', '"ldap_signing": {"present": true, "value": 2}']}, want: pass}
+  WIN-LDAP-BINDING:
+    each: settings
+    from: [system]
+    empty: na
+    object: "ldap channel binding"
+    class: ldap.unbound
+    weight: medium
+    says: "the domain controller does not tie a sign-in over LDAPS to its connection, so the sign-in can be used from somewhere else"
+    want: "LdapEnforceChannelBinding 1 or 2"
+    fix: "Group policy Domain controller: LDAP server channel binding token requirements: When supported, later Always."
+    breaks: "With Always, old programs that use LDAPS."
+    confirm: "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\NTDS\\Parameters').LdapEnforceChannelBinding"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {system: ['"role": "server"', '"role": "domain controller"']}
+    also:
+      - {what: "always", change: {system: ['"role": "server"', '"role": "domain controller"'], settings: ['"ldap_binding": {"present": false}', '"ldap_binding": {"present": true, "value": 2}']}, want: pass}
+  WIN-LSA:
+    each: settings
+    from: [system]
+    object: "lsa"
+    class: lsa.open
+    weight: medium
+    says: "an administrator, or a program that became one, can read the passwords and tickets of everybody who is signed in from the memory of Windows"
+    want: "RunAsPPL 1"
+    fix: "Group policy Configure LSASS to run as a protected process: Enabled. Restart."
+    breaks: "Old smart card and password programs that load into LSASS. Event 3066 names them in a trial."
+    confirm: "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa').RunAsPPL"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"lsa_protected": {"present": true, "value": 1}', '"lsa_protected": {"present": true, "value": 0}']}
+    also:
+      - {what: "not set on a server", change: {settings: ['"lsa_protected": {"present": true, "value": 1}', '"lsa_protected": {"present": false}']}, want: fail}
+      - {what: "the value 2 does nothing before Windows 11 22H2", change: {settings: ['"lsa_protected": {"present": true, "value": 1}', '"lsa_protected": {"present": true, "value": 2}']}, want: fail}
+  WIN-CREDENTIAL-GUARD:
+    each: guard
+    from: [system]
+    empty: na
+    object: "credential guard"
+    class: lsa.no_credential_guard
+    weight: low
+    says: "the hashes and tickets of people who sign in are not kept apart from Windows"
+    want: "Credential Guard runs"
+    fix: "Group policy Turn On Virtualization Based Security, with Credential Guard: Enabled without lock."
+    breaks: "Sign-ins with NTLMv1, unlimited delegation and saved passwords for remote desktop. It needs a computer with virtualization."
+    confirm: "(Get-CimInstance -Namespace root\\Microsoft\\Windows\\DeviceGuard Win32_DeviceGuard).SecurityServicesRunning"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {guard: ['"running": [1, 2]', '"running": [2]']}
+  WIN-WDIGEST:
+    each: settings
+    from: [system]
+    object: "wdigest"
+    class: lsa.plain_passwords
+    weight: high
+    says: "Windows keeps the passwords of everybody who signs in in its memory, readable as they were typed"
+    want: "UseLogonCredential not set or 0"
+    fix: "Set UseLogonCredential to 0. If somebody has set it to 1, find out who: attackers do that."
+    breaks: "Very old web programs that sign in with Digest."
+    confirm: "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest').UseLogonCredential"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"wdigest": {"present": false}', '"wdigest": {"present": true, "value": 1}']}
+  WIN-RDP-NLA:
+    each: settings
+    empty: na
+    object: "rdp"
+    class: rdp.no_nla
+    weight: high
+    says: "remote desktop opens its screen before anybody has signed in, so its faults can be used by strangers"
+    want: "UserAuthentication 1"
+    fix: "Group policy Require user authentication for remote connections by using Network Level Authentication: Enabled."
+    breaks: "Very old remote desktop programs, and people whose password has run out."
+    confirm: "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp').UserAuthentication"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"desktop_nla": {"present": true, "value": 1}', '"desktop_nla": {"present": true, "value": 0}']}
+    also:
+      - {what: "a policy stands before the setting", change: {settings: ['"desktop_nla_policy": {"present": false}', '"desktop_nla_policy": {"present": true, "value": 0}']}, want: fail}
+  WIN-RDP-EVERYBODY:
+    each: user_rights
+    from: [settings, members, groups]
+    empty: na
+    object: "rdp"
+    class: rdp.everybody
+    weight: high
+    says: "everybody who has an account may open a desktop here"
+    want: "a group with the people who work here"
+    fix: "Take the wide group out of Remote Desktop Users, or out of the right Allow log on through Remote Desktop Services, and put a small one in."
+    breaks: "Everybody who is not in the small group."
+    confirm: "Get-LocalGroupMember -SID S-1-5-32-555"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {user_rights: ['"S-1-5-32-544", "S-1-5-32-555"', '"S-1-5-32-544", "S-1-5-11"']}
+    also:
+      - {what: "a wide group in Remote Desktop Users", change: {members: ['"group": "Users", "group_sid": "S-1-5-32-545"', '"group": "Remote Desktop Users", "group_sid": "S-1-5-32-555"']}, want: fail}
+      - {what: "a group that Windows could not read", change: {members: ['"group": "Users", "group_sid": "S-1-5-32-545", "who": "WinNT://NT AUTHORITY/Authenticated Users", "sid": "S-1-5-11", "kind": "Group"', '"group": "Remote Desktop Users", "group_sid": "S-1-5-32-555", "failed": "no answer"']}, want: "not proved"}
+  WIN-WINRM-PLAIN:
+    each: winrm
+    empty: na
+    object: "winrm"
+    class: winrm.plain
+    weight: high
+    says: "the remote management takes orders without encryption, so passwords and orders can be read on the way"
+    want: "AllowUnencrypted false"
+    fix: "Set-Item WSMan:\\localhost\\Service\\AllowUnencrypted $false. Use Kerberos or HTTPS."
+    breaks: "Programs that manage Windows over HTTP with Basic."
+    confirm: "winrm get winrm/config/service"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {winrm: ['"unencrypted": "false"', '"unencrypted": "true"']}
+  WIN-FIREWALL:
+    each: firewall
+    object: "firewall {profile}"
+    class: firewall.off
+    weight: medium
+    says: "the firewall of this computer is off, or lets in what no rule names"
+    want: "on, and Block for what no rule names"
+    fix: "Set-NetFirewallProfile -Name NAME -Enabled True -DefaultInboundAction Block. Make rules for the services first."
+    breaks: "Services for which no rule exists."
+    confirm: "Get-NetFirewallProfile -PolicyStore ActiveStore"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {firewall: ['"profile": "Public", "on": "True"', '"profile": "Public", "on": "False"']}
+    also:
+      - {what: "lets everything in", change: {firewall: ['"profile": "Domain", "on": "True", "inbound": "Block"', '"profile": "Domain", "on": "True", "inbound": "Allow"']}, want: fail}
+  WIN-DEFENDER:
+    each: defender
+    object: "defender"
+    class: malware.no_protection
+    weight: high
+    says: "nothing current looks for harmful programs: the live protection is off, or its signatures are older than a week"
+    want: "live protection on, signatures of the last 7 days"
+    fix: "Set-MpPreference -DisableRealtimeMonitoring $false, then Update-MpSignature. Find out who switched it off."
+    breaks: "Nothing. Programs with heavy disk use may need an exception."
+    confirm: "Get-MpComputerStatus"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {defender: ['"live": true', '"live": false']}
+    also:
+      - {what: "old signatures", change: {defender: ['"days_old": 0', '"days_old": 30']}, want: fail}
+      - {what: "another product", change: {defender: ['"mode": "Normal"', '"mode": "Passive Mode"']}, want: "not proved"}
+  WIN-LAPS:
+    each: settings
+    from: [system]
+    empty: na
+    object: "laps"
+    class: account.shared_admin_password
+    weight: medium
+    says: "nothing gives the local administrator a password of its own on each computer, so one password may open all of them"
+    want: "LAPS with BackupDirectory 1 or 2"
+    fix: "Switch on Windows LAPS by group policy (Configure password backup directory: Active Directory or Entra ID)."
+    breaks: "Whoever uses the old password from memory. It then has to be read from the directory."
+    confirm: "Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\LAPS"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"laps_policy": {"present": true, "value": 2}', '"laps_policy": {"present": true, "value": 0}']}
+    also:
+      - {what: "no policy at all", change: {settings: ['"laps_policy": {"present": true, "value": 2}', '"laps_policy": {"present": false}']}, want: fail}
+      - {what: "a policy that nobody could read", change: {settings: ['"laps_policy": {"present": true, "value": 2}', '"laps_policy": {"failed": "refused"}']}, want: "not proved"}
+  WIN-ADMINS-EVERYBODY:
+    each: groups
+    from: [members]
+    object: "Administrators"
+    class: admin.everybody
+    weight: critical
+    says: "a group that holds everybody is in the Administrators of this computer"
+    want: "single accounts, or a small group"
+    fix: "Take the group out: Remove-LocalGroupMember -SID S-1-5-32-544 -Member NAME."
+    breaks: "People who installed programs by themselves."
+    confirm: "Get-LocalGroupMember -SID S-1-5-32-544"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {members: ['"who": "WinNT://CORP/storage-admins", "sid": "S-1-5-21-700-800-900-3100"', '"who": "WinNT://CORP/Domain Users", "sid": "S-1-5-21-700-800-900-513"']}
+    may_miss: [members.failed]
+  WIN-GUEST:
+    each: accounts
+    empty: na
+    object: "{name}"
+    class: account.guest
+    weight: high
+    says: "the guest account is on, so people get in without an account"
+    want: "off"
+    fix: "Disable-LocalUser -SID (the SID that ends in 501)."
+    breaks: "Whoever uses shares as a guest."
+    confirm: "Get-LocalUser | Where-Object SID -like '*-501'"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {accounts: ['"sid": "S-1-5-21-100-200-300-501", "disabled": true', '"sid": "S-1-5-21-100-200-300-501", "disabled": false']}
+  WIN-NO-PASSWORD:
+    each: accounts
+    empty: na
+    object: "{name}"
+    class: account.no_password
+    weight: high
+    says: "an account of this computer may have an empty password"
+    want: "every account needs one"
+    fix: "net user NAME /passwordreq:yes, and give the account a new password."
+    breaks: "Whoever signs in without a password."
+    confirm: "Get-LocalUser | Select-Object Name, PasswordRequired"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {accounts: ['"disabled": false, "needs_password": true', '"disabled": false, "needs_password": false']}
+  WIN-POWER-EVERYBODY:
+    each: user_rights
+    object: "{right}"
+    class: rights.everybody
+    weight: high
+    says: "a group that holds everybody has a right that is as good as being an administrator"
+    want: "only administrators, and accounts of backup programs"
+    fix: "Local Security Policy, User Rights Assignment: take the group out."
+    breaks: "Programs that need this right under the account of an ordinary person."
+    confirm: "whoami /priv"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {user_rights: ['"right": "SeDebugPrivilege", "who": ["S-1-5-32-544"]', '"right": "SeDebugPrivilege", "who": ["S-1-5-32-545"]']}
+  WIN-SHARE-WRITE:
+    each: shares
+    from: [share_rights, folders, members]
+    empty: na
+    object: "share/{name}"
+    class: share.everybody_writes
+    weight: high
+    says: "everybody who has an account may change or delete the files of this share"
+    want: "only the groups that work with it may change files"
+    fix: "Name the groups in the rights of the folder and take the wide group out (or leave it with Read)."
+    breaks: "People who are in none of the named groups."
+    confirm: "Get-SmbShareAccess NAME; icacls FOLDER"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {folders: ['"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;S-1-5-21-700-800-900-3000)', '"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1301bf;;;AU)']}
+    also:
+      - {what: "an entry only for the files inside", change: {folders: ['"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;S-1-5-21-700-800-900-3000)', '"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICIIO;GA;;;WD)']}, want: fail}
+      - {what: "a group of this computer that holds everybody", change: {folders: ['"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;S-1-5-21-700-800-900-3000)', '"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;FA;;;S-1-5-21-100-200-300-1002)'], members: ['"group": "Users", "group_sid": "S-1-5-32-545"', '"group": "Readers", "group_sid": "S-1-5-21-100-200-300-1002"']}, want: fail}
+      - {what: "the share names somebody whom Windows could not look up", change: {share_rights: ['"who": "Everyone", "sid": "S-1-1-0"', '"who": "Kaikki", "sid": null']}, want: "not proved"}
+      - {what: "only the folder is open, not the share", change: {folders: ['"path": "D:\\HR", "sddl": "O:BAG:SYD:PAI(', '"path": "D:\\HR", "sddl": "O:BAG:SYD:PAI(A;OICI;FA;;;WD)(']}, want: pass}
+    may_miss: [members.failed, share_rights.sid]
+  WIN-SHARE-READ:
+    each: shares
+    from: [share_rights, folders, members]
+    empty: na
+    object: "share/{name}"
+    class: share.everybody_reads
+    weight: medium
+    says: "everybody who has an account may read the files of this share"
+    want: "only the groups that need the files"
+    fix: "Look whether the content is meant for all. If not, name the groups in the rights of the folder and take the wide group out."
+    breaks: "People who are in none of the named groups."
+    confirm: "Get-SmbShareAccess NAME; icacls FOLDER"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {folders: ['"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;S-1-5-21-700-800-900-3000)', '"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;BU)']}
+    also:
+      - {what: "an entry with a condition", change: {folders: ['"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;S-1-5-21-700-800-900-3000)', '"path": "D:\\Projects", "sddl": "O:BAG:SYD:PAI(XA;OICI;0x1200a9;;;WD;(@User.Project Any_of 1))']}, want: "not proved"}
+    may_miss: [members.failed, share_rights.sid]
+  WIN-PROGRAM-WRITABLE:
+    each: programs
+    object: "{path}"
+    class: program.writable
+    weight: high
+    says: "everybody who signs in may change a program that a service or a task runs, and so give orders in the name of that service"
+    want: "only administrators may write there"
+    fix: "icacls FOLDER /remove:g and the name of the wide group, or install the program under Program Files."
+    breaks: "Programs that write their own files next to themselves."
+    confirm: "icacls PROGRAM"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {programs: ['"folder": {"sddl": "O:BAG:SYD:PAI(A;OICI;0x1200a9;;;BU)', '"folder": {"sddl": "O:BAG:SYD:PAI(A;OICI;0x1301bf;;;BU)']}
+    also:
+      - {what: "the program itself", change: {programs: ['"file": {"sddl": "O:BAG:SYD:PAI(A;;0x1200a9;;;BU)', '"file": {"sddl": "O:BAG:SYD:PAI(A;;FA;;;AU)']}, want: fail}
+  WIN-UNQUOTED:
+    each: services
+    object: "{name}"
+    class: program.unquoted
+    weight: low
+    says: "the path of a service has a blank and no quotes, so Windows also tries shorter names, such as C:\\Program.exe"
+    want: "quotes around the path"
+    fix: "Put quotes around the program in ImagePath below HKLM\\SYSTEM\\CurrentControlSet\\Services\\NAME."
+    breaks: "Nothing, when the path stays the same."
+    confirm: "sc.exe qc NAME"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {services: ['"quoted": true', '"quoted": false']}
+  WIN-SERVICE-PERSON:
+    each: services
+    object: "{name}"
+    class: account.service_password
+    weight: medium
+    says: "a service runs under an ordinary account, so its password lies on this computer and an administrator here can read it"
+    want: "a managed account (gMSA), or an account of Windows itself"
+    fix: "Give the service a group managed service account, then change the password of the old one."
+    breaks: "The service, until the new account has the same rights on its files."
+    confirm: "sc.exe qc NAME"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {services: ['svc-invoice$', 'svc-invoice']}
+    may_miss: [services.runs_as]
+  WIN-TASK-PERSON:
+    each: tasks
+    empty: na
+    object: "{name}"
+    class: account.task_password
+    weight: medium
+    says: "a task runs under an ordinary account with a stored password, and an administrator here can read it"
+    want: "a managed account (gMSA), or an account of Windows itself"
+    fix: "Give the task a group managed service account, then change the password of the old one."
+    breaks: "The task, until the new account has the same rights on its files."
+    confirm: "Get-ScheduledTask NAME | Select-Object -ExpandProperty Principal"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {tasks: ['svc-copy$', 'svc-copy']}
+  WIN-AUTO-LOGON:
+    each: settings
+    object: "auto logon"
+    class: account.auto_logon
+    weight: high
+    says: "this computer signs somebody in by itself, or keeps a password for that in the registry, where everybody who signs in can read it"
+    want: "AutoAdminLogon 0 and no DefaultPassword"
+    fix: "Remove DefaultPassword and set AutoAdminLogon to 0, then change that password. Where a screen has to start by itself, use an account that may do nothing else."
+    breaks: "Screens and machines that have to start without a person."
+    confirm: "(Get-Item 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon').GetValueNames()"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"auto_logon": {"present": true, "value": "0"}', '"auto_logon": {"present": true, "value": "1"}']}
+    also:
+      - {what: "only the password is left", change: {settings: ['"auto_logon_password": {"present": false}', '"auto_logon_password": {"present": true}']}, want: fail}
+  WIN-CACHED-LOGONS:
+    each: settings
+    from: [system]
+    empty: na
+    object: "cached logons"
+    class: account.cached
+    weight: low
+    says: "the computer keeps the sign-ins of the last people for times without a network, and an administrator can try to guess their passwords from them"
+    want: "4 or fewer"
+    fix: "Group policy Interactive logon: Number of previous logons to cache: 4, on servers 0 or 1."
+    breaks: "With 0 nobody can sign in while no domain controller answers."
+    confirm: "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon').CachedLogonsCount"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"cached_logons": {"present": true, "value": "4"}', '"cached_logons": {"present": true, "value": "10"}']}
+  WIN-BITLOCKER:
+    each: bitlocker
+    from: [system]
+    empty: na
+    object: "{drive}"
+    class: disk.plain
+    weight: medium
+    says: "the drive of a computer that people carry is not encrypted, so whoever finds it reads everything"
+    want: "encrypted"
+    fix: "Switch on BitLocker and keep the recovery key in the directory."
+    breaks: "Without the recovery key nobody gets in after a repair of the computer."
+    confirm: "manage-bde -status"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {system: ['"role": "server"', '"role": "client"'], bitlocker: ['"protection": 1', '"protection": 0']}
+    also:
+      - {what: "an encrypted client", change: {system: ['"role": "server"', '"role": "client"']}, want: pass}
+  WIN-PORT-PLAIN:
+    each: listening
+    object: "tcp/{port}"
+    class: port.plain_login
+    weight: high
+    says: "an old service listens that sends passwords readable over the network"
+    want: "none of FTP, Telnet, rsh, rlogin, rexec"
+    fix: "Switch the service off and use SFTP or remote desktop."
+    breaks: "Machines that only know the old service."
+    confirm: "Get-NetTCPConnection -State Listen"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {listening: ['"port": 5985', '"port": 23']}
+    may_miss: [listening.program]
+  WIN-SCRIPT-LOGGING:
+    each: settings
+    object: "powershell logging"
+    class: log.no_scripts
+    weight: low
+    says: "Windows does not write down which PowerShell orders ran, and most attacks on Windows use them"
+    want: "EnableScriptBlockLogging 1"
+    fix: "Group policy Turn on PowerShell Script Block Logging: Enabled."
+    breaks: "Nothing. The log grows, and passwords inside scripts stand in it: protect it."
+    confirm: "(Get-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\PowerShell\\ScriptBlockLogging').EnableScriptBlockLogging"
+    tried: {on: a script run on Linux with stand-ins and Microsoft's documents, grade: example, date: 2026-12-25}
+    broken_by: {settings: ['"script_logging": {"present": true, "value": 1}', '"script_logging": {"present": false}']}
