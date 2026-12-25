@@ -24,7 +24,7 @@ account: |
         "ec2:DescribeImages", "ec2:DescribeInstances", "ec2:DescribeNetworkInterfaces", "ec2:DescribeRegions", "ec2:DescribeSecurityGroups", "ec2:DescribeSnapshots", "ec2:GetEbsEncryptionByDefault", "ec2:GetSnapshotBlockPublicAccessState",
         "eks:DescribeCluster", "eks:ListClusters",
         "elasticfilesystem:DescribeFileSystemPolicy", "elasticfilesystem:DescribeFileSystems", "elasticfilesystem:DescribeMountTargets",
-        "fsx:DescribeStorageVirtualMachines", "fsx:DescribeVolumes",
+        "fsx:DescribeFileSystems", "fsx:DescribeStorageVirtualMachines", "fsx:DescribeVolumes",
         "guardduty:GetDetector", "guardduty:ListDetectors",
         "iam:GetAccessKeyLastUsed", "iam:GetAccountAuthorizationDetails", "iam:GetAccountSummary", "iam:GetLoginProfile", "iam:ListAccessKeys", "iam:ListMFADevices", "iam:ListUsers",
         "kms:GetKeyPolicy", "kms:ListKeys",
@@ -86,6 +86,7 @@ ask:
   efs: {ask: 'efs@<region> DescribeFileSystems {"MaxItems": 100}', each: regions, none_if: not offered in, pages: {rows: FileSystems, next: NextMarker, mark: Marker}}
   mount_points: {ask: 'efs@<in> DescribeMountTargets {"FileSystemId": "<filesystem>", "MaxItems": 100}', each: efs, most: 1000, pages: {rows: MountTargets, next: NextMarker, mark: Marker}}
   efs_policy: {ask: 'efs@<in> DescribeFileSystemPolicy {"FileSystemId": "<filesystem>"}', each: efs, most: 1000, none_if: PolicyNotFound}
+  fsx: {ask: 'fsx@<region> DescribeFileSystems {"MaxResults": 50}', each: regions, none_if: not offered in, pages: {rows: FileSystems, next: NextToken, mark: NextToken}}
   svms: {ask: 'fsx@<region> DescribeStorageVirtualMachines {"MaxResults": 50}', each: regions, none_if: not offered in, pages: {rows: StorageVirtualMachines, next: NextToken, mark: NextToken}}
   fsx_volumes: {ask: 'fsx@<region> DescribeVolumes {"MaxResults": 50}', each: regions, none_if: not offered in, pages: {rows: Volumes, next: NextToken, mark: NextToken}}
   vaults: {ask: 'backup@<region> ListBackupVaults {"MaxResults": 1000}', each: regions, none_if: not offered in, pages: {rows: BackupVaultList, next: NextToken, mark: NextToken}}
@@ -115,6 +116,7 @@ facts:
   host.instance: {each: instances}
   host.efs: {each: efs, from: [mount_points]}
   host.svm: {each: svms}
+  host.fsx: {each: fsx, from: [cards]}
   account: {each: users, from: [keys, passwords, target]}
   group: {each: details, from: [target]}
   member: {each: details, from: [target]}
@@ -125,11 +127,15 @@ facts:
   runs: {each: instances, from: [target]}
   runs.efs: {each: efs, from: [target]}
   runs.svm: {each: svms, from: [target]}
+  runs.fsx: {each: fsx, from: [target]}
   runs.bucket: {each: buckets, from: [target]}
   runs.back: {each: instances, from: [powers, details, target]}
   volume: {each: efs}
   volume.ontap: {each: fsx_volumes, from: [svms]}
+  volume.zfs: {each: fsx_volumes}
   export: {each: efs, from: [mount_points, efs_policy, cards, security_groups, who]}
+  export.zfs: {each: fsx_volumes}
+  share: {each: fsx}
   copy: {each: protected}
   open: {each: buckets, from: [bucket_policy, bucket_block, account_block, public_grants]}
   asked: {each: who, from: [powers, instances, protected, efs, mount_points, efs_policy, cards, security_groups, target]}

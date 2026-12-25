@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from .manifest import BUILT_IN, PLACES, PORTS, Adapter, Question, build, fact_function, function_of
+from .manifest import BUILT_IN, PLACES, PORTS, Adapter, Question, build, dig, fact_function, function_of
 from .readers import READERS, Odd, from_json
 from .truth import Judged, NotProved, Opinion, Row, See, Table
 from .util import Denied, UsvafError, plain
@@ -63,7 +63,7 @@ class Bench:
             self._read(question, question.line, self.answers.get(question.name), table, found, None)
 
     def _read(self, question: Question, line: str, raw: dict | None, table: Table, found: list[dict], asked_for: dict | None) -> None:
-        about = f"{question.name} for {plain(_first(question, asked_for), 60)}" if asked_for else question.name
+        about = f"{question.name} for {plain(_filled(question, asked_for), 200)}" if asked_for else question.name
         rows, why = read(question, raw, self.functions)
         if why:
             table.gaps.append(f"{about}: {why}")
@@ -179,11 +179,9 @@ def _is(place: dict, names: Any) -> bool:
     return place["server"].lower() in known or place.get("address", "") in known
 
 
-def _first(question: Question, row: dict) -> object:
-    value: Any = row
-    for part in question.values[question.names[0]].of.split("."):
-        value = value.get(part) if isinstance(value, dict) else None
-    return value
+def _filled(question: Question, row: dict) -> str:
+    """What was asked about, as a gap names it: every value of the line. `See.part` reads it again."""
+    return " ".join(str(dig(row, question.values[name].of)) for name in question.names)
 
 
 def _many(made: Any) -> Iterable[dict]:

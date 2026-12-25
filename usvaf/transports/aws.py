@@ -37,7 +37,7 @@ class Aws:
         return self._clients[service, region]
 
     def ask(self, question: Question, line: str) -> dict:
-        from botocore.exceptions import BotoCoreError, ClientError, EndpointConnectionError
+        from botocore.exceptions import ClientError, EndpointConnectionError
 
         parts = LINE.fullmatch(line)
         if not parts or NEVER.search(parts[3]):
@@ -62,7 +62,7 @@ class Aws:
             if parts[2] and region not in self._session.get_available_regions(parts[1], self._session.get_partition_for_region(region)):
                 return answer("absent", why=f"{parts[1]} is not offered in {region}")
             return answer("failed", why=f"no answer from AWS ({type(error).__name__})")
-        except BotoCoreError as error:
+        except Exception as error:  # noqa: BLE001 - botocore also lets errors of its parser through, and one odd answer must not end the run
             return answer("failed", why=f"no answer from AWS ({type(error).__name__})")
         reply.pop("ResponseMetadata", None)
         return answer("ok", json.dumps(reply, default=str), code=200)

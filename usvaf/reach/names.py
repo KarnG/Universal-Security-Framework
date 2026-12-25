@@ -62,8 +62,12 @@ class Computers:
         self.addresses: dict[str, list] = defaultdict(list)
         self.names: dict[str, set[str]] = defaultdict(set)
         self.doubtful: set[str] = set()
+        above = [row for row in tables.rows["host"] if row.get("from_above")]
         for row in tables.rows["host"]:
-            self._add(row, tables)
+            if not row.get("from_above"):
+                self._add(row, tables)
+        for row in above:
+            self._above(row, above, tables)
         for row in tables.rows["mount"]:      # the name in a mount belongs to whoever has the address that it was mounted from
             if row.get("address") in self.alias:
                 self.alias.setdefault(row["place"].partition(":")[0], self.alias[row["address"]])
@@ -72,6 +76,23 @@ class Computers:
                 self._add({"names": [], "addresses": [], **{k: v for k, v in row.items() if v is not None}}, tables)
                 self.doubtful.add(row["host"].lower())
         self.order = {h: i for i, h in enumerate(self.rows)}
+
+    def _above(self, row: Row, above: list[Row], tables: Tables) -> None:
+        """The same computer as its owner sees it from a cloud or a hypervisor. The address joins them, unless two machines have it."""
+        others = {a for r in above if r is not row for a in r["addresses"]}
+        met = {self.alias[a.lower()] for a in row["addresses"] if a.lower() in self.alias and self.alias[a.lower()] in self.rows and not self.rows[self.alias[a.lower()]].get("from_above")}
+        if len(met) != 1:
+            self._add(row, tables)
+            return
+        host = met.pop()
+        if any(a in others for a in row["addresses"]):
+            tables.loose["addresses that two machines have"].add(f"{row['host']} may be {host}")
+            self._add(row, tables)
+            self.doubtful |= {host, row["host"].lower()}
+            return
+        for name in (row["host"].lower(), *(n.lower() for n in row["names"])):
+            self.alias.setdefault(name, host)
+            self.names[host].add(name)
 
     def _add(self, row: Row, tables: Tables) -> None:
         host = row["host"].lower()

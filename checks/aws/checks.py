@@ -8,6 +8,7 @@ control policies) can only take rights away. They cannot be read from inside the
 from __future__ import annotations
 
 import datetime as dt
+import ipaddress
 import json
 import re
 from functools import lru_cache
@@ -214,7 +215,7 @@ def may(who: Identity, action: str, resource: str | None = None, **known: str | 
 
 @lru_cache(maxsize=2)
 def _policies(see) -> dict[str, tuple[str, str]]:
-    return {row["Arn"]: (row["name"], row["document"]) for row in see.all("details", kind="policy")}
+    return {row["Arn"]: (row["Arn"].rpartition("/")[2], row["document"]) for row in see.all("details", kind="policy")}
 
 
 def _document(see, arn: str) -> tuple[Rule, ...]:
@@ -275,7 +276,7 @@ STARTS = {"ec2.amazonaws.com": ("ec2:RunInstances",), "lambda.amazonaws.com": ("
 class Step(NamedTuple):
     sure: int
     text: str
-    kind: str = ""      # what becomes changeable: role, user, group. Empty: the identity itself becomes an administrator
+    kind: str = ""      # whose place can be taken: role, user. Empty: the identity itself becomes an administrator
     name: str = ""
 
 
@@ -288,6 +289,11 @@ def _own_steps(who: Identity, see) -> list[Step]:
         out += [(may(who, "iam:AttachGroupPolicy", arn, iam__policyarn=ADMINISTRATOR), f"iam:AttachGroupPolicy on its group {group}"), (may(who, "iam:PutGroupPolicy", arn), f"iam:PutGroupPolicy on its group {group}")]
     out += [(may(who, "iam:CreatePolicyVersion", arn), f"iam:CreatePolicyVersion on its policy {arn.rpartition('/')[2]}") for arn in who.own_policies]
     return [Step(min(sure, PERHAPS) if who.boundary is not None else sure, text) for sure, text in out if sure]
+
+
+def _needs_factor(who: Identity) -> bool:
+    """Do its own rules stop it when it signs in without a second factor?"""
+    return not all(decide(who.rules, action, None, WITHOUT_MFA) for action in SAMPLE)
 
 
 def _role_rows(see) -> list:
@@ -336,14 +342,16 @@ def _steps(who: Identity, see) -> list[Step]:
         if other.kind == "role" and (sure := may(who, "iam:UpdateAssumeRolePolicy", arn)):
             out.append(Step(sure, "iam:UpdateAssumeRolePolicy", "role", other.name))
         if other.kind == "user":
-            for action in ("iam:CreateAccessKey", "iam:UpdateLoginProfile", "iam:CreateLoginProfile"):
+            if sure := may(who, "iam:CreateAccessKey", arn):        # a key asks for no second factor, unless the rules of its owner do
+                out.append(Step(min(sure, strong[arn][0], PERHAPS if _needs_factor(other) else YES), f"iam:CreateAccessKey: makes a key of its own for the administrator {other.name}"))
+            for action in ("iam:UpdateLoginProfile", "iam:CreateLoginProfile"):
                 if sure := may(who, action, arn):
                     out.append(Step(sure, action, "user", other.name))
     if who.kind == "user" and _wants(who, "iam:AddUserToGroup"):
         for name, (found, _, arn) in _groups(see).items():
-            as_member = Identity("user", "", "", found, None, None, (), (), ())
-            if name not in who.groups and everything(as_member) and (sure := may(who, "iam:AddUserToGroup", arn)):
-                out.append(Step(sure, "iam:AddUserToGroup", "group", name))
+            gives = everything(Identity("user", "", "", found, None, None, (), (), ()))
+            if name not in who.groups and gives and (sure := may(who, "iam:AddUserToGroup", arn)):
+                out.append(Step(min(sure, gives, YES if who.boundary is None else PERHAPS), f"iam:AddUserToGroup: joins the group {name}, which has all rights"))
     return out
 
 
@@ -361,8 +369,7 @@ def powers(row, see) -> dict | None:
     for step in more:
         if not step.kind and step.sure > sure:
             sure, how, openly = step.sure, f"may become administrator: {step.text}", False
-    without = {**WITHOUT_MFA}
-    needs_factor = sure == YES and openly and not all(decide(who.rules, action, None, without) for action in SAMPLE)
+    needs_factor = sure == YES and openly and _needs_factor(who)
     return {"kind": row["kind"], "name": row["name"], "arn": row["Arn"], "sure": sure, "how": how, "openly": openly, "needs_factor": needs_factor, "changes": [step._asdict() for step in more if step.kind],
             "commands": max(may(who, action) for action in ("ssm:SendCommand", "ssm:StartSession")) if sure != YES else NO}
 
@@ -443,15 +450,15 @@ def _management(events) -> bool:
 def guarded(row, see) -> dict:
     """One row for each region: is GuardDuty on?"""
     region = row["RegionName"]
-    states = [one["Status"] for one in see.all("detector_state") if one["asked_for.asked_for.RegionName"] == region]
-    return {"region": region, "on": "ENABLED" in states}
+    see.part("detectors", region)
+    return {"region": region, "on": "ENABLED" in [one["Status"] for one in see.part("detector_state", region, **{"asked_for.asked_for.RegionName": region})]}
 
 
 def key_ages(row, see) -> dict | None:
     """One row for each access key that works, with its age and the days since it was used."""
     if row["Status"] != "Active":
         return None
-    used = see.one("key_used", **{"asked_for.AccessKeyId": row["AccessKeyId"]})["AccessKeyLastUsed"].maybe("LastUsedDate")
+    used = see.part("key_used", row["AccessKeyId"], **{"asked_for.AccessKeyId": row["AccessKeyId"]})[0]["AccessKeyLastUsed"].maybe("LastUsedDate")
     made = _days(row["CreateDate"], see)
     return {"user": row["UserName"], "key": row["AccessKeyId"], "age": made, "idle": _days(used, see) if used else made}
 
@@ -499,6 +506,19 @@ def _realm(see) -> str:
     return f"host:{_here(see)}"
 
 
+def _region(row) -> str:
+    return row["asked_for.RegionName"]
+
+
+def _regional(see, name: str, region: str) -> list:
+    """A list of one region. Whether another region refused does not matter for it."""
+    return see.part(name, region, **{"asked_for.RegionName": region})
+
+
+def _active_keys(see, user: str) -> list:
+    return [one for one in see.part("keys", user, UserName=user) if one["Status"] == "Active"]
+
+
 def _host_of(instance) -> str:
     return instance["InstanceId"]
 
@@ -517,8 +537,8 @@ def fact_host_instance(row, see) -> dict | None:
 
 
 def fact_host_efs(row, see) -> dict:
-    name, region = row["FileSystemId"], row["asked_for.RegionName"]
-    return {"host": name, "names": [f"{name}.efs.{region}.amazonaws.com"], "addresses": [one["IpAddress"] for one in see.all("mount_points") if one["FileSystemId"] == name], "serves_files": True}
+    name = row["FileSystemId"]
+    return {"host": name, "names": [f"{name}.efs.{_region(row)}.amazonaws.com"], "addresses": [one["IpAddress"] for one in see.part("mount_points", name, FileSystemId=name)], "serves_files": True}
 
 
 def fact_host_svm(row, see) -> dict:
@@ -527,11 +547,22 @@ def fact_host_svm(row, see) -> dict:
     return {"host": row["Name"], "names": sorted({end["DNSName"] for end in ends if end.maybe("DNSName")}), "addresses": sorted({a for end in ends for a in end.maybe("IpAddresses") or ()}), "serves_files": True}
 
 
+def _other_fsx(row) -> bool:
+    """FSx for ONTAP is told by its storage VMs. The other three kinds are one server each."""
+    return row["FileSystemType"] in ("WINDOWS", "LUSTRE", "OPENZFS")
+
+
+def fact_host_fsx(row, see) -> dict | None:
+    if not _other_fsx(row):
+        return None
+    cards = [card for card in _regional(see, "cards", _region(row)) if card["NetworkInterfaceId"] in row["NetworkInterfaceIds"]]
+    return {"host": row["FileSystemId"], "names": [row["DNSName"]], "addresses": [private["PrivateIpAddress"] for card in cards for private in card["PrivateIpAddresses"]], "serves_files": True}
+
+
 def fact_account(row, see) -> dict:
     """A person or a program. Active: a password, or a key that works."""
     name = row["UserName"]
-    keys = [one for one in see.all("keys", UserName=name) if one["Status"] == "Active"]
-    return {"realm": _realm(see), "name": name, "active": bool(keys) or bool(see.all("passwords", **{"asked_for.UserName": name}))}
+    return {"realm": _realm(see), "name": name, "active": bool(_active_keys(see, name)) or bool(see.part("passwords", name, **{"asked_for.UserName": name}))}
 
 
 def fact_group(row, see) -> dict | None:
@@ -581,8 +612,7 @@ def fact_admin(row, see) -> dict | None:
 
 def _asks_twice(user: str, see) -> bool:
     """AWS asks for the second factor at the console when there is one. An access key never needs one by itself."""
-    keys = [one for one in see.all("keys", UserName=user) if one["Status"] == "Active"]
-    return not keys and bool(see.all("factors", UserName=user))
+    return not _active_keys(see, user) and bool(see.part("factors", user, UserName=user))
 
 
 def fact_may_change(row, see) -> list[dict]:
@@ -606,6 +636,10 @@ def fact_runs_efs(row, see) -> dict:
 
 def fact_runs_svm(row, see) -> dict:
     return {"system": _here(see), "kind": "storage", "hosts": [row["Name"]]}
+
+
+def fact_runs_fsx(row, see) -> dict | None:
+    return {"system": _here(see), "kind": "storage", "hosts": [row["FileSystemId"]]} if _other_fsx(row) else None
 
 
 def fact_runs_bucket(row, see) -> dict:
@@ -644,9 +678,46 @@ def fact_volume_ontap(row, see) -> dict | None:
     return {"place": f"{svm}:{path}", "known_as": f"{svm}:{row['Name']}"}
 
 
+def fact_volume_zfs(row, see) -> dict | None:
+    if row["VolumeType"] != "OPENZFS":
+        return None
+    place = f"{row['FileSystemId']}:/{row['OpenZFSConfiguration.VolumePath'].strip('/')}"
+    return {"place": place, "export": row["VolumeId"], "snapshots_visible": any("crossmnt" in one["Options"] for one in _zfs_clients(row))}
+
+
+def _zfs_clients(row) -> list:
+    return [one for export in row["OpenZFSConfiguration.NfsExports"] for one in export["ClientConfigurations"]]
+
+
+def fact_export_zfs(row, see) -> list[dict]:
+    """Its lists of clients follow exports(5): the nearest entry counts, a single address before a network, and * at the end."""
+    if row["VolumeType"] != "OPENZFS":
+        return []
+    out = []
+    for order, one in enumerate(sorted(_zfs_clients(row), key=lambda one: -_nearness(one["Clients"])), 1):
+        kinds = [option.removeprefix("sec=").split(":") for option in one["Options"] if option.startswith("sec=")]
+        sec = kinds[0] if kinds else ["sys"]
+        out.append({"server": row["FileSystemId"], "export": row["VolumeId"], "order": order, "clients": [one["Clients"]], "read": sec, "write": sec if "rw" in one["Options"] else ["never"], "root": "no_root_squash" in one["Options"]})
+    return out
+
+
+def _nearness(client: str) -> int:
+    if client == "*":
+        return -1
+    try:
+        return ipaddress.ip_network(client, strict=False).prefixlen
+    except ValueError:
+        raise NotProved("a client is neither an address nor a network") from None
+
+
+def fact_share(row, see) -> dict | None:
+    """AWS knows nothing of the shares inside. A question that stays open is better than silence."""
+    return {"server": row["FileSystemId"], "gap": "AWS does not show the shares of a Windows file server"} if row["FileSystemType"] == "WINDOWS" else None
+
+
 def _strangers(row, see) -> dict[str, int]:
     """What a computer without an AWS identity may do with an EFS file system. Without a policy: everything."""
-    found = see.all("efs_policy", FileSystemId=row["FileSystemId"])
+    found = see.part("efs_policy", row["FileSystemId"], FileSystemId=row["FileSystemId"])
     if not found:
         return {"read": YES, "write": YES, "root": YES}
     here = rules(found[0]["Policy"], f"of {row['FileSystemId']}")
@@ -655,10 +726,10 @@ def _strangers(row, see) -> dict[str, int]:
     return {name: decide(open_, f"elasticfilesystem:{action}", row["FileSystemArn"], known) for name, action in (("read", "ClientMount"), ("write", "ClientWrite"), ("root", "ClientRootAccess"))}
 
 
-def _clients(group_ids: list[str], see) -> tuple[list[str], str]:
+def _clients(group_ids: list[str], region: str, see) -> tuple[list[str], str]:
     """Addresses that security groups let in at the NFS port, and why these may not be all."""
     out, why = [], ""
-    for group in see.all("security_groups"):
+    for group in _regional(see, "security_groups", region):
         if group["GroupId"] not in group_ids:
             continue
         for rule in group["IpPermissions"]:
@@ -668,7 +739,7 @@ def _clients(group_ids: list[str], see) -> tuple[list[str], str]:
             if rule["PrefixListIds"]:
                 why = "a rule names a list of networks that was not read"
             for pair in rule["UserIdGroupPairs"]:
-                cards = [card for card in see.all("cards") if any(one["GroupId"] == pair["GroupId"] for one in card["Groups"])]
+                cards = [card for card in _regional(see, "cards", region) if any(one["GroupId"] == pair["GroupId"] for one in card["Groups"])]
                 out += [private["PrivateIpAddress"] for card in cards for private in card["PrivateIpAddresses"]]
                 if pair["UserId"] != see.one("who")["Account"]:
                     why = "a rule names a group of another account"
@@ -678,14 +749,17 @@ def _clients(group_ids: list[str], see) -> tuple[list[str], str]:
 def fact_export(row, see) -> list[dict]:
     """EFS believes the number that a client computer says. Who gets to it is decided by the security groups of its mount points."""
     here = {"server": row["FileSystemId"], "export": "mount", "order": 1}
-    points = [one["NetworkInterfaceId"] for one in see.all("mount_points") if one["FileSystemId"] == row["FileSystemId"]]
+    points = [one["NetworkInterfaceId"] for one in see.part("mount_points", row["FileSystemId"], FileSystemId=row["FileSystemId"])]
     can = _strangers(row, see)
     if can["read"] != YES:
         return [{**here, "gap": "its policy asks for an AWS identity or sets conditions, and these were not followed"}]
-    groups = [group["GroupId"] for card in see.all("cards") if card["NetworkInterfaceId"] in points for group in card["Groups"]]
-    clients, why = _clients(groups, see)
-    out = [{**here, "clients": clients, "read": ["sys"], "write": ["sys"] if can["write"] else ["never"], "root": bool(can["root"])}] if clients else []
-    return [*out, {**here, "gap": why}] if why or not out and points else out or [{**here, "clients": [], "read": ["never"], "write": ["never"], "root": False}]
+    cards = [card for card in _regional(see, "cards", _region(row)) if card["NetworkInterfaceId"] in points]
+    if len(cards) != len(points):
+        raise NotProved("the network card of a mount point was not in the answer")
+    groups = [group["GroupId"] for card in cards for group in card["Groups"]]
+    clients, why = _clients(groups, _region(row), see)
+    out = [{**here, "clients": clients, "read": ["sys"] if clients else ["never"], "write": ["sys"] if clients and can["write"] else ["never"], "root": bool(clients and can["root"])}]
+    return [*out, {**here, "gap": why}] if why else out
 
 
 def fact_copy(row, see) -> dict | None:
@@ -716,7 +790,12 @@ def fact_asked(row, see) -> list[dict]:
     out += [state(way, here) for way in ("nfs", "smb", "snapshot", "sudo_keys", "client_root", "job", "management_controller")]
     for one in see.some("efs"):
         name = one["FileSystemId"]
-        out += [state("nfs", name, "mount_points", "efs_policy", "cards", "security_groups"), state("storage_admin", name, "powers"), state("backup", name, "protected"), *(state(way, name) for way in ("smb", "snapshot", "sudo_keys", "job"))]
+        try:
+            fact_export(one, see)
+            out.append({"way": "nfs", "about": name, "state": "asked"})
+        except NotProved as error:
+            out.append({"way": "nfs", "about": name, "state": "no", "why": str(error)})
+        out += [state("storage_admin", name, "powers"), state("backup", name, "protected"), *(state(way, name) for way in ("smb", "snapshot", "sudo_keys", "job"))]
     return out
 
 
@@ -738,7 +817,8 @@ def aws_root_factor(row, see) -> Judged:
 
 def aws_person_factor(row, see) -> Judged:
     name = row["asked_for.UserName"]
-    return Judged(bool(see.all("factors", UserName=name)), "has a second factor" if see.all("factors", UserName=name) else "a password alone is enough")
+    found = see.part("factors", name, UserName=name)
+    return Judged(bool(found), "has a second factor" if found else "a password alone is enough")
 
 
 def aws_key_old(row, see) -> Judged:
@@ -749,7 +829,7 @@ def aws_key_old(row, see) -> Judged:
 def aws_person_unused(row, see) -> Judged | None:
     """Only people with a password. Keys have a check of their own."""
     name = row["UserName"]
-    made = [one["LoginProfile.CreateDate"] for one in see.all("passwords", **{"asked_for.UserName": name})]
+    made = [one["LoginProfile.CreateDate"] for one in see.part("passwords", name, **{"asked_for.UserName": name})]
     if not made:
         return None
     used = row.maybe("PasswordLastUsed")
@@ -760,7 +840,7 @@ def aws_person_unused(row, see) -> Judged | None:
 def aws_admin_key(row, see) -> Judged | None:
     if row["kind"] != "user" or row["sure"] == NO:
         return None
-    keys = [one for one in see.all("keys", UserName=row["name"]) if one["Status"] == "Active"]
+    keys = _active_keys(see, row["name"])
     if not keys or row["needs_factor"]:
         return Judged(True, "no key that works by itself")
     if row["sure"] == PERHAPS:
@@ -836,16 +916,16 @@ def aws_trust_token(row, see) -> Judged | None:
 
 def _switch(row, see, name: str) -> bool:
     """A switch of the account counts for every bucket. Without a setting it is off."""
-    own = see.all("bucket_block", **{"asked_for.Name": row["Name"]})
+    own = see.part("bucket_block", row["Name"], **{"asked_for.Name": row["Name"]})
     return any(one[name] for one in [*see.all("account_block"), *own])
 
 
 def _public(row, see) -> str:
     """How a bucket lets strangers in, or an empty text."""
-    policy = see.all("bucket_policy", **{"asked_for.Name": row["Name"]})
+    policy = see.part("bucket_policy", row["Name"], **{"asked_for.Name": row["Name"]})
     if policy and policy[0]["PolicyStatus.IsPublic"] and not _switch(row, see, "RestrictPublicBuckets"):
         return "its policy lets everybody in"
-    grants = see.all("public_grants", bucket=row["Name"])
+    grants = see.part("public_grants", row["Name"], bucket=row["Name"])
     if grants and not _switch(row, see, "IgnorePublicAcls"):
         return f"its access list gives everybody {some([one['may'] for one in grants])}"
     return ""
@@ -857,7 +937,7 @@ def aws_bucket_public(row, see) -> Judged:
 
 
 def aws_snapshot_public(row, see) -> Judged:
-    state = [one["State"] for one in see.all("snapshot_block") if one["asked_for.RegionName"] == row["asked_for.RegionName"]]
+    state = [one["State"] for one in _regional(see, "snapshot_block", _region(row))]
     return Judged(state == ["block-all-sharing"], "shared with everybody, but the region blocks that" if state == ["block-all-sharing"] else "everybody may copy this disk")
 
 
@@ -882,7 +962,7 @@ def aws_db_cluster_snapshot_public(row, see) -> Judged:
 def aws_port_open(row, see) -> Judged:
     if not row["from"] or not row["ports"]:
         return Judged(True, "no port that matters is open to the world")
-    cards = [card for card in see.all("cards") if any(one["GroupId"] == row["group"] for one in card["Groups"])]
+    cards = [card for card in _regional(see, "cards", row["region"]) if any(one["GroupId"] == row["group"] for one in card["Groups"])]
     public = [card.maybe("Association.PublicIp") or card["Ipv6Addresses"][0]["Ipv6Address"] for card in cards if card.maybe("Association.PublicIp") or card.maybe("Ipv6Addresses")]
     what = f"{some(sorted(set(row['ports'])))} from {some(row['from'])}"
     return Judged(not public, f"{what} at {some(public)}" if public else f"{what}, but nothing with a public address uses it")
@@ -892,7 +972,7 @@ def aws_db_public(row, see) -> Judged:
     if not row["PubliclyAccessible"]:
         return Judged(True, "no public address")
     port, groups = row["Endpoint.Port"], [one["VpcSecurityGroupId"] for one in row["VpcSecurityGroups"]]
-    for group in see.all("security_groups"):
+    for group in _regional(see, "security_groups", _region(row)):
         for rule in group["IpPermissions"] if group["GroupId"] in groups else ():
             if rule["IpProtocol"] == "-1" or rule["IpProtocol"] == "tcp" and rule["FromPort"] <= port <= rule["ToPort"]:
                 if any(is_wide(one["CidrIp"]) for one in rule["IpRanges"]) or any(is_wide(one["CidrIpv6"]) for one in rule["Ipv6Ranges"]):

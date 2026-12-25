@@ -12,7 +12,8 @@
 
 host:        # a computer or a storage server
   must: {host: text, names: list, addresses: list}
-  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list}      # the last two: it asks no directory for names, or these realms
+  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list, from_above: yesno}      # it asks no directory for names, or these realms
+             # from_above: a cloud or a hypervisor says this. When the computer itself was read too, both rows with one address are one computer
 account:
   must: {realm: text, name: text}
   may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}
