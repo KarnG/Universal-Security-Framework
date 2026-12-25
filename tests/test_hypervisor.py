@@ -110,3 +110,67 @@ def test_proxmox_root_on_one_node_rules_the_guests_of_the_others():
     login = {"at": "pve-b", "host": "pve-b", "password": True, "key": True, "root": "no"}
     said = office("proxmox", administrators=OURS, becomes=[rule], ssh_rule=[login], host=[{"at": "pve-b", "host": "pve-b", "names": [], "addresses": ["10.20.0.12"]}])
     assert names(said) == ["jonas"], said
+
+def test_proxmox_a_role_that_nobody_knows_is_a_question_and_not_silence():
+    """The list of roles is there but does not name one that somebody has. Then nobody knows who rules the machines."""
+    said = office("proxmox", change=reads_as("Night shift"), administrators=OURS)
+    assert said["people"] == [] and "jonas" in " ".join(said["possible"]), said
+
+
+# ---- VMware vCenter
+
+VC = ("account:Administrator@vsphere.local at vc1", "group:vm-admins")
+
+
+def test_vcenter_nobody_else_gets_in_but_global_permissions_stay_a_question():
+    said = office("vcenter", administrators=VC)
+    assert said["people"] == [] and any("Global permissions" in q["question"] for q in said["questions"]), said
+
+
+def test_vcenter_the_administrators_are_named_when_they_stand_on_no_list():
+    assert names(office("vcenter", administrators=VC[:1])) == ["dana"]
+
+
+def test_vcenter_everybody_of_a_folder_with_a_strong_role():
+    """The file server lies in the folder `storage`. The developers rule the folder `test` only."""
+    strong = [('"group": true, "roleId": 501', '"group": true, "roleId": 502'), ("CORP\\\\developers", "CORP\\\\everybody")]
+    said = office("vcenter", change={"on_folder": strong}, administrators=VC)
+    assert said["people"] == [], said
+    moved = {"in_folder": [('[{"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki"', '[{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}, {"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki"')]}
+    said = office("vcenter", change={"on_folder": strong, **moved}, administrators=VC)
+    assert names(said) == ["jonas"], said
+
+
+def test_vcenter_a_weak_role_opens_nothing():
+    weak = {"on_folder": [("CORP\\\\developers", "CORP\\\\everybody")], "in_folder": [('"vm": "vm-32", "name": "wiki"', '"vm": "vm-31", "name": "files1"')]}
+    assert office("vcenter", change=weak, administrators=VC)["people"] == []
+
+
+@pytest.mark.parametrize("table", ["on_vm", "on_host", "on_cluster", "on_datacenter"])
+def test_vcenter_rights_on_any_step_of_the_way_count(table):
+    entry = '[{"entity": {"type": "x", "value": "x"}, "principal": "CORP\\\\everybody", "group": true, "roleId": 502, "propagate": true}]'
+    said = office("vcenter", change={table: [("[]", entry)]}, administrators=VC)
+    assert names(said) == ["jonas"], said
+
+
+def test_vcenter_the_nearest_entry_for_the_same_name_decides():
+    """The group rules everything from the top, and has no access to the folder that holds the file server. The way over the host stays open, so it is closed there too."""
+    top = {"on_root": [("CORP\\\\scan\", \"group\": false, \"roleId\": -2", "CORP\\\\everybody\", \"group\": true, \"roleId\": 502")]}
+    assert names(office("vcenter", change=top, administrators=VC)) == ["jonas"]
+    shut = '[{"entity": {"type": "x", "value": "x"}, "principal": "CORP\\\\everybody", "group": true, "roleId": -5, "propagate": true}]'
+    assert names(office("vcenter", change={**top, "on_vm": [("[]", shut)]}, administrators=VC)) == []
+
+
+def test_vcenter_a_card_that_the_machine_makes_for_itself_is_no_address():
+    said = office("vcenter", address="172.18.0.1", administrators=VC[:1])
+    assert said["people"] == [], said
+
+
+def test_vcenter_the_second_card_of_the_file_server_counts():
+    assert names(office("vcenter", address="10.21.0.31", administrators=VC[:1])) == ["dana"]
+
+
+def test_vcenter_a_machine_without_tools_is_a_question():
+    silent = {"guests": [("10.20.0.31", "127.0.0.1")], "cards": [("10.20.0.31", "127.0.0.1"), ("10.21.0.31", "127.0.0.1")]}
+    said = office("vcenter", change=silent, administrators=VC[:1])
+    assert said["people"] == [] and "dana" in " ".join(said["possible"]), said

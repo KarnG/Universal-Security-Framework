@@ -165,7 +165,7 @@ class Bench:
                 except Exception as error:  # noqa: BLE001
                     gaps.append(_why(name, error, number))
             # a computer is named in the gap, so that `reach` knows whom it is about
-            out += [[table, {**own, "at": at, "host": at, "gap": plain(gap, 300)}] for gap in gaps]
+            out += [[table, {**own, "at": at, "host": at, "system": at, "gap": plain(gap, 300)}] for gap in gaps]
         ways = {}
         for way, needs in self.adapter.ways.items():
             why = [self.tables[q].gaps[0] for q in needs if q not in self.left_out and self.tables[q].gaps] + [f"{q}: not asked" for q in needs if q in self.left_out]

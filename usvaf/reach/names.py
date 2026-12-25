@@ -262,6 +262,8 @@ class Names:
                 heard[row["host"]].add(row["who"])
             for row in t["key_login"]:
                 heard[row["host"]].add(row["account"])
+            for row in t["admin"]:
+                heard[row["system"]].add(row["who"].rpartition("\\")[2])
             clean: dict[str, set] = defaultdict(set)
             for h, names in heard.items():
                 clean[self.computers.find(h)] |= names

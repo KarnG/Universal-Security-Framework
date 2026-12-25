@@ -1,0 +1,114 @@
+# A healthy vCenter 8.0.3 in the form of the maker's API description, with invented names. The simulator vcsim (govmomi 0.56) confirmed the names of the fields
+# of permissions, roles, services and versions through its SOAP side, and the answer about SSH. It does not know the rest of these paths. No real one has answered yet.
+target: {name: vc1}
+healthy:
+  vms: |
+    [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}, {"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
+  hosts: |
+    [{"host": "host-21", "name": "esx1.corp.example", "connection_state": "CONNECTED", "power_state": "POWERED_ON"}]
+  clusters: |
+    [{"cluster": "domain-c8", "name": "main", "ha_enabled": true, "drs_enabled": true}]
+  datacenters: |
+    [{"datacenter": "datacenter-2", "name": "dc-east"}]
+  folders: |
+    [{"folder": "group-d1", "name": "Datacenters", "type": "DATACENTER"}, {"folder": "group-v3", "name": "vm", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v40", "name": "storage", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v41", "name": "test", "type": "VIRTUAL_MACHINE"}]
+  providers: |
+    []
+  content: |
+    {"_typeName": "ServiceContent", "rootFolder": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "about": {"_typeName": "AboutInfo", "name": "VMware vCenter Server", "fullName": "VMware vCenter Server 8.0.3 build-24322831", "vendor": "VMware, Inc.", "version": "8.0.3", "build": "24322831", "osType": "linux-x64", "productLineId": "vpx", "apiType": "VirtualCenter", "apiVersion": "8.0.3.0"}, "sessionManager": {"_typeName": "ManagedObjectReference", "type": "SessionManager", "value": "SessionManager"}, "authorizationManager": {"_typeName": "ManagedObjectReference", "type": "AuthorizationManager", "value": "AuthorizationManager"}}
+  roles: |
+    [{"_typeName": "AuthorizationRole", "roleId": -1, "system": true, "name": "Admin", "info": {"_typeName": "Description", "label": "Admin", "summary": "Admin"}, "privilege": ["Authorization.ModifyPermissions", "Authorization.ModifyRoles", "Datastore.Browse", "VirtualMachine.Config.AddExistingDisk", "VirtualMachine.Interact.ConsoleInteract", "VirtualMachine.Provisioning.Clone", "VirtualMachine.Provisioning.GetVmFiles"]},
+         {"_typeName": "AuthorizationRole", "roleId": -2, "system": true, "name": "ReadOnly", "info": {"_typeName": "Description", "label": "ReadOnly", "summary": "ReadOnly"}, "privilege": ["System.Anonymous", "System.Read", "System.View"]},
+         {"_typeName": "AuthorizationRole", "roleId": -5, "system": true, "name": "NoAccess", "info": {"_typeName": "Description", "label": "NoAccess", "summary": "NoAccess"}},
+         {"_typeName": "AuthorizationRole", "roleId": 501, "system": false, "name": "Restart machines", "info": {"_typeName": "Description", "label": "Restart machines", "summary": "Restart machines"}, "privilege": ["System.Anonymous", "System.Read", "System.View", "VirtualMachine.Interact.PowerOn", "VirtualMachine.Interact.Reset"]},
+         {"_typeName": "AuthorizationRole", "roleId": 502, "system": false, "name": "Virtual machine power user", "info": {"_typeName": "Description", "label": "Virtual machine power user", "summary": "Virtual machine power user"}, "privilege": ["System.Read", "System.View", "VirtualMachine.Interact.ConsoleInteract", "VirtualMachine.Interact.PowerOn", "VirtualMachine.Interact.Reset", "VirtualMachine.Interact.SetCDMedia"]}]
+  on_root:
+    group-d1: |
+      [{"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "VSPHERE.LOCAL\\Administrator", "group": false, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "VSPHERE.LOCAL\\Administrators", "group": true, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "VSPHERE.LOCAL\\vpxd-2b1f6f0e-6a53-4c0e-9c1f-1f0f5d0f7a11", "group": false, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "CORP\\vm-admins", "group": true, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "CORP\\scan", "group": false, "roleId": -2, "propagate": true}]
+  on_datacenter:
+    datacenter-2: |
+      []
+  on_folder:
+    group-d1: |
+      [{"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "VSPHERE.LOCAL\\Administrator", "group": false, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "VSPHERE.LOCAL\\Administrators", "group": true, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "VSPHERE.LOCAL\\vpxd-2b1f6f0e-6a53-4c0e-9c1f-1f0f5d0f7a11", "group": false, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "CORP\\vm-admins", "group": true, "roleId": -1, "propagate": true},
+           {"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-d1"}, "principal": "CORP\\scan", "group": false, "roleId": -2, "propagate": true}]
+    group-v3: |
+      []
+    group-v40: |
+      []
+    group-v41: |
+      [{"_typeName": "Permission", "entity": {"_typeName": "ManagedObjectReference", "type": "Folder", "value": "group-v41"}, "principal": "CORP\\developers", "group": true, "roleId": 501, "propagate": true}]
+  on_cluster:
+    domain-c8: |
+      []
+  on_host:
+    host-21: |
+      []
+  on_vm:
+    vm-31: |
+      []
+    vm-32: |
+      []
+  in_datacenter:
+    datacenter-2: |
+      [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}, {"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
+  in_folder:
+    group-d1: |
+      []
+    group-v3: |
+      []
+    group-v40: |
+      [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}]
+    group-v41: |
+      [{"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
+  below_folder:
+    group-d1: |
+      []
+    group-v3: |
+      [{"folder": "group-v40", "name": "storage", "type": "VIRTUAL_MACHINE"}, {"folder": "group-v41", "name": "test", "type": "VIRTUAL_MACHINE"}]
+    group-v40: |
+      []
+    group-v41: |
+      []
+  in_cluster:
+    domain-c8: |
+      [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}, {"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
+  in_host:
+    host-21: |
+      [{"memory_size_MiB": 8192, "vm": "vm-31", "name": "files1", "power_state": "POWERED_ON", "cpu_count": 4}, {"memory_size_MiB": 8192, "vm": "vm-32", "name": "wiki", "power_state": "POWERED_ON", "cpu_count": 4}]
+  guests:
+    vm-31: |
+      {"name": "UBUNTU_64", "family": "LINUX", "full_name": {"args": [], "default_message": "Ubuntu Linux (64-bit)", "id": "vmsg.guestos.ubuntu64Guest.label"}, "host_name": "files1.corp.example", "ip_address": "10.20.0.31"}
+    vm-32: |
+      {"name": "UBUNTU_64", "family": "LINUX", "full_name": {"args": [], "default_message": "Ubuntu Linux (64-bit)", "id": "vmsg.guestos.ubuntu64Guest.label"}, "host_name": "wiki", "ip_address": "10.20.0.32"}
+  cards:
+    vm-31: |
+      [{"mac_address": "00:50:56:8a:00:31", "nic": "4000", "ip": {"ip_addresses": [{"ip_address": "10.20.0.31", "prefix_length": 24, "state": "PREFERRED"}, {"ip_address": "10.21.0.31", "prefix_length": 24, "state": "PREFERRED"}]}}, {"mac_address": "02:42:0a:00:00:01", "ip": {"ip_addresses": [{"ip_address": "172.18.0.1", "prefix_length": 16, "state": "PREFERRED"}]}}]
+    vm-32: |
+      [{"mac_address": "00:50:56:8a:00:32", "nic": "4000", "ip": {"ip_addresses": [{"ip_address": "10.20.0.32", "prefix_length": 24, "state": "PREFERRED"}]}}]
+  summaries:
+    host-21: |
+      {"_typeName": "HostListSummary", "host": {"_typeName": "ManagedObjectReference", "type": "HostSystem", "value": "host-21"}, "config": {"_typeName": "HostConfigSummary", "name": "esx1.corp.example", "port": 443, "product": {"_typeName": "AboutInfo", "name": "VMware ESXi", "fullName": "VMware ESXi 8.0.3 build-24022510", "vendor": "VMware, Inc.", "version": "8.0.3", "build": "24022510", "osType": "vmnix-x86", "productLineId": "embeddedEsx", "apiType": "HostAgent", "apiVersion": "8.0.3.0"}, "vmotionEnabled": true}, "rebootRequired": false}
+  managers:
+    host-21: |
+      {"_typeName": "HostConfigManager", "serviceSystem": {"_typeName": "ManagedObjectReference", "type": "HostServiceSystem", "value": "serviceSystem-21"}, "hostAccessManager": {"_typeName": "ManagedObjectReference", "type": "HostAccessManager", "value": "hostAccessManager-21"}}
+  services:
+    serviceSystem-21: |
+      {"_typeName": "HostServiceInfo", "service": [{"_typeName": "HostService", "key": "DCUI", "label": "Direct Console UI", "required": false, "uninstallable": false, "running": true, "policy": "on", "ruleset": []},
+           {"_typeName": "HostService", "key": "TSM", "label": "ESXi Shell", "required": false, "uninstallable": false, "running": false, "policy": "off", "ruleset": []},
+           {"_typeName": "HostService", "key": "TSM-SSH", "label": "SSH", "required": false, "uninstallable": false, "running": false, "policy": "off", "ruleset": ["sshServer"]},
+           {"_typeName": "HostService", "key": "ntpd", "label": "NTP Daemon", "required": false, "uninstallable": false, "running": true, "policy": "on", "ruleset": ["ntpClient"]}]}
+  lockdown:
+    hostAccessManager-21: |
+      "lockdownNormal"
+  shell: |
+    false
+  log_goes_to: |
+    [{"hostname": "log1.corp.example", "port": 6514, "protocol": "TLS"}]
