@@ -14,6 +14,8 @@ page at the end. Not for real use yet. What works and is tested:
 | `checks/services/`, `usvaf/asking/` | 48 questions to open ports without a login, 58 checks |
 | `checks/nmap/`, `checks/testssl/`, `checks/sshaudit/` | the three programs, locked in, on ports that our own look found open. Get them with `usvaf admin tools --fetch` and `apt install nmap` |
 | `usvaf admin access` | writes the script that makes the smallest account on a server: its key can ask the listed questions and do nothing else |
+| `usvaf import FILE`, `usvaf/imports/` | results of 13 other scanners come into the report, always to confirm and never as a pass: [docs/tools.md](docs/tools.md) |
+| `sets/`, `usvaf admin sets` | optional products, off until you switch them on: licence servers (FlexNet, RLM), and shared engineering computers with Subversion, Git and Perforce |
 | `usvaf find` | systems in an approved network that are not on your list |
 | `usvaf homes`, `usvaf/leaks/` | passwords, keys, pay lists and appraisals that lie open in home directories. Off until the owner allows it; only the owner sees where: [docs/homes.md](docs/homes.md) |
 | `checks/places`, `usvaf/leaks/places/` | goes into shares, folders, buckets and databases that need no password, reads a sample and says where passwords and private data lie. Off until the owner allows it: [docs/open-places.md](docs/open-places.md) |

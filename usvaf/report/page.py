@@ -9,6 +9,7 @@ from ..leaks import homes
 from ..util import plain
 from .words import counted, data_line, groups, not_assessed
 
+MOST_BOXES = 1000        # imports can bring tens of thousands, and no browser shows that many. The worst come first
 STYLE = """
 :root { --ink:#1b2430; --soft:#586375; --line:#d9dee6; --paper:#fff; --back:#f4f6f9; --critical:#a4123f; --high:#b4460f; --medium:#8a6100; --low:#4d5b70; --good:#1c6b45; --mark:#eef2f8 }
 @media (prefers-color-scheme: dark) { :root { --ink:#e6eaf1; --soft:#a3aec0; --line:#333d4d; --paper:#1a212c; --back:#12171f; --critical:#ff7fa0; --high:#ffa06b; --medium:#e9c46a; --low:#a3b1c6; --good:#75d1a3; --mark:#232c3a } }
@@ -84,7 +85,7 @@ def _repairs(result: dict) -> str:
     found = groups(result)
     accepted = [f for f in result["findings"] if f["accepted"] and not f["accepted"]["over"]]
     out = [f"<h2>What to repair ({len(found)})</h2>"] if found else ["<h2>What to repair</h2><p>Nothing was found in what was asked.</p>"]
-    for g in found:
+    for g in found[:MOST_BOXES]:
         sure = "" if g["sure"] == "proven" else f"<p class=soft>to confirm: imported from {t('; '.join(g['imported']), 400)}. We did not look at this ourselves.</p>" if not g["ours"] else " <span class=soft>to confirm: this check was only tried on an example of its maker</span>"
         sure += f"<p class=soft>Also reported by {t('; '.join(g['imported']), 400)}.</p>" if g["ours"] and g["imported"] else ""
         over = "<p class=soft>This was accepted, but the time for that is over.</p>" if g["over"] else ""
@@ -93,6 +94,8 @@ def _repairs(result: dict) -> str:
                    f"<dt>Repair</dt><dd>{t(g['fix'])}</dd><dt>What that can break</dt><dd>{t(g['breaks'])}</dd><dt>Look yourself</dt><dd><code>{t(g['confirm'])}</code></dd></dl>"
                    f"<details><summary class=soft>What was asked</summary><p class=soft>{t(g['check'])}. Wanted: {t(g['want'])}. Tried on {t(g['tried']['on'])}, {t(g['tried']['date'])}.</p><ul>"
                    + "".join(f"<li><code>{t(line)}</code></li>" for line in g["asked"]) + "</ul></details></div>")
+    if len(found) > MOST_BOXES:
+        out.append(f"<p>And {len(found) - MOST_BOXES} more that weigh no more than these, see result.json.</p>")
     if accepted:
         out.append(f"<details class=box><summary>Accepted by the owner ({len(accepted)})</summary><ul>" + "".join(f"<li>{t(f['target'])}: {t(f['says'])}, <code>{t(f['object'])}</code>. {t(f['accepted']['by'])}: {t(f['accepted']['reason'])} (until {t(f['accepted']['until'][:10])})</li>" for f in accepted) + "</ul></details>")
     return "".join(out)

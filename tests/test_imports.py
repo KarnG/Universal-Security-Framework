@@ -14,7 +14,7 @@ from usvaf.config import Config, Target
 from usvaf.imports import formats
 from usvaf.report import page, words
 from usvaf.truth import PASS, finding_key
-from usvaf.util import UsvafError
+from usvaf.util import UsvafError, load_yaml
 
 SAMPLES = Path(__file__).with_name("imports")
 NOW = dt.datetime(2026, 12, 25, tzinfo=dt.timezone.utc)
@@ -365,6 +365,24 @@ def test_a_flood_of_findings_is_refused_and_a_large_file_is_not(tmp_path):
     (tmp_path / "large").write_bytes(nuclei_rows(5000))
     imports.bring(tmp_path / "large", tmp_path, known)
     assert len(page(imports.join(result(), tmp_path, known, NOW))) < 20_000_000
+
+
+def test_a_page_with_very_many_findings_stays_small_and_says_so(tmp_path):
+    known = settings(tmp_path, WEB)
+    (tmp_path / "most").write_bytes(nuclei_rows(formats.MOST_FINDINGS))
+    imports.bring(tmp_path / "most", tmp_path, known)
+    text = page(imports.join(result(), tmp_path, known, NOW))
+    assert len(text) < 5_000_000 and "And 49000 more" in text
+
+
+def test_the_catalogue_of_tools_says_what_the_code_does():
+    text = (Path(__file__).resolve().parent.parent / "docs" / "tools.md").read_text(encoding="utf-8")
+    here, brought = text.split("## Only imported")
+    for tool in load_yaml(Path(imports.__file__).parent.parent / "tools.yaml").values():
+        assert f"[{tool['title'].partition(',')[0]}]" in here and tool.get("version", "") in here
+    assert here.count("\n| [") == 4
+    rows = [line for line in brought.splitlines() if line.startswith(("| [", "| Any"))]
+    assert len(rows) == len(WHAT) and all(any(name.lower() in row.lower() for row in rows) for name, *_ in WHAT.values() if name != "Example Scan")
 
 
 def test_a_file_that_wants_the_whole_memory_is_refused(tmp_path):

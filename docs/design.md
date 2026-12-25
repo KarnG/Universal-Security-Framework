@@ -42,6 +42,7 @@ approval + target ──> engine ──> gateway ──> target          the onl
 | `usvaf/reach/` | who can reach the important data |
 | `usvaf/leaks/` | what lies open, and what private data it is |
 | `usvaf/report/` | findings, pages, comparison, accepted risks |
+| `usvaf/imports/` | results of other scanners, read by a process in the cage. Always to confirm, never a pass |
 | `usvaf/changes/` | optional and off by default: approved changes with a way back |
 | `checks/`, `sets/` | one folder per product; optional additions |
 | `proving/` | practice targets with planted faults and harmless twins |
@@ -124,6 +125,9 @@ a switch; any other `ask` is a key of `answers` in a collection that a script wr
 
 `ways` says which questions show a kind of way: `nfs: [volumes, policies]`. An empty list means that the product has no such way at all
 (`sudo_keys: []`: nobody gets a shell there). A kind that is not named counts as not asked.
+
+A set is a folder `sets/NAME` with `set.yaml` (`title`, `says`, `class`: a list) and products like those in `checks/`. It is loaded only when
+`~/.usvaf/sets.yaml` names it (`usvaf admin sets --on NAME`). A product of a set cannot take the name of another one.
 
 ## Facts for `reach`
 
