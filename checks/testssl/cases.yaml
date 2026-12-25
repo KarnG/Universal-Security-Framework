@@ -1,0 +1,30 @@
+# The answers are those of testssl.sh 3.2.5 to OpenSSL 3.0, with an invented address.
+target:
+  name: practice
+  ports: [{port: 443, tls: true}, {port: 25, smtp: true}, {port: 389, ldap: true}, {port: 5432, postgresql: true}]
+healthy:
+  plain:
+    443: |
+      [{"id": "service", "ip": "192.0.2.10/192.0.2.10", "port": "443", "severity": "INFO", "finding": "HTTP"},
+       {"id": "heartbleed", "ip": "192.0.2.10/192.0.2.10", "port": "443", "severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable, no heartbeat extension"},
+       {"id": "ROBOT", "ip": "192.0.2.10/192.0.2.10", "port": "443", "severity": "OK", "finding": "not vulnerable, no RSA key transport cipher"},
+         {"id": "LOGJAM", "ip": "192.0.2.10/192.0.2.10", "port": "443", "severity": "OK", "cve": "CVE-2015-4000", "finding": "not vulnerable, no DH EXPORT ciphers"},
+       {"id": "scanTime", "ip": "192.0.2.10/192.0.2.10", "port": "443", "severity": "INFO", "finding": "11"}]
+  smtp:
+    25: |
+      [{"id": "service", "ip": "192.0.2.10/192.0.2.10", "port": "25", "severity": "INFO", "finding": "HTTP"},
+       {"id": "heartbleed", "ip": "192.0.2.10/192.0.2.10", "port": "25", "severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable, no heartbeat extension"},
+       {"id": "ROBOT", "ip": "192.0.2.10/192.0.2.10", "port": "25", "severity": "OK", "finding": "not vulnerable, no RSA key transport cipher"},
+       {"id": "scanTime", "ip": "192.0.2.10/192.0.2.10", "port": "25", "severity": "INFO", "finding": "11"}]
+  ldap:
+    389: |
+      [{"id": "service", "ip": "192.0.2.10/192.0.2.10", "port": "389", "severity": "INFO", "finding": "HTTP"},
+       {"id": "heartbleed", "ip": "192.0.2.10/192.0.2.10", "port": "389", "severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable, no heartbeat extension"},
+       {"id": "ROBOT", "ip": "192.0.2.10/192.0.2.10", "port": "389", "severity": "OK", "finding": "not vulnerable, no RSA key transport cipher"},
+       {"id": "scanTime", "ip": "192.0.2.10/192.0.2.10", "port": "389", "severity": "INFO", "finding": "11"}]
+  postgres:
+    5432: |
+      [{"id": "service", "ip": "192.0.2.10/192.0.2.10", "port": "5432", "severity": "INFO", "finding": "HTTP"},
+       {"id": "heartbleed", "ip": "192.0.2.10/192.0.2.10", "port": "5432", "severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable, no heartbeat extension"},
+       {"id": "ROBOT", "ip": "192.0.2.10/192.0.2.10", "port": "5432", "severity": "OK", "finding": "not vulnerable, no RSA key transport cipher"},
+       {"id": "scanTime", "ip": "192.0.2.10/192.0.2.10", "port": "5432", "severity": "INFO", "finding": "11"}]

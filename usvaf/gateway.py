@@ -30,15 +30,16 @@ CALM = {"per_second": 10, "stop_after": 5}
 class Session:
     """One target and one product. It ends for good when the sign-in fails, so that no account gets locked."""
 
-    def __init__(self, gateway: Gateway, target: Target, adapter: Adapter, depth: str):
+    def __init__(self, gateway: Gateway, target: Target, adapter: Adapter, depth: str, open_ports: Iterable[int] = ()):
         self.gateway, self.target, self.adapter, self.depth = gateway, target, adapter, depth
-        self.approval = gateway.permit(target, depth)
+        self._action = "services" if adapter.over == "tool" else "login"
+        self.approval = gateway.permit(target, depth, self._action)
         self.address = gateway.address(target, self.approval)
         self._calm = {**CALM, **adapter.calm}
         self._last, self._failed, self._over = 0.0, 0, ""
-        credential = gateway.vault_for(target).use(target, adapter.sign_in)
+        credential = gateway.vault_for(target).use(target, adapter.sign_in) if self._action == "login" else {}
         self._secrets = secrets_of(credential)
-        self._link = gateway.link(target, self.address, adapter, credential)
+        self._link = gateway.link(target, self.address, adapter, credential, frozenset(open_ports))
 
     def left_out(self) -> set[str]:
         """Questions that this target does not get, each a gap where a check needs it."""
@@ -81,7 +82,7 @@ class Session:
         return self._send(question, line)
 
     def _send(self, question: Question, line: str) -> dict:
-        self.approval = self.gateway.permit(self.target, self.depth)
+        self.approval = self.gateway.permit(self.target, self.depth, self._action)
         if self._over:
             return answer("failed", why=self._over)
         time.sleep(max(0.0, self._last + 1 / self._calm["per_second"] - time.monotonic()))
@@ -122,8 +123,8 @@ class Gateway:
         self._jumps: dict[str, Any] = {}
         self._lock = threading.Lock()
 
-    def permit(self, target: Target, depth: str) -> Approval:
-        return policy.permit(self.config, target, "login", depth)
+    def permit(self, target: Target, depth: str, action: str = "login") -> Approval:
+        return policy.permit(self.config, target, action, depth)
 
     def address(self, target: Target, approval: Approval) -> str:
         return policy.address_of(target, approval, self._resolve)
@@ -133,17 +134,19 @@ class Gateway:
             raise Denied("no_credential", f"{target.name} was not signed in to, because no credentials were opened")
         return self._vault
 
-    def session(self, target: Target, adapter: Adapter, depth: str = "standard") -> Session:
-        """Signs in. Every refusal and every failure is in the log before the caller hears of it."""
+    def session(self, target: Target, adapter: Adapter, depth: str = "standard", open_ports: Iterable[int] = ()) -> Session:
+        """Signs in, or gets a tool ready. Every refusal and every failure is in the log before the caller hears of it."""
         try:
-            session = Session(self, target, adapter, depth)
+            session = Session(self, target, adapter, depth, open_ports)
         except UsvafError as error:
             self.log.write("refused" if isinstance(error, Denied) else "not signed in", run=self.run, target=target.name, adapter=adapter.name, outcome=error.code)
             raise
-        self.log.write("signed in", run=self.run, target=target.name, address=session.address, adapter=adapter.name, approval=session.approval.id)
+        self.log.write("tool ready" if adapter.over == "tool" else "signed in", run=self.run, target=target.name, address=session.address, adapter=adapter.name, approval=session.approval.id)
         return session
 
-    def link(self, target: Target, address: str, adapter: Adapter, credential: dict) -> Any:
+    def link(self, target: Target, address: str, adapter: Adapter, credential: dict, open_ports: frozenset[int] = frozenset()) -> Any:
+        if adapter.over == "tool":
+            return connect("tool", Way(target.at, address, 0, adapter, seconds=adapter.calm.get("seconds", 120), options={"_home": self.config.folder, "_open": open_ports}))
         port = target.ports.get(adapter.over) or adapter.manifest.get("port") or PORT[adapter.over]
         options = dict(target.options)
         jump = None

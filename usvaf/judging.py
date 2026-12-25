@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
-from .manifest import BUILT_IN, PLACES, Adapter, Question, build, fact_function, function_of
+from .manifest import BUILT_IN, PLACES, PORTS, Adapter, Question, build, fact_function, function_of
 from .readers import READERS, Odd, from_json
 from .truth import Judged, NotProved, Opinion, Row, See, Table
 from .util import Denied, UsvafError, plain
@@ -38,8 +38,9 @@ class Bench:
         self.left_out, self.target = set(left_out), target
         self.plain_rows: dict[str, list[dict]] = {}
         places = [{"path": path} for path in target.get("places", ())]
-        self.plain_rows[PLACES] = places
-        self.tables: dict[str, Table] = {BUILT_IN: Table(BUILT_IN, [Row(target, BUILT_IN)]), PLACES: Table(PLACES, [Row(row, PLACES) for row in places])}
+        self.plain_rows[PLACES], self.plain_rows[PORTS] = places, list(target.get("ports", ()))
+        self.tables: dict[str, Table] = {BUILT_IN: Table(BUILT_IN, [Row(target, BUILT_IN)]), PLACES: Table(PLACES, [Row(row, PLACES) for row in places]),
+                                         PORTS: Table(PORTS, [Row(row, PORTS) for row in self.plain_rows[PORTS]])}
         for question in adapter.questions.values():
             self._question(question)
 
@@ -49,7 +50,7 @@ class Bench:
         table = self.tables[question.name] = Table(question.name)
         found = self.plain_rows[question.name] = []
         if question.each:
-            if question.each != PLACES:
+            if question.each not in (PLACES, PORTS):
                 self._question(self.adapter.questions[question.each])
             base = self.tables[question.each]
             table.gaps += base.gaps

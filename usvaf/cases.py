@@ -38,7 +38,7 @@ def answers_of(adapter: Adapter, functions: dict, texts: dict) -> dict:
     out: dict[str, Any] = {name: none(adapter.questions[name]) if text is None else ok(text) for name, text in texts.items() if not isinstance(text, dict)}
     for question in adapter.questions.values():
         if question.each and isinstance(texts.get(question.name), dict):
-            _loops(adapter, functions, question, texts[question.name], out)
+            _loops(adapter, functions, question, {str(value): text for value, text in texts[question.name].items()}, out)
     return out
 
 

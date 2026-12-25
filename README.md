@@ -11,6 +11,8 @@ page at the end. Not for real use yet. What works and is tested:
 | `checks/linux/` | 14 checks over SSH: accounts, sudo, sshd, keys, exports, files that everybody may change. Tried on Ubuntu 24.04 |
 | `checks/ldap/` | 9 checks of accounts, groups, groups of computers and sudo rules in a directory. Tried on OpenLDAP 2.6 |
 | `checks/services/`, `usvaf/asking/` | 48 questions to open ports without a login, 58 checks |
+| `checks/nmap/`, `checks/testssl/`, `checks/sshaudit/` | the three programs, locked in, on ports that our own look found open. Get them with `usvaf admin tools --fetch` and `apt install nmap` |
+| `usvaf find` | systems in an approved network that are not on your list |
 | `usvaf/reach/` | who can reach your data, and which repairs close the ways |
 | `usvaf/truth.py`, `judging.py`, `cases.py` | turn answers into fail, pass, not proved, does not apply. A missing answer never becomes a pass |
 | `usvaf/cage.py` | runs a program that sees one address and one folder, or nothing |

@@ -1,0 +1,93 @@
+# testssl.sh, in the cage, one port at a time. Old protocols, weak ciphers and certificates are judged by our own questions.
+# This adds the known holes, for which testssl.sh has the longest list. Its test for Heartbleed reads a few bytes of the server's
+# memory, if there is a hole. They stay in the cage and are thrown away.
+adapter: testssl
+title: testssl.sh on ports with TLS
+for: [any]
+over: tool
+sign_in: []
+pages: none
+calm: {connections: 30, seconds: 400, stop_after: 5}
+
+values:
+  port: {of: port, first: "0-9", chars: "0-9", most: 5}
+
+ask:
+  plain:    {ask: "testssl --warnings off --color 0 --quiet --nodns none --connect-timeout 8 --openssl-timeout 8 --vulnerable --jsonfile result ADDRESS:<port>", as: testssl, each: ports, where: tls, most: 30, depth: deep}
+  smtp:     {ask: "testssl --warnings off --color 0 --quiet --nodns none --connect-timeout 8 --openssl-timeout 8 --vulnerable --starttls smtp --jsonfile result ADDRESS:<port>", as: testssl, each: ports, where: smtp, most: 3, depth: deep}
+  ldap:     {ask: "testssl --warnings off --color 0 --quiet --nodns none --connect-timeout 8 --openssl-timeout 8 --vulnerable --starttls ldap --jsonfile result ADDRESS:<port>", as: testssl, each: ports, where: ldap, most: 3, depth: deep}
+  postgres: {ask: "testssl --warnings off --color 0 --quiet --nodns none --connect-timeout 8 --openssl-timeout 8 --vulnerable --starttls postgres --jsonfile result ADDRESS:<port>", as: testssl, each: ports, where: postgresql, most: 3, depth: deep}
+
+tables:
+  weak_plain:     {each: plain}
+  holes_plain:    {each: plain}
+  holes_smtp:     {each: smtp}
+  holes_ldap:     {each: ldap}
+  holes_postgres: {each: postgres}
+
+checks:
+  TSL-HOLE:
+    each: holes_plain
+    object: "tcp/{port}: {id}"
+    class: tls.hole
+    weight: high
+    says: testssl.sh reports a known hole in the encryption of this port
+    want: testssl.sh reports "not vulnerable" for every hole that it knows
+    fix: Update the TLS library, usually OpenSSL, and start the service again. After Heartbleed also change keys and passwords.
+    breaks: Nothing, apart from the restart.
+    confirm: testssl.sh --vulnerable HOST:PORT
+    empty: na
+    tried: {on: testssl.sh 3.2.5 and OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {plain: ['"severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable', '"severity": "CRITICAL", "cve": "CVE-2014-0160", "finding": "VULNERABLE']}
+  TSL-HOLE-SMTP:
+    each: holes_smtp
+    object: "tcp/{port}: {id}"
+    class: tls.hole
+    weight: high
+    says: testssl.sh reports a known hole in the encryption of this port
+    want: testssl.sh reports "not vulnerable" for every hole that it knows
+    fix: Update the TLS library, usually OpenSSL, and start the service again. After Heartbleed also change keys and passwords.
+    breaks: Nothing, apart from the restart.
+    confirm: testssl.sh --vulnerable HOST:PORT
+    empty: na
+    tried: {on: testssl.sh 3.2.5 and OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {smtp: ['"severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable', '"severity": "CRITICAL", "cve": "CVE-2014-0160", "finding": "VULNERABLE']}
+  TSL-HOLE-LDAP:
+    each: holes_ldap
+    object: "tcp/{port}: {id}"
+    class: tls.hole
+    weight: high
+    says: testssl.sh reports a known hole in the encryption of this port
+    want: testssl.sh reports "not vulnerable" for every hole that it knows
+    fix: Update the TLS library, usually OpenSSL, and start the service again. After Heartbleed also change keys and passwords.
+    breaks: Nothing, apart from the restart.
+    confirm: testssl.sh --vulnerable HOST:PORT
+    empty: na
+    tried: {on: testssl.sh 3.2.5 and OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {ldap: ['"severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable', '"severity": "CRITICAL", "cve": "CVE-2014-0160", "finding": "VULNERABLE']}
+  TSL-HOLE-POSTGRES:
+    each: holes_postgres
+    object: "tcp/{port}: {id}"
+    class: tls.hole
+    weight: high
+    says: testssl.sh reports a known hole in the encryption of this port
+    want: testssl.sh reports "not vulnerable" for every hole that it knows
+    fix: Update the TLS library, usually OpenSSL, and start the service again. After Heartbleed also change keys and passwords.
+    breaks: Nothing, apart from the restart.
+    confirm: testssl.sh --vulnerable HOST:PORT
+    empty: na
+    tried: {on: testssl.sh 3.2.5 and OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {postgres: ['"severity": "OK", "cve": "CVE-2014-0160", "finding": "not vulnerable', '"severity": "CRITICAL", "cve": "CVE-2014-0160", "finding": "VULNERABLE']}
+  TSL-WEAK:
+    each: weak_plain
+    object: "tcp/{port}: {id}"
+    class: tls.weak
+    weight: medium
+    says: testssl.sh reports encryption that somebody with many computers can break
+    want: testssl.sh reports "not vulnerable" for POODLE, FREAK and Logjam
+    fix: Switch SSL 3 and all EXPORT ciphers off, and use DH numbers from 2048 bits on or only ECDHE.
+    breaks: Clients from before 2014.
+    confirm: testssl.sh --vulnerable HOST:PORT
+    empty: na
+    tried: {on: testssl.sh 3.2.5 and OpenSSL 3.0 with a DH number of 1024 bits, grade: real, date: 2026-12-25}
+    broken_by: {plain: ['"severity": "OK", "cve": "CVE-2015-4000", "finding": "not vulnerable', '"severity": "HIGH", "cve": "CVE-2015-4000", "finding": "VULNERABLE']}

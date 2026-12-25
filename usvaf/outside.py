@@ -90,6 +90,16 @@ def raw_answers(adapter: Adapter, seen: dict) -> dict:
     return {name: {"state": "ok", "code": 0, "bodies": [json.dumps(found)], "why": ""} for name, found in rows.items()}
 
 
+def ports_for_tools(seen: dict) -> list[dict]:
+    """One row for each open port, with a mark for each service that answered there. Ports of machines and licence servers are not among them."""
+    out = []
+    for row in seen["ports"]:
+        if row["state"] == "open" and row["port"] not in CALM:
+            here = {a["service"] for a in seen["answers"] if a["port"] == row["port"] and a["state"] == "answered" and a["service"] not in UDP}
+            out.append({"port": row["port"], **{name: True for name in sorted(here)}, "unknown": not here - {"tls"}})
+    return out
+
+
 def summary(seen: dict) -> list[dict]:
     """What answered at which port, for the page about this computer."""
     said = {row["port"]: row for row in seen["answers"] if row["state"] == "answered"}

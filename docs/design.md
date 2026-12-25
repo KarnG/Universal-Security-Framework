@@ -36,7 +36,8 @@ approval + target ──> engine ──> gateway ──> target          the onl
 | `usvaf/gateway.py`, `usvaf/transports/` | the only code that signs in and asks |
 | `usvaf/asking/` | own questions to open ports without a login |
 | `usvaf/engine.py` | plan and run |
-| `usvaf/tools/` | Nmap, testssl.sh, ssh-audit, Trivy: fetched by checksum, run in the cage, results read |
+| `usvaf/tools.py`, `tools.yaml`, `transports/tool.py` | Nmap, testssl.sh, ssh-audit: fetched by checksum, started in the cage for one open port at a time. A hit is "to confirm", silence proves nothing |
+| `usvaf/finding.py` | systems that nobody listed, in networks whose approval says `find`: a connect to 12 ports, nothing sent |
 | `usvaf/reach/` | who can reach the important data |
 | `usvaf/leaks/` | what lies open, and what private data it is |
 | `usvaf/report/` | findings, pages, comparison, accepted risks |

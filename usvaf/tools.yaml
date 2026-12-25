@@ -1,0 +1,23 @@
+# Programs of other people that this program starts, always in the cage. `usvaf admin tools --fetch` gets those with an address,
+# at exactly this version and only with exactly this checksum. Nothing fetches a newer one by itself: a new release waits
+# 14 days before it comes into this list, because twice in 2026 a scanner itself was poisoned.
+testssl:
+  title: testssl.sh, holes in TLS
+  version: 3.2.5
+  url: https://codeload.github.com/testssl/testssl.sh/tar.gz/refs/tags/v3.2.5
+  sha256: 23bb53d50ae093b89631e9fff547c087f632bf35f7a3d7dc78dd4ffff56cd779
+  run: [testssl.sh]
+  licence: GPL-2.0
+ssh-audit:
+  title: ssh-audit, holes in SSH
+  version: 3.9.0
+  url: https://files.pythonhosted.org/packages/b4/95/0dc036428ef8d76e2c812cbec9e69c2020230da32ea0e699908735894a2f/ssh_audit-3.9.0.tar.gz
+  sha256: f1225d0364b3cb61c7dfb1f5065a6958dbb814d98b2c1dd2a779ba2cdef41f61
+  run: [python, -B, -m, ssh_audit]
+  python_path: src
+  licence: MIT
+nmap:
+  title: Nmap, names services and looks for known holes
+  system: nmap
+  six: "-6"           # what it needs before an IPv6 address
+  licence: NPSL, which does not allow us to hand it on. Install it from your distribution

@@ -89,7 +89,7 @@ def _kind(where: str, value: Any, kind: Any) -> Any:
     return kind(where, value)
 
 
-def _network(where: str, value: Any) -> Any:
+def network(where: str, value: Any) -> Any:
     try:
         network = ipaddress.ip_network(str(value), strict=False)
     except ValueError:
@@ -216,7 +216,7 @@ def _target(where: str, row: Any) -> Target:
 
 def _approval(where: str, row: Any) -> Approval:
     got = fields(where, row, {"id": NAME, "by": str, "from": dt.datetime, "until": dt.datetime, "may": [set(MAY)]},
-                 {"targets": [NAME], "networks": [_network], "depth": DEPTHS, "reference": str, "sensitive": str, "areas": [str]})
+                 {"targets": [NAME], "networks": [network], "depth": DEPTHS, "reference": str, "sensitive": str, "areas": [str]})
     where = f"{where} ({got['id']})"
     if not got["from"] < got["until"] or got["until"] - got["from"] > LONGEST:
         raise Wrong(where, "`until` comes after `from`, and one year later at most")

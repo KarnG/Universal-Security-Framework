@@ -58,7 +58,7 @@ def test_a_whole_run(box):
     code, said = box("scan", "box")
     assert code == 1, said
     seen = result(box)
-    assert seen["targets"][0]["assessed"] and [part["state"] for part in seen["targets"][0]["parts"]] == ["assessed", "assessed"]
+    assert seen["targets"][0]["assessed"] and [part["state"] for part in seen["targets"][0]["parts"]] == ["assessed", "left out", "left out", "left out", "assessed"]
     assert box.port in [port["port"] for port in seen["targets"][0]["ports"]]
     assert seen["counts"]["pass"] and seen["log"]["seq"]
     text = next((box.home / "results").glob("*/report.html")).read_text()
@@ -101,7 +101,7 @@ def test_a_dry_run_sends_nothing(box):
 
 def test_only_a_strangers_look_needs_no_passphrase(box):
     code, said = box("scan", "--mode", "outside")
-    assert code in (0, 1) and [part["adapter"] for part in result(box)["targets"][0]["parts"]] == ["services"]
+    assert code in (0, 1) and {part["adapter"] for part in result(box)["targets"][0]["parts"]} == {"services", "nmap", "sshaudit", "testssl"}
 
 
 def test_accepting_a_risk(box):
@@ -119,7 +119,7 @@ def test_what_a_target_says_is_never_markup():
     finding = {"key": evil, "target": evil, "check": evil, "adapter": "x", "class": "c", "object": evil, "weight": "high", "sure": "proven", "says": evil, "seen": evil, "want": evil, "fix": evil, "breaks": evil,
                "confirm": evil, "tried": {"on": evil, "grade": "real", "date": evil}, "also": [], "asked": [evil], "accepted": None}
     part = {"adapter": evil, "title": evil, "state": "assessed", "why": evil, "asked": 1, "not_proved": [{"check": evil, "says": evil, "want": evil, "why": [evil], "more": 2}],
-            "passed": [{"check": evil, "want": evil, "seen": 1}], "incomplete": [evil], "counts": {}}
+            "passed": [{"check": evil, "want": evil, "seen": 1}], "incomplete": [evil], "quiet": 1, "counts": {}}
     way = {"people": [evil], "steps": [{"text": evil, "seen": evil, "asked": evil, "at": evil}], "repair": ""}
     data = {"id": evil, "title": evil, "owner": None, "verdict": "open", "people": [evil], "possible": [], "ways": [way], "kinds": {"nfs": "asked"}, "asked": 1, "questions": [{"question": evil, "at": "", "settles": 1}],
             "administrators": [evil], "newcomers": [], "listed_without_access": [], "good_until": ""}

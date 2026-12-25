@@ -2,6 +2,7 @@
 
 import json
 import socket
+import subprocess
 import threading
 import time
 from dataclasses import replace
@@ -146,7 +147,9 @@ def test_sudo_without_rights_is_said_as_such(world, ssh_server):
     port, pin, key = ssh_server
     gateway, target = world(SHELL, port, {"kind": "key", "user": real.ME, "private_key": key}, pin, root=True)
     with gateway.session(target, SHELL) as session:
-        assert session.ask("root", ["id -u"])["id -u"]["state"] in ("refused", "absent")
+        said = session.ask("root", ["id -u"])["id -u"]["state"]
+    allowed = subprocess.run(["sudo", "-n", "id", "-u"], capture_output=True, check=False).returncode == 0      # whoever runs the tests may have the right
+    assert said == "ok" if allowed else said in ("refused", "absent")
 
 
 def test_nothing_of_the_key_stays_on_the_disk(world, ssh_server):

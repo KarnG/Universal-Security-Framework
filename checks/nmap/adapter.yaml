@@ -1,0 +1,53 @@
+# Nmap, in the cage, one open port at a time. It names what our own questions did not know, and adds what its harmless scripts see.
+# Left out on purpose: everything that Nmap itself files under brute, dos, exploit, external or fuzzer, and smb-enum-shares, which tries to write.
+adapter: nmap
+title: Nmap on open ports
+for: [any]
+over: tool
+sign_in: []
+pages: none
+calm: {connections: 20, seconds: 150, stop_after: 20}
+
+values:
+  port: {of: port, first: "0-9", chars: "0-9", most: 5}
+
+ask:
+  names:   {ask: "nmap -n -Pn -sT --unprivileged -sV --version-intensity 5 --max-retries 1 --host-timeout 120s -oX result -p <port> ADDRESS", as: nmap, each: ports, where: unknown, most: 60, depth: standard}
+  smb:     {ask: "nmap -n -Pn -sT --unprivileged --script smb-protocols,smb2-security-mode,smb-vuln-ms17-010 --host-timeout 120s -oX result -p <port> ADDRESS", as: nmap, each: ports, where: smb, most: 5, depth: standard}
+  tls:     {ask: "nmap -n -Pn -sT --unprivileged --script ssl-heartbleed,ssl-ccs-injection --host-timeout 120s -oX result -p <port> ADDRESS", as: nmap, each: ports, where: tls, most: 30, depth: standard}
+
+tables:
+  holes_names: {each: names}
+  holes_smb:   {each: smb}
+  holes_tls:   {each: tls}
+
+facts:
+  port: {each: names}
+
+checks:
+  NMP-SMB-HOLE:
+    each: holes_smb
+    object: "tcp/{port}: {id}"
+    class: nmap.hole
+    weight: critical
+    says: Nmap reports a known hole in this file server
+    want: no script reports VULNERABLE
+    fix: Install the updates of the maker. For MS17-010 also switch SMB 1 off.
+    breaks: Machines that only speak SMB 1.
+    confirm: nmap -Pn --script smb-vuln-ms17-010 -p 445 HOST
+    empty: na
+    tried: {on: Nmap 7.94 and the example in its manual, grade: example, date: 2026-12-25}
+    broken_by: {smb: ["NOT VULNERABLE", "VULNERABLE"]}
+  NMP-TLS-HOLE:
+    each: holes_tls
+    object: "tcp/{port}: {id}"
+    class: tls.hole
+    weight: high
+    says: Nmap reports a known hole in the encryption of this port
+    want: no script reports VULNERABLE
+    fix: Update the TLS library, usually OpenSSL, and start the service again. After Heartbleed also change keys and passwords.
+    breaks: Nothing, apart from the restart.
+    confirm: nmap -Pn --script ssl-heartbleed,ssl-ccs-injection -p PORT HOST
+    empty: na
+    tried: {on: Nmap 7.94 and OpenSSL 3.0, grade: real, date: 2026-12-25}
+    broken_by: {tls: ["NOT VULNERABLE", "VULNERABLE"]}

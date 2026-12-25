@@ -110,6 +110,8 @@ def _targets(result: dict) -> str:
             out.append("<div class=wide><table><tr><th>Open port</th><th>What answers</th><th>It says</th></tr>" + "".join(f"<tr><td>{t(p['port'])}</td><td>{t(p['service'])}</td><td>{t(p['says'])}</td></tr>" for p in target["ports"]) + "</table></div>")
         for part in target["parts"]:
             out.append(f"<p><b>{t(part['title'] or 'Nothing')}</b>: " + (f"{counted(part['asked'], 'question')} asked." if part["state"] == "assessed" else t(part["why"])) + "</p>")
+            if part["quiet"]:
+                out.append(f"<p class=soft>{counted(part['quiet'], 'check')} of this tool saw nothing. That alone is no proof.</p>")
             if part["not_proved"]:
                 out.append(f"<details><summary>Not proved ({len(part['not_proved'])})</summary><ul>" + "".join(f"<li>{t(n['want'])}<br><span class=soft>{t(n['check'])}: {t('; '.join(n['why']))}{_more(n['more'])}</span></li>" for n in part["not_proved"]) + "</ul></details>")
             if part["passed"]:

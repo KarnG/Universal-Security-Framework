@@ -16,11 +16,12 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, cage, config, engine, policy, setup
+from . import __version__, cage, config, engine, finding, policy, setup, tools
 from .config import MAY, Config, Target
 from .keys import open_log, signer
 from .report import page, words
-from .util import Denied, UsvafError, plain, write_private
+from .report.words import counted
+from .util import Denied, UsvafError, iso, now, plain, write_private
 from .vault import Vault, ask_passphrase
 
 
@@ -38,6 +39,10 @@ def _parser() -> argparse.ArgumentParser:
     scan.add_argument("--mode", choices=("all", "outside"), default="all", help="outside: only what a stranger sees, no credentials")
     scan.add_argument("--dry-run", action="store_true", help="show every question and send nothing")
     scan.add_argument("--output", help="folder for the results, normally ~/.usvaf/results")
+
+    find = verbs.add_parser("find", help="look for systems that nobody listed, in networks with an approval for it")
+    find.add_argument("networks", nargs="*", metavar="NETWORK", help="for example 192.0.2.0/24; none means all that are approved")
+    find.add_argument("--leave-out", action="append", default=[], metavar="NETWORK", help="addresses that must not be touched")
 
     report = verbs.add_parser("report", help="show the last result")
     report.add_argument("run", nargs="?")
@@ -104,6 +109,9 @@ def _parser() -> argparse.ArgumentParser:
     admin.add_parser("go", help="end the stop")
     admin.add_parser("log", help="check the log against all older reports")
     admin.add_parser("coverage", help="which products and which checks there are, and what they were tried on")
+    kit = admin.add_parser("tools", help="programs of others that this one starts: Nmap, testssl.sh, ssh-audit")
+    kit.add_argument("--fetch", action="store_true", help="get them, each only with the right checksum")
+    kit.add_argument("--from", dest="file", help="take one from a file, for a computer without internet")
     admin.add_parser("questions", help="every line that this program may send").add_argument("product", nargs="?")
     return top
 
@@ -115,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
             raise UsvafError("root", "do not run this as root: as root the lock around other programs cannot work, and nothing here needs it")
         os.umask(0o077)
         home = config.folder(given.home)
-        return {"scan": _scan, "report": _report, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
+        return {"scan": _scan, "find": _find, "report": _report, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
     except Denied as error:
         print(f"Refused: {error.message}", file=sys.stderr)
         return 3
@@ -149,7 +157,7 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
         raise UsvafError("unknown_product", f"{sorted(unknown)[0]} is no product here. There is: {', '.join(known)}")
     only = set(given.only) or set(known)
     if given.mode == "outside":
-        only &= {name for name, adapter in known.items() if adapter.over == "service"}
+        only &= {name for name, adapter in known.items() if adapter.over in engine.WITHOUT_LOGIN}
     log = open_log(home)
     if given.dry_run:
         for row in engine.Run(settings, log, known, depth=given.depth, only=only).plan(targets):
@@ -157,7 +165,7 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
             print("".join(f"    {line}\n" for line in row["questions"]) if row["over"] != "service" else "", end="")
         print("Nothing was sent.")
         return 0
-    needs = any(target.login for target in targets) and any(known[name].over != "service" for name in only)
+    needs = any(target.login for target in targets) and any(known[name].over not in engine.WITHOUT_LOGIN for name in only)
     run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True))
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
@@ -166,6 +174,30 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     print("\n".join(plain(line, 500) if not line.startswith("  ") else "  " + plain(line, 500) for line in words(result)))
     print(f"\nReport: {folder / 'report.html'}")
     return engine.exit_code(result)
+
+
+def _find(given: argparse.Namespace, home: Path) -> int:
+    settings = config.load(home)
+    networks = [config.network("find", text) for text in given.networks] or [n for a in settings.approvals if "find" in a.may and a.ends > now() for n in a.networks]
+    if not networks:
+        raise UsvafError("nothing_to_do", "no network is approved for this. Begin with: usvaf approve --may find --network 192.0.2.0/24")
+    leave_out = [config.network("--leave-out", text) for text in given.leave_out]
+    log, found, tell = open_log(home), {}, lambda text: print(text, file=sys.stderr, flush=True)
+    for network in dict.fromkeys(networks):
+        approval = policy.network_for(settings, network)
+        tell(f"{network}: this can take {max(1, finding.seconds_for(network.num_addresses) // 60)} minutes")
+        log.write("look for systems", approval=approval.id, detail={"network": str(network), "left_out": [str(n) for n in leave_out]})
+        found |= {row["at"]: row for row in finding.look(settings, network, leave_out, tell)}
+        log.write("looked for systems", approval=approval.id, detail={"network": str(network), "found": len(found)})
+    new = [row for row in found.values() if not row["listed"]]
+    write_private(home / "found.json", json.dumps({"at": iso(), "networks": [str(n) for n in networks], "found": list(found.values())}, indent=1))
+    print(f"{counted(len(found), 'system')} found, {len(new)} of them not on your list.")
+    for row in new:
+        print(plain(f"  {row['at']:16} {row['name'] or '(no name)':30} {row['looks_like']}  ports {', '.join(map(str, row['ports'])) or 'none open'}", 200))
+    if new:
+        print(f"To check one: usvaf target add NAME {new[0]['at']} --class linux, then usvaf approve NAME")
+    print("Systems that drop everything stay unseen, unless they are in the same network as this computer.")
+    return 1 if new else 0
 
 
 def _results(home: Path) -> list[Path]:
@@ -233,9 +265,10 @@ def _approve(given: argparse.Namespace, home: Path) -> int:
         open_log(home).write("approval ended", by=getpass.getuser(), approval=given.end)
         print(f"{given.end} is over.")
         return 0
-    if not given.targets:
+    may = given.may or ["services", "login"]
+    if not given.targets and set(may) != {"find"}:
         raise UsvafError("nothing_to_do", "name the systems: usvaf approve NAME ...")
-    row = setup.approve(home, given.targets, given.may or ["services", "login"], given.days, given.depth, given.reference, given.network, given.by)
+    row = setup.approve(home, given.targets, may, given.days, given.depth, given.reference, given.network, given.by)
     open_log(home).write("approved", by=row["by"], approval=row["id"], detail=row)
     print(f"Approval {row['id']}, valid until {row['until']}: " + "; ".join(MAY[word] for word in row["may"]))
     return 0
@@ -321,6 +354,12 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
         report = verify(home / "log" / "log.jsonl", signer(home).verifier(), heads)
         print(f"{report['entries']} entries, compared with {len(heads)} reports: " + ("whole" if report["ok"] else "NOT whole\n  " + "\n  ".join(report["errors"][:20])))
         return 0 if report["ok"] else 1
+    elif given.what == "tools":
+        config.make(home)
+        if given.file:
+            print(tools.from_file(Path(given.file), home))
+        for tool in tools.all_tools(home):
+            print(tools.fetch(tool.name, home) if given.fetch else f"{tool.title}: {tool.why or 'version ' + tool.version}")
     elif given.what == "coverage":
         for adapter in engine.adapters().values():
             real = sum(check["tried"]["grade"] == "real" for check in adapter.checks.values())

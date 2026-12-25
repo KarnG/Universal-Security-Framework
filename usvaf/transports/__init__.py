@@ -111,6 +111,8 @@ def connect(over: str, way: Way) -> Connection:
         from .aws import Aws as kind
     elif over == "snmp":
         from .snmp import Snmp as kind
+    elif over == "tool":
+        from .tool import Tool as kind
     else:
         raise UsvafError("no_way", f"nothing is asked over {over} with a login")
     return kind(way)

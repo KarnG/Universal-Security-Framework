@@ -9,21 +9,23 @@ import secrets
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from . import __version__, cage, outside, policy, reach
 from .audit import AuditLog
-from .config import Config, Target
+from .config import DEPTHS, Config, Target
 from .gateway import Gateway, Session
 from .judging import Judge, about
 from .manifest import Adapter, load
-from .truth import FAIL, NOT_APPLICABLE, NOT_PROVED, PASS, Verdict, decide, finding_key
+from .transports import NotReached
+from .truth import FAIL, NOT_APPLICABLE, NOT_PROVED, PASS, TO_CONFIRM, Verdict, decide, finding_key
 from .util import Denied, UsvafError, iso, now, plain
 from .vault import Vault
 
 AT_ONCE = 4
+WITHOUT_LOGIN = {"service": 0, "tool": 1}       # and their order: a tool only gets ports that our own look found open
 MOST_ROUNDS = 1000
 BUILT_IN = Path(__file__).resolve().parent.parent / "checks"
 Say = Callable[[str], None]
@@ -35,20 +37,22 @@ class Part:
 
     adapter: str
     title: str
-    state: str = "assessed"      # assessed, not assessed, no login (nobody gave us one, which is no failure)
+    state: str = "assessed"      # assessed, not assessed, left out (nobody gave us a login, or a tool is not here: no failure)
     why: str = ""
     asked: int = 0
     checks: dict[str, Verdict] = field(default_factory=dict)
     facts: list[tuple[str, dict]] = field(default_factory=list)
     ways: dict[str, str] = field(default_factory=dict)
     broken: dict[str, str] = field(default_factory=dict)
+    quiet: list[str] = field(default_factory=list)      # checks of a foreign tool that saw nothing, which proves nothing
 
 
 @dataclass
 class Seen:
     target: Target
     parts: list[Part] = field(default_factory=list)
-    ports: list[dict] = field(default_factory=list)
+    ports: list[dict] = field(default_factory=list)             # for the page
+    open_ports: list[dict] = field(default_factory=list)        # for the tools
 
     @property
     def assessed(self) -> bool:
@@ -79,7 +83,7 @@ class Run:
         out = []
         for target in targets:
             for adapter in self._adapters(target):
-                action = "services" if adapter.over == "service" else "login"
+                action = "services" if adapter.over in WITHOUT_LOGIN else "login"
                 row = {"target": target.name, "adapter": adapter.name, "over": adapter.over, "refused": "", "questions": []}
                 try:
                     policy.address_of(target, policy.permit(self.config, target, action, self.depth))
@@ -93,7 +97,8 @@ class Run:
 
     def _adapters(self, target: Target) -> list[Adapter]:
         fits = [a for a in self.known.values() if "any" in a.serves or set(a.serves) & set(target.classes)]
-        return [a for a in fits if (not self.only or a.name in self.only) and (a.over == "service") == ("any" in a.serves)]
+        fits = [a for a in fits if (not self.only or a.name in self.only) and (a.over in WITHOUT_LOGIN) == ("any" in a.serves)]
+        return sorted(fits, key=lambda a: WITHOUT_LOGIN.get(a.over, 2))
 
     # ---- doing it ----
 
@@ -115,7 +120,7 @@ class Run:
             self.say(f"{target.name}: {adapter.title}")
             part = Part(adapter.name, adapter.title)
             try:
-                (self._outside if adapter.over == "service" else self._inside)(seen, adapter, part)
+                {"service": self._outside, "tool": self._tool}.get(adapter.over, self._inside)(seen, adapter, part)
             except UsvafError as error:
                 part.state, part.why = "not assessed", error.message
             except Exception as error:  # noqa: BLE001 - one target must not end the run
@@ -125,8 +130,8 @@ class Run:
             seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, and nothing else was asked"))
         return seen
 
-    def _about(self, target: Target) -> dict:
-        return about(target.name, target.classes, target.tags, self.began, places=places_on(self.config, target.name))
+    def _about(self, target: Target, ports: Iterable[dict] = ()) -> dict:
+        return about(target.name, target.classes, target.tags, self.began, places=places_on(self.config, target.name), ports=list(ports))
 
     def _outside(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         target = seen.target
@@ -134,31 +139,65 @@ class Run:
         address = policy.address_of(target, approval)
         self.log.write("look from outside", run=self.name, target=target.name, address=address, adapter=adapter.name, approval=approval.id, detail={"depth": self.depth})
         found = outside.look(target, address, self.depth)
-        seen.ports, part.asked = outside.summary(found), sum(bool(row.get("sent")) for row in found["answers"])
+        seen.ports, seen.open_ports, part.asked = outside.summary(found), outside.ports_for_tools(found), sum(bool(row.get("sent")) for row in found["answers"])
         if target.connect_only:
             part.why = "this machine only got a connect to its ports, so nothing was judged"
             part.state = "not assessed"
             return
         self._judge(target, adapter, part, outside.raw_answers(adapter, found), set())
 
+    def _tool(self, seen: Seen, adapter: Adapter, part: Part) -> None:
+        """A program of somebody else may add a finding "to confirm". It never says that something is fine."""
+        if not any(row.get(question.where) for row in seen.open_ports for question in adapter.questions.values() if not question.where or question.name not in self._too_deep(adapter)):
+            part.state, part.why = "left out", "no open port was of its kind" if self._too_deep(adapter) != set(adapter.questions) else f"it is only used at a deeper look (--depth {self._depth_of(adapter)})"
+            return
+        try:
+            session = self.gateway.session(seen.target, adapter, self.depth, [row["port"] for row in seen.open_ports])
+        except NotReached as error:         # not installed, or no lock: said once, and no failure of the target
+            part.state, part.why = "left out", error.message
+            return
+        with Judge(adapter) as judge, session:
+            part.broken = judge.self_test()
+            answers = self._ask_all(seen.target, adapter, session, judge, part, seen.open_ports)
+            if not any(_usable(raw) for raw in answers.values()):
+                part.state, part.why = "left out", next((r["why"] for r in _flat(answers) if r["why"]), "it had no answer")
+                return
+            self._verdicts(seen.target, adapter, part, judge, answers, session.left_out(), seen.open_ports)
+        asked = {name: verdict for name, verdict in part.checks.items() if not adapter.needs(adapter.checks[name]) & self._too_deep(adapter)}
+        part.quiet = [name for name, verdict in asked.items() if verdict.verdict == PASS]
+        part.checks = {name: replace(verdict, sure=TO_CONFIRM) for name, verdict in asked.items() if verdict.verdict in (FAIL, NOT_PROVED)}
+        for table, row in part.facts:
+            if table == "port" and "gap" not in row:
+                for port in seen.ports:
+                    if port["port"] == row["port"] and port["service"] == "unknown":
+                        port["service"], port["says"] = plain(f"{row['service']} (Nmap)", 60), plain(row["says"], 120)
+        part.facts = []
+
+    def _too_deep(self, adapter: Adapter) -> set[str]:
+        return {q.name for q in adapter.questions.values() if DEPTHS.index(q.depth) > DEPTHS.index(self.depth)}
+
+    @staticmethod
+    def _depth_of(adapter: Adapter) -> str:
+        return min((q.depth for q in adapter.questions.values()), key=DEPTHS.index)
+
     def _inside(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         target = seen.target
         if not target.login:
-            part.state, part.why = "no login", "no credential is named for this target, so only the look from outside was done. Add one with: usvaf credential add"
+            part.state, part.why = "left out", "no credential is named for this target, so only the look from outside was done. Add one with: usvaf credential add"
             return
         with Judge(adapter) as judge, self.gateway.session(target, adapter, self.depth) as session:
             part.broken = judge.self_test()
             answers = self._ask_all(target, adapter, session, judge, part)
             self._verdicts(target, adapter, part, judge, answers, session.left_out())
 
-    def _ask_all(self, target: Target, adapter: Adapter, session: Session, judge: Judge, part: Part) -> dict:
+    def _ask_all(self, target: Target, adapter: Adapter, session: Session, judge: Judge, part: Part, ports: Iterable[dict] = ()) -> dict:
         left_out, answers = session.left_out(), {}
         for question in adapter.questions.values():
             if question.name not in left_out and not question.each:
                 answers[question.name] = session.ask(question.name, [question.line])[question.line]
                 part.asked += 1
         for _ in range(MOST_ROUNDS):
-            more = judge.follow(self._about(target), answers, left_out)
+            more = judge.follow(self._about(target, ports), answers, left_out)
             if not more["asks"] and not more["pages"]:
                 break
             for name, lines in more["asks"].items():
@@ -180,11 +219,11 @@ class Run:
             part.broken = judge.self_test()
             self._verdicts(target, adapter, part, judge, answers, left_out)
 
-    def _verdicts(self, target: Target, adapter: Adapter, part: Part, judge: Judge, answers: dict, left_out: set[str]) -> None:
+    def _verdicts(self, target: Target, adapter: Adapter, part: Part, judge: Judge, answers: dict, left_out: set[str], ports: Iterable[dict] = ()) -> None:
         if not any(_usable(raw) for raw in answers.values()):
             why = next((r["why"] for r in _flat(answers) if r["why"]), "no question had an answer")
             raise UsvafError("no_answers", why)
-        got = judge.judge(self._about(target), answers, left_out)
+        got = judge.judge(self._about(target, ports), answers, left_out)
         for name, item in adapter.checks.items():
             if name in part.broken:
                 part.checks[name] = Verdict(NOT_PROVED, open=[f"this check did not notice its own planted fault today, so it was not used: {part.broken[name]}"])
@@ -241,7 +280,7 @@ class Run:
                      for name, v in part.checks.items() if v.verdict == NOT_PROVED]
             passed = [{"check": name, "want": self.known[part.adapter].checks[name]["want"], "seen": v.good} for name, v in part.checks.items() if v.verdict == PASS]
             incomplete = [name for name, v in part.checks.items() if v.verdict == FAIL and v.open]
-            parts.append({"adapter": part.adapter, "title": part.title, "state": part.state, "why": part.why, "asked": part.asked, "not_proved": open_, "passed": passed, "incomplete": incomplete,
+            parts.append({"adapter": part.adapter, "title": part.title, "state": part.state, "why": part.why, "asked": part.asked, "not_proved": open_, "passed": passed, "incomplete": incomplete, "quiet": len(part.quiet),
                           "counts": dict(Counter(v.verdict for v in part.checks.values()))})
         return {"name": one.target.name, "at": one.target.at or one.target.file, "classes": list(one.target.classes), "assessed": one.assessed, "ports": one.ports, "parts": parts}
 

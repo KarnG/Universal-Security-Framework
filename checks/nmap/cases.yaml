@@ -1,0 +1,14 @@
+# The form is that of Nmap 7.94, with an invented address.
+target:
+  name: practice
+  ports: [{port: 8009, unknown: true}, {port: 445, smb: true}, {port: 443, tls: true}]
+healthy:
+  names:
+    8009: |
+      <?xml version="1.0"?><nmaprun scanner="nmap" version="7.94SVN"><host><status state="up" reason="user-set"/><address addr="192.0.2.10" addrtype="ipv4"/><ports><port protocol="tcp" portid="8009"><state state="open"/><service name="ajp13" product="Apache Jserv" version="1.3" extrainfo="Protocol v1.3" method="probed" conf="10"/></port></ports></host><runstats><finished exit="success"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>
+  smb:
+    445: |
+      <?xml version="1.0"?><nmaprun scanner="nmap" version="7.94SVN"><host><status state="up" reason="user-set"/><address addr="192.0.2.10" addrtype="ipv4"/><ports><port protocol="tcp" portid="445"><state state="open"/><service name="microsoft-ds" method="table" conf="3"/><script id="smb-vuln-ms17-010" output="NOT VULNERABLE"><table key="CVE-2017-0143"><elem key="title">Remote Code Execution vulnerability in Microsoft SMBv1 servers (ms17-010)</elem><elem key="state">NOT VULNERABLE</elem></table></script></port></ports></host><runstats><finished exit="success"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>
+  tls:
+    443: |
+      <?xml version="1.0"?><nmaprun scanner="nmap" version="7.94SVN"><host><status state="up" reason="user-set"/><address addr="192.0.2.10" addrtype="ipv4"/><ports><port protocol="tcp" portid="443"><state state="open"/><service name="https" method="table" conf="3"/><script id="ssl-heartbleed" output="NOT VULNERABLE"><table key="NMAP-1"><elem key="title">The Heartbleed Bug</elem><elem key="state">NOT VULNERABLE</elem></table></script></port></ports></host><runstats><finished exit="success"/><hosts up="1" down="0" total="1"/></runstats></nmaprun>

@@ -1,0 +1,13 @@
+# Shortened from the answer of ssh-audit 3.9.0 to OpenSSH 9.6.
+target:
+  name: practice
+  ports: [{port: 22, ssh: true}]
+healthy:
+  audit:
+    22: |
+      {"banner": {"protocol": "2.0", "software": "OpenSSH_9.6p1"}, "cves": [],
+       "kex": [{"algorithm": "sntrup761x25519-sha512@openssh.com", "notes": {"info": ["available since OpenSSH 8.5"]}},
+               {"algorithm": "ecdh-sha2-nistp256", "notes": {"fail": ["using elliptic curves that are suspected as being backdoored by the U.S. National Security Agency"]}},
+               {"algorithm": "diffie-hellman-group-exchange-sha256", "keysize": 3072, "notes": {"info": ["available since OpenSSH 4.4"]}}],
+       "key": [{"algorithm": "ssh-ed25519", "notes": {}}],
+       "enc": [{"algorithm": "aes256-gcm@openssh.com", "notes": {}}]}

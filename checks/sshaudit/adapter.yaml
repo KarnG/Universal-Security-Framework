@@ -1,0 +1,30 @@
+# ssh-audit, in the cage. It opens several connections and finds what one greeting does not show: short keys and short prime numbers.
+# Its flood tests (--dheat, --conn-rate-test) are never started.
+adapter: sshaudit
+title: ssh-audit on SSH ports
+for: [any]
+over: tool
+sign_in: []
+pages: none
+calm: {connections: 5, seconds: 120, stop_after: 5}
+
+values:
+  port: {of: port, first: "0-9", chars: "0-9", most: 5}
+
+ask:
+  audit: {ask: "ssh-audit --skip-rate-test --timeout 8 -j -p <port> ADDRESS", as: audit, each: ports, where: ssh, most: 10, depth: standard}
+
+checks:
+  SSA-SHORT:
+    each: audit
+    object: "tcp/{asked_for.port}: {algorithm}"
+    class: ssh.short
+    weight: medium
+    says: SSH uses a key or a prime number that is too short, or a method that is broken
+    want: RSA keys and prime numbers from 2048 bits on
+    fix: Make a new host key with ssh-keygen -t ed25519, and take the named methods out of KexAlgorithms, HostKeyAlgorithms or Ciphers.
+    breaks: Very old clients. People have to confirm the new host key.
+    confirm: ssh-audit HOST
+    empty: na
+    tried: {on: ssh-audit 3.9.0 and OpenSSH 9.6, grade: real, date: 2026-12-25}
+    broken_by: {audit: ['"info": ["available since OpenSSH 4.4"]', '"fail": ["using small 1024-bit modulus"]']}

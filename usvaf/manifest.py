@@ -17,7 +17,7 @@ from .readers import READERS
 from .truth import EXAMPLE, REAL
 from .util import Denied, UsvafError, digest, parse_yaml
 
-OVER = {"ssh", "rest", "ldap", "aws", "cloudstack", "sql", "snmp", "service", "file"}
+OVER = {"ssh", "rest", "ldap", "aws", "cloudstack", "sql", "snmp", "service", "tool", "file"}
 SIGN_IN = {"key", "password", "certificate", "basic", "bearer", "header", "session", "bind", "aws", "signed", "community", "snmpv3", "kubeconfig"}
 WEIGHTS = ("critical", "high", "medium", "low")
 DEPTHS = ("fast", "standard", "deep")
@@ -27,6 +27,7 @@ CHECK = {"each", "object", "class", "weight", "says", "want", "fix", "breaks", "
 CHECK_MAY = {"from", "empty", "may_miss", "also", "depth", "refs", "opens"}
 OPENS = {"root", "administration", "commands", "a desktop", "data", "files"}
 BUILT_IN = "target"  # one row about the target itself: name, classes, tags, today
+PORTS = "ports"    # the open ports of this target, as the look from outside found them: {port, NAME OF THE SERVICE: true, tls, unknown}
 PLACES = "places"  # the folders on this target that hold important data, and those above them, as `data.yaml` names them
 NAME = re.compile(r"[a-z][a-z0-9_]{0,40}")
 CHECK_ID = re.compile(r"[A-Z][A-Z0-9]*(-[A-Z0-9]+)+")
@@ -108,7 +109,7 @@ class Question:
         self._check(name)
 
     def _check(self, name: str) -> None:
-        if not NAME.fullmatch(name) or name in (BUILT_IN, PLACES):
+        if not NAME.fullmatch(name) or name in (BUILT_IN, PLACES, PORTS):
             raise Refused(name, "a question has a short name of small letters, digits and _")
         if self.depth not in DEPTHS or type(self.most) is not int or not 0 < self.most <= 100_000:
             raise Refused(name, "`depth` is fast, standard or deep, `most` a number")
@@ -116,13 +117,15 @@ class Question:
             raise Refused(name, "the program never asks this")
         if bool(self.names) != bool(self.each):
             raise Refused(name, "a <value> needs `each`, and `each` needs a <value>")
-        if self.over == "ssh":
+        if self.over == "tool" and (self.names != ["port"] or self.each != PORTS or "ADDRESS" not in self.line):
+            raise Refused(name, "a tool gets one <port> for each of `ports`, and ADDRESS for the address")
+        if self.over in ("ssh", "tool"):
             if len(self.names) > 1:
                 raise Refused(name, "one <value> at most in a command")
             sample = re.sub(r"<[a-z_]+>", "a", self.line)
             if shlex.join(shlex.split(sample)) != sample:
                 raise Refused(name, f"write it in plain quoting: {shlex.join(shlex.split(sample))}")
-        elif self.root:
+        if self.root and self.over != "ssh":
             raise Refused(name, "`root` is for commands")
 
     def fill(self, row: dict) -> str:
@@ -237,11 +240,11 @@ def build(given: dict, source: str, cases: dict) -> Adapter:
     values = {n: Value.read(f"{where}: value {n}", v) for n, v in given.get("values", {}).items()}
     questions = {n: Question(n, q, values, given["over"], given["pages"]) for n, q in given["ask"].items()}
     tables, facts, checks = given.get("tables", {}), given.get("facts", {}), given.get("checks", {})
-    known, functions = set(questions) | {BUILT_IN, PLACES}, _functions(source, where)
+    known, functions = set(questions) | {BUILT_IN, PLACES, PORTS}, _functions(source, where)
     for question in questions.values():
         if question.reader not in {*READERS, "json"} and f"read_{question.reader}" not in functions:
             raise Refused(question.name, f"nobody can read `as: {question.reader}`")
-        if question.each and question.each not in {*questions, PLACES}:
+        if question.each and question.each not in {*questions, PLACES, PORTS}:
             raise Refused(question.name, "`each` names no question")
     for name, item in tables.items():
         _only(name, item, {"from"}, {"each"})

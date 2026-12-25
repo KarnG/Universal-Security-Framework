@@ -26,7 +26,7 @@ def permit(config: Config, target: Target, action: str, depth: str = "fast", mom
     moment = moment or now()
     named = [a for a in config.approvals if target.name in a.targets]
     if not named:
-        raise Denied("not_approved", f"nobody has allowed anything on {target.name}. Add an approval: usvaf admin approve")
+        raise Denied("not_approved", f"nobody has allowed anything on {target.name}. Add an approval: usvaf approve {target.name}")
     valid = [a for a in named if a.starts <= moment < a.ends]
     if not valid:
         raise Denied("approval_over", f"the approval for {target.name} is not valid now ({named[-1].starts:%Y-%m-%d} to {named[-1].ends:%Y-%m-%d})")
@@ -64,6 +64,12 @@ def look_up(name: str) -> list[str]:
         return []
 
 
+def never(address: str) -> bool:
+    """No single computer, or a cloud's own service."""
+    ip = inner(address)
+    return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved or str(ip) in ("255.255.255.255", "168.63.129.16", "fd00:ec2::254")
+
+
 def address_of(target: Target, approval: Approval, resolve: Callable[[str], list[str]] = look_up) -> str:
     """The one address that will be used. A name may lead anywhere, so the approval has to name the network it leads to."""
     try:
@@ -76,7 +82,7 @@ def address_of(target: Target, approval: Approval, resolve: Callable[[str], list
     reasons = []
     for address in found:
         ip = inner(address)
-        if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved or str(ip) in ("255.255.255.255", "168.63.129.16", "fd00:ec2::254"):
+        if never(address):
             reasons.append(f"{address} is never asked: it is no single computer, or a cloud's own service")
         elif any(ip.version == network.version and ip in network for network in approval.networks):
             return address
