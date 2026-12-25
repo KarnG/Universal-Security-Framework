@@ -18,7 +18,6 @@ import datetime as dt
 import functools
 import json
 import re
-import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,13 +34,12 @@ ACTION, EVENT = "default-passwords", "first password tried"
 PER_ACCOUNT, PER_TARGET, PER_NAME = 2, 5, 2
 DAY, HOUR = dt.timedelta(hours=24), dt.timedelta(hours=1)
 PAUSE = 2.0     # seconds after each try
-QUEUE = 600     # seconds that a second run waits for its turn
+QUEUE = 600     # seconds that another system or another run waits for its turn
 # A wrong password there can lock a real person out, and its accounts are not local to one device.
 DIRECTORIES = {"active-directory", "ad", "domain-controller", "ldap", "openldap", "389ds", "oud", "freeipa", "ipa", "kerberos", "kerberos-kdc", "kdc", "krb5", "windows"}
 DIRECTORY_PORTS = {88, 389, 464, 636, 3268, 3269}
 CENTRAL = "central-login"       # a tag for devices that ask a directory for every account name, `admin` too
 ACCEPTED, REFUSED, UNCLEAR, LEFT = "accepted", "refused", "unclear", "not tried"
-_turn = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -127,7 +125,7 @@ def spots(target: Target, seen: dict, product: Product) -> list[ways.Spot]:
 def allowed(config: Config, target: Target, attended: bool) -> Approval:
     """The approval for this very target, or Denied with the reason. Asked again before every single try."""
     approval = policy.permit(config, target, ACTION)
-    if directory := DIRECTORIES & {name.replace("_", "-") for name in target.classes}:
+    if directory := DIRECTORIES & set(target.classes):
         raise Denied("directory", f"{target.name} is a directory or a member of one ({sorted(directory)[0]}): a wrong password there can lock a person out, so none is tried")
     if CENTRAL in target.tags:
         raise Denied("directory", f"{target.name} has the tag {CENTRAL}: it asks a directory for its accounts, so no password is tried")
@@ -190,7 +188,7 @@ def look(config: Config, target: Target, address: str, seen: dict, log: AuditLog
 def _account(config: Config, target: Target, address: str, places: list[ways.Spot], product: Product, pairs: list[Pair], row: dict, ledger: Ledger, attended: bool) -> str:
     """Tries the published passwords of one account. Returns why nothing more may be tried on this target, or "" when it may go on."""
     for pair in pairs:
-        with _turn, file_lock(ledger.log.path.with_name("tries.lock"), QUEUE):
+        with file_lock(ledger.log.path.with_name("tries.lock"), QUEUE):
             approval = allowed(config, target, attended)
             spot = _ready(address, target, places, pair, row)
             if row["state"] == ACCEPTED or not spot:
