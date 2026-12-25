@@ -134,6 +134,11 @@ class Computers:
         if twice and met:
             tables.loose["addresses that two machines have"].add(f"{row['host']} may be {min(met)}")
             self.doubtful |= {*met, row["host"].lower()}
+        if row["host"].lower() in self.rows:        # two clusters both have a node1. Too many ways are shown rather than too few, and what was read about the first one stays
+            tables.loose["names that two computers claim"].add(f"{row['host']}: one at {', '.join(row['addresses'][:3])}, and one that was read or told before")
+            self.doubtful.add(row["host"].lower())
+            self._know(row["host"].lower(), row["names"], row["addresses"], tables)
+            return
         self._add(row, tables)      # nobody knows it, or two computers claim it, and that is told there
 
     def find(self, name: str) -> str:
