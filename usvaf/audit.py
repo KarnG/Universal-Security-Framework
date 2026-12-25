@@ -45,7 +45,7 @@ class AuditLog:
         self._fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o600)
 
     def _refresh(self) -> None:
-        """Another process (the portal, or a command) may have written since. Continue from
+        """Another command may have written since. Continue from
         its last entry, after checking that entry."""
         here = os.stat(self.path)
         size = here.st_size
