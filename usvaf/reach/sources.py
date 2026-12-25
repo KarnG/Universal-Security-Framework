@@ -257,7 +257,11 @@ class Sources:
             if row.get("system"):
                 system = self.computers.find(row["system"])
                 way = KIND_WAY.get(row.get("kind") or "", "")
-                self.give((f"ctl:{system}",), "everything", way, f"{system} may hold more", row, self.ask(f"What does {system} hold? {row['gap']}", system, way))
+                if row.get("kind"):
+                    kinds[system].add(row["kind"])
+                named = [f"root:{self.computers.find(h)}" for h in row.get("hosts") or ()] + [f"holds:{p}" for place in row.get("places") or () for p in self._behind(place)]
+                for gives in named or ["everything"]:
+                    self.give((f"ctl:{system}",), gives, way, f"{system} may hold more", row, self.ask(f"What does {system} hold? {row['gap']}", system, way))
         led = set()
         for row in self.rows["admin"]:
             system = self.computers.find(row["system"])
@@ -301,9 +305,23 @@ class Sources:
         for host in sorted(hosts):
             self.give((f"ctl:{system}",), f"{gives}:{host}", way, f"{text} {host}", row)
         for place in row.get("places") or ():
-            self.give((f"ctl:{system}",), f"holds:{self.computers.place(place)}", way, f"{text} {place}", row)
+            for one in self._behind(place):
+                self.give((f"ctl:{system}",), f"holds:{one}", way, f"{text} {place}", row)
         if not hosts and not row.get("places") and not row.get("everything"):
             self.give((f"ctl:{system}",), "everything", way, text, row, self.ask(f"What does {system} hold? Nobody has listed it.", system, way))
+
+    def _behind(self, place: str) -> list[str]:
+        """The place, and what lies there from elsewhere: a folder of a computer may be a folder of a file server that is mounted there."""
+        out = [self.computers.place(place)]
+        host, _, path = out[0].partition(":")
+        for row in self.rows["mount"]:
+            at = row["at"].rstrip("/")
+            if self.computers.find(row["host"]) == host:
+                if f"{path}/".startswith(f"{at}/"):
+                    out.append(self.computers.place(row["place"]).rstrip("/") + path[len(at):])
+                elif f"{at}/".startswith(f"{path.rstrip('/')}/"):
+                    out.append(self.computers.place(row["place"]))
+        return out
 
     def _changes(self) -> None:
         for row in self.rows["may_change"]:

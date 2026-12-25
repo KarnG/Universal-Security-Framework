@@ -554,8 +554,8 @@ def _runs(system: str, hosts: list[str], places: list[str], gap: str = "") -> li
     return [{"system": system, "kind": "configuration", "hosts": sorted(set(hosts)), "places": sorted(set(places)), **({"gap": gap} if gap else {})}] if hosts or places else []
 
 
-def _starting(space: str) -> str:
-    return f"pods in {space}"
+def _pods_in(space: str, me: str, running: bool = False) -> str:
+    return f"namespace {space} of {me}{' (running pods)' if running else ''}"
 
 
 def fact_runs(version, see) -> list[dict]:
@@ -566,9 +566,9 @@ def fact_runs(version, see) -> list[dict]:
     out = _runs(me, nodes, [place for place, _ in everything])
     persons = [row for row in see.some("people") if _person(row) and not row["cluster"]]
     for space in sorted({one["namespace"] for row in persons for one in row["starts"]}):
-        out += _runs_started(f"{me} {_starting(space)}", space, nodes, shared, see)
+        out += _runs_started(_pods_in(space, me), space, nodes, shared, see)
     for space in sorted({one["namespace"] for row in persons for one in row["enters"]}):
-        out += _runs_running(f"{me} running {_starting(space)}", space, see)
+        out += _runs_running(_pods_in(space, me, True), space, see)
     return out
 
 
@@ -610,8 +610,8 @@ def fact_admin(row, see) -> list[dict]:
     here = {"who": row["name"].removeprefix("oidc:"), "kind": kind}
     if row["cluster"]:
         return [{**here, "system": me, "how": row["cluster"]}]
-    out = [{**here, "system": f"{me} {_starting(one['namespace'])}", "how": f"{one['why']} in {one['namespace']}"} for one in row["starts"]]
-    return out + [{**here, "system": f"{me} running {_starting(one['namespace'])}", "how": f"{one['why']} in {one['namespace']}"} for one in row["enters"]]
+    out = [{**here, "system": _pods_in(one['namespace'], me), "how": f"{one['why']} in {one['namespace']}"} for one in row["starts"]]
+    return out + [{**here, "system": _pods_in(one['namespace'], me, True), "how": f"{one['why']} in {one['namespace']}"} for one in row["enters"]]
 
 
 def fact_admin_holders(version, see) -> dict:
