@@ -1,0 +1,182 @@
+# Juniper Junos, from a saved `show configuration`, with brackets or as `set` lines. Nothing is sent to the device.
+# The reader hides every secret first. A part of the configuration that stands behind the parts that are judged shows that these were not cut off.
+adapter: junos
+title: Juniper Junos
+for: [junos, juniper]
+over: file
+sign_in: []
+pages: none
+notes: |
+  Save the configuration with `show configuration | no-more`, or `show configuration | display set | no-more`, from an account of the class super-user.
+  Other classes see the secrets hidden, and sometimes less than everything.
+
+ask:
+  config: {ask: all, as: config}
+
+facts:
+  host:    {each: config}
+  account: {each: config}
+  admin:   {each: config}
+
+ways:
+  nfs: []
+  smb: []
+  job: []
+  sudo_keys: []
+  client_root: []
+
+checks:
+  JUN-CLEAR-TEXT:
+    each: config
+    object: "{name}"
+    class: remote_admin.telnet
+    weight: high
+    says: the device can be administered in plain text, so anybody on the way reads the password
+    want: SSH, NETCONF over SSH and HTTPS only
+    fix: "Set `delete system services telnet` (or the service that is named), after a sign-in over SSH was tried."
+    breaks: People and scripts that still use the service.
+    confirm: "show configuration system services"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        inactive: ftp;", "        telnet;"]}
+    also:
+      - {what: the web interface without encryption, change: {config: ["        inactive: ftp;", "        web-management {\n            http;\n        }"]}, want: fail}
+      - {what: a file that was cut off, change: {config: ["firewall {\n", "firewall {{\n"]}, want: not proved}
+  JUN-FROM-EVERYWHERE:
+    each: config
+    object: "{name}"
+    class: remote_admin.everywhere
+    weight: high
+    says: the sign-in of the device answers every address that reaches it
+    want: a list with the addresses of the administrators
+    fix: "Write a firewall filter that accepts SSH, NETCONF and HTTPS only from the networks of the administrators, and put it on lo0 with `commit confirmed 5`."
+    breaks: Administrators and tools that come from an address outside the filter. A filter that forgets routing protocols stops the routing.
+    confirm: "show configuration interfaces lo0"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["                filter {\n                    input PROTECT;\n                }\n", ""]}
+    also:
+      - {what: a filter that lets everybody in, change: {config: ["10.99.0.0/24;", "0.0.0.0/0;"]}, want: fail}
+      - {what: a filter that is not there, change: {config: ["filter PROTECT {", "filter OTHER {"]}, want: not proved}
+      - {what: a condition that nobody knows, change: {config: ["            term manage {\n                from {\n", "            term strange {\n                from {\n                    ttl 255;\n                }\n                then accept;\n            }\n            term manage {\n                from {\n"]}, want: not proved}
+  JUN-ROOT-LOGIN:
+    each: config
+    object: "ssh root"
+    class: ssh.root_password
+    weight: high
+    says: root may sign in over SSH with a password, and nobody sees which person it was
+    want: root-login deny
+    fix: "Set `system services ssh root-login deny`, after another account of the class super-user was tried."
+    breaks: Scripts that sign in as root.
+    confirm: "show configuration system services ssh"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["root-login deny;", "root-login allow;"]}
+    also:
+      - {what: nothing said, change: {config: ["            root-login deny;\n", ""]}, want: not proved}
+  JUN-SSH-WEAK:
+    each: config
+    empty: na
+    object: "ssh"
+    class: ssh.weak
+    weight: medium
+    says: SSH accepts version 1 or methods that are broken
+    want: version 2, encryption with ctr or gcm, SHA-2
+    fix: "Set `protocol-version v2`, `ciphers [ aes256-ctr aes256-gcm@openssh.com ]` and `macs hmac-sha2-256` under `system services ssh`."
+    breaks: Very old SSH programs.
+    confirm: "show configuration system services ssh"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["aes256-ctr aes256-gcm@openssh.com", "aes256-ctr aes128-cbc"]}
+    also:
+      - {what: nothing said, change: {config: ["            protocol-version v2;\n            ciphers [ aes256-ctr aes256-gcm@openssh.com ];\n            macs hmac-sha2-256;\n", ""]}, want: not proved}
+  JUN-OWN-ACCOUNTS:
+    each: config
+    object: "authentication-order"
+    class: accounts.not_central
+    weight: medium
+    says: administrators sign in with accounts that exist on this device only, so nobody notices when one should be gone
+    want: a central server is asked first, and one local account is kept for emergencies
+    fix: "Set up a TACACS+ or RADIUS server, then `system authentication-order [ tacplus password ]`."
+    breaks: Nothing when the server answers. Keep a session open while you try it.
+    confirm: "show configuration system authentication-order"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["    authentication-order [ tacplus password ];\n", ""]}
+  JUN-PASSWORD-WEAK:
+    each: config
+    empty: na
+    object: "user {name}"
+    class: passwords.weak_form
+    weight: medium
+    says: a password is stored in a form that is quickly guessed once somebody has the configuration
+    want: a form with SHA-256 or SHA-512
+    fix: "Set `system login password format sha512`, then give the account a new password."
+    breaks: Nothing.
+    confirm: "show configuration system login"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["$6$otherplanted$bqITEsxlHB0K5caIq523MXOQlfsZDiFPmZiSOvpf", "$1$planted$hx5rVt7rPNoS4wqbXKX7m0"]}
+    also:
+      - {what: a form that nobody knows, change: {config: ["$6$otherplanted$", "$77$otherplanted$"]}, want: not proved}
+  JUN-SNMP-WRITE:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.write
+    weight: high
+    says: whoever knows one word may change this device over SNMP, and the word crosses the network in plain text
+    want: no community with write rights
+    fix: "Set `authorization read-only`, or take the community away. A tool that has to write gets an SNMP version 3 user with privacy."
+    breaks: Tools that change the device over SNMP.
+    confirm: "show configuration snmp"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["authorization read-only;", "authorization read-write;"]}
+  JUN-SNMP-OPEN:
+    each: config
+    empty: {pass_if: config}
+    object: "community {number}"
+    class: snmp.open
+    weight: medium
+    says: the device tells its addresses, neighbours and traffic over SNMP to everybody who knows or guesses one word
+    want: SNMP version 3, or a word of its own together with a list of the computers that watch the network
+    fix: "Move the monitoring to SNMP version 3. Until then name the computers under `clients`, together with `default restrict`, and never use public or private."
+    breaks: Monitoring from computers that are not on the list.
+    confirm: "show configuration snmp"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        clients {\n            10.99.1.5/32;\n            default restrict;\n        }\n", ""]}
+    also:
+      - {what: the word that everybody knows, change: {config: ["community Wd7kPlanted", "community public"]}, want: fail}
+      - {what: a list that lets everybody in, change: {config: ["10.99.1.5/32;", "0.0.0.0/0;"]}, want: fail}
+      - {what: a list that does not say what happens to the others, change: {config: ["            default restrict;\n", ""]}, want: not proved}
+  JUN-ANY-ANY:
+    each: config
+    empty: na
+    object: "{name}"
+    class: firewall.any_any
+    weight: medium
+    says: a rule of the firewall lets every computer of one side reach everything on the other side
+    want: named networks and named applications
+    fix: "Name the networks and the applications in the policy. `then log session-init` shows for some weeks what is really used."
+    breaks: Whatever nobody has written down yet. Watch the log first.
+    confirm: "show configuration security policies"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["application [ junos-http junos-https ];", "application any;"]}
+  JUN-NO-LOG:
+    each: config
+    object: "syslog"
+    class: logging.none
+    weight: medium
+    says: what happens on the device is kept nowhere else, so an intruder wipes it with one command
+    want: a log server
+    fix: "Set `system syslog host ADDRESS any notice`."
+    breaks: Nothing.
+    confirm: "show configuration system syslog"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["        host 10.99.1.9 {\n            any notice;\n        }\n", ""]}
+  JUN-NO-TIME:
+    each: config
+    object: "ntp"
+    class: time.none
+    weight: low
+    says: the clock is set by nobody, so its log cannot be compared with other systems
+    want: a time server
+    fix: "Set `system ntp server ADDRESS`, best two of them."
+    breaks: Nothing.
+    confirm: "show ntp associations"
+    tried: {on: "configurations in the form of the public samples of Batfish, netutils and ciscoconfparse2", grade: example, date: 2026-12-25}
+    broken_by: {config: ["                server 10.99.1.10;\n", ""]}

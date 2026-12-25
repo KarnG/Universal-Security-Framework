@@ -1,0 +1,169 @@
+healthy:
+  config: |
+    ## Last commit: 2026-12-24 09:12:44 UTC by netops
+    version 21.4R3.15;
+    groups {
+        TIMES {
+            system {
+                ntp {
+                    server 10.99.1.10;
+                }
+            }
+        }
+    }
+    apply-groups TIMES;
+    system {
+        host-name edge1;
+        domain-name net.corp.example;
+        root-authentication {
+            encrypted-password "$6$plantedsalt$Iq523MXOQlfsZDiFPmZiSOvpfFsCpHEuSblMyQvokhVfCqreJLH"; ## SECRET-DATA
+        }
+        authentication-order [ tacplus password ];
+        tacplus-server {
+            10.99.1.20 {
+                secret "$9$plantedTacplusSecret"; ## SECRET-DATA
+            }
+        }
+        login {
+            class watchers {
+                permissions [ view view-configuration ];
+            }
+            user rescue {
+                uid 2000;
+                class super-user;
+                authentication {
+                    encrypted-password "$6$otherplanted$bqITEsxlHB0K5caIq523MXOQlfsZDiFPmZiSOvpf"; ## SECRET-DATA
+                }
+            }
+            user watch {
+                uid 2001;
+                class watchers;
+                authentication {
+                    ssh-ed25519 "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPlanted watch@net1";
+                }
+            }
+        }
+        services {
+            ssh {
+                root-login deny;
+                protocol-version v2;
+                ciphers [ aes256-ctr aes256-gcm@openssh.com ];
+                macs hmac-sha2-256;
+            }
+            netconf {
+                ssh;
+            }
+            inactive: ftp;
+        }
+        syslog {
+            host 10.99.1.9 {
+                any notice;
+            }
+            file messages {
+                any notice;
+            }
+        }
+    }
+    security {
+        policies {
+            from-zone office to-zone internet {
+                policy web {
+                    match {
+                        source-address any;
+                        destination-address any;
+                        application [ junos-http junos-https ];
+                    }
+                    then {
+                        permit;
+                    }
+                }
+            }
+        }
+        zones {
+            security-zone office {
+                host-inbound-traffic {
+                    system-services {
+                        ssh;
+                        ping;
+                    }
+                }
+                interfaces {
+                    ge-0/0/1.0;
+                }
+            }
+            security-zone internet {
+                interfaces {
+                    ge-0/0/0.0;
+                }
+            }
+        }
+    }
+    interfaces {
+        ge-0/0/0 {
+            unit 0 {
+                family inet {
+                    address 192.0.2.10/24;
+                }
+            }
+        }
+        ge-0/0/1 {
+            description "desks; not { a bracket }";
+            unit 0 {
+                family inet {
+                    address 10.10.0.1/24;
+                }
+            }
+        }
+        lo0 {
+            unit 0 {
+                family inet {
+                    filter {
+                        input PROTECT;
+                    }
+                    address 10.255.0.1/32;
+                }
+            }
+        }
+    }
+    snmp {
+        community Wd7kPlanted {
+            authorization read-only;
+            clients {
+                10.99.1.5/32;
+                default restrict;
+            }
+        }
+    }
+    routing-options {
+        static {
+            route 0.0.0.0/0 next-hop 192.0.2.1;
+        }
+    }
+    firewall {
+        family inet {
+            filter PROTECT {
+                term manage {
+                    from {
+                        source-address {
+                            10.99.0.0/24;
+                        }
+                        protocol tcp;
+                        destination-port [ ssh 830 ];
+                    }
+                    then accept;
+                }
+                term no-more-ssh {
+                    from {
+                        protocol tcp;
+                        destination-port [ ssh telnet http https 830 ];
+                    }
+                    then {
+                        discard;
+                    }
+                }
+                term rest {
+                    then accept;
+                }
+            }
+        }
+    }
