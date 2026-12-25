@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import platform
 import shutil
 import sys
 import tarfile
@@ -40,6 +41,8 @@ def find(name: str, home: Path) -> Tool:
     if "system" in given:
         path = shutil.which(given["system"], path="/usr/bin:/bin:/usr/local/bin")
         return Tool(name, title, "of this computer", (path,), six=str(given.get("six", ""))) if path else Tool(name, title, "", why=f"{name} is not installed. Get it from your distribution: sudo apt install {name}, or dnf install {name}")
+    if given.get("machine", platform.machine()) != platform.machine():
+        return Tool(name, title, "", why=f"{name}: we have only looked at the program for {given['machine']}, and this computer is {platform.machine()}")
     place = _place(home, name, given)
     if not place.is_dir():
         return Tool(name, title, given["version"], why=f"{name} {given['version']} is not here yet. Get it with: usvaf admin tools --fetch")
@@ -63,6 +66,8 @@ def fetch(name: str, home: Path) -> str:
     given = _list()[name]
     if "url" not in given:
         return find(name, home).why or f"{name} is installed"
+    if given.get("machine", platform.machine()) != platform.machine():
+        return find(name, home).why
     place = _place(home, name, given)
     if place.is_dir():
         return f"{name} {given['version']} is here"
@@ -100,11 +105,11 @@ def unpack(name: str, data: bytes, home: Path) -> None:
     total = 0
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         for number, member in enumerate(archive):
-            parts = PurePosixPath(member.name).parts[1:]        # everything lies in one folder, which we name ourselves
+            parts = PurePosixPath(member.name).parts[0 if given.get("flat") else 1:]       # the folder around everything is named by us
             total += member.size
             if number > MOST_FILES or total > MOST_UNPACKED:
                 raise UsvafError("fetch", f"the archive of {name} is larger than it should be")
-            if not member.isfile() or not parts or ".." in parts:
+            if not member.isfile() or not parts or ".." in parts or parts[0] == "/":
                 continue
             path = new.joinpath(*parts)
             path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

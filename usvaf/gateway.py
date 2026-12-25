@@ -76,7 +76,7 @@ class Session:
         return {**page, "bodies": before["bodies"] + page["bodies"]}
 
     def _one(self, question: Question, line: str) -> dict:
-        if question.name in self.left_out() or not question.allows(line):
+        if question.bill or question.name in self.left_out() or not question.allows(line):
             self._record("refused", question.name, [plain(line)], outcome="not a question of this product")
             raise Denied("not_in_the_list", f"{question.name}: this line is not in the list of {self.adapter.name}")
         return self._send(question, line)

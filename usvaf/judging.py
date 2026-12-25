@@ -88,9 +88,9 @@ class Bench:
 
     def follow(self) -> dict:
         """What has to be asked next: lines for loops, and links to further pages."""
-        asks, pages = {}, {}
+        asks, pages, bills = {}, {}, {}
         for question in self.adapter.questions.values():
-            if question.name in self.left_out:
+            if question.name in self.left_out or question.bill:
                 continue
             given = self.answers.get(question.name)
             if question.each:
@@ -99,7 +99,18 @@ class Bench:
                 pages |= {f"{question.name}\n{line}": link for line, raw in given.items() if (link := next_page(question, raw))}
             elif link := next_page(question, given):
                 pages[question.name] = link
-        return {"asks": {name: lines for name, lines in asks.items() if lines}, "pages": pages}
+        asks = {name: lines for name, lines in asks.items() if lines}
+        if not asks and not pages:
+            for question in self.adapter.questions.values():
+                if question.bill and question.name not in self.left_out and question.name not in self.answers:
+                    bills[question.name] = self._bill(question)
+        return {"asks": asks, "pages": pages, "bills": bills}
+
+    def _bill(self, question: Question) -> dict:
+        try:
+            return {"bill": self.functions[f"bill_{question.name}"](See(self.tables)), "why": ""}
+        except Exception as error:  # noqa: BLE001 - foreign text can break it in any way
+            return {"bill": None, "why": _why(question.name, error, 0)}
 
     def judge(self, only: str = "") -> dict:
         """`only` one check, with the tables it needs, for the derived cases."""
@@ -323,7 +334,7 @@ class Judge:
 
     def follow(self, target: dict, answers: dict, left_out: Iterable[str]) -> dict:
         reply = self._ask({"do": "follow", "target": target, "answers": answers, "left_out": sorted(left_out)})
-        if not (isinstance(reply.get("asks"), dict) and isinstance(reply.get("pages"), dict)):
+        if not (isinstance(reply.get("asks"), dict) and isinstance(reply.get("pages"), dict) and isinstance(reply.get("bills"), dict)):
             raise self._failed("gave an odd answer")
         return reply
 

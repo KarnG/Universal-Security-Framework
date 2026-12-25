@@ -16,7 +16,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import __version__, cage, config, engine, finding, policy, setup, tools
+from . import __version__, cage, config, engine, finding, known_holes, policy, setup, tools
 from .config import MAY, Config, Target
 from .keys import open_log, signer
 from .report import page, words
@@ -112,6 +112,7 @@ def _parser() -> argparse.ArgumentParser:
     kit = admin.add_parser("tools", help="programs of others that this one starts: Nmap, testssl.sh, ssh-audit")
     kit.add_argument("--fetch", action="store_true", help="get them, each only with the right checksum")
     kit.add_argument("--from", dest="file", help="take one from a file, for a computer without internet")
+    admin.add_parser("lists", help="get today's lists of known holes. Nothing about your systems is sent")
     admin.add_parser("questions", help="every line that this program may send").add_argument("product", nargs="?")
     return top
 
@@ -171,6 +172,8 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
     write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))
     write_private(folder / "report.html", page(result))
+    for name, text in run.whole_lists.items():
+        write_private(folder / f"known-holes-{name}.csv", text)
     print("\n".join(plain(line, 500) if not line.startswith("  ") else "  " + plain(line, 500) for line in words(result)))
     print(f"\nReport: {folder / 'report.html'}")
     return engine.exit_code(result)
@@ -318,6 +321,9 @@ def _doctor(given: argparse.Namespace, home: Path) -> int:
     settings, fine = config.load(home), True
     lock = cage.probe()
     print(f"Lock around other programs: {'works' if lock.ok else 'does NOT work'}. {lock.why} {lock.advice}".rstrip())
+    for tool in tools.all_tools(home):
+        print(f"{tool.title}: {tool.why or 'here'}")
+    print(known_holes.old_lists(home) or "The lists of known holes are fresh")
     known = engine.adapters()
     print(f"{len(known)} products with {sum(len(a.checks) for a in known.values())} checks")
     vault = _vault(given, home) if any(t.login for t in settings.targets.values()) and (home / "vault").exists() else None
@@ -360,6 +366,12 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
             print(tools.from_file(Path(given.file), home))
         for tool in tools.all_tools(home):
             print(tools.fetch(tool.name, home) if given.fetch else f"{tool.title}: {tool.why or 'version ' + tool.version}")
+    elif given.what == "lists":
+        config.make(home)
+        print("This can take some minutes, the list of known holes is large.", file=sys.stderr)
+        known_holes.refresh(home)
+        for what, made in known_holes.ages(home):
+            print(f"{what}: of {made:%Y-%m-%d %H:%M} UTC")
     elif given.what == "coverage":
         for adapter in engine.adapters().values():
             real = sum(check["tried"]["grade"] == "real" for check in adapter.checks.values())

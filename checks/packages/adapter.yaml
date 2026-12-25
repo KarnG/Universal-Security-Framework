@@ -1,0 +1,125 @@
+# Installed packages of a Linux server. The server prints its list and nothing more; the comparing is done on this computer.
+adapter: packages
+title: Installed packages
+for: [linux, rhel, sles, ubuntu, debian]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 20, seconds: 120}
+account: an ordinary account, nothing here needs more
+
+ask:
+  release: {ask: cat /etc/os-release, as: keys}
+  kernel:  {ask: uname -r, as: words}
+  deb:     {ask: "dpkg-query -W -f '${db:Status-Abbrev}|${Package}|${Version}|${Architecture}|${source:Package}|${source:Version}\\n'", as: deb, none_if: 127}
+  rpm:     {ask: "rpm -qa --qf '%{NAME}|%{EPOCH}|%{VERSION}|%{RELEASE}|%{ARCH}|%{SOURCERPM}|%{INSTALLTIME}\\n'", as: rpm, none_if: 127}
+  modules: {ask: "rpm -qa --qf '%{NAME}|%{VERSION}|%{RELEASE}|%{ARCH}|%{MODULARITYLABEL}\\n'", as: modules, none_if: [1, 127]}
+  policy:  {ask: apt-cache policy, as: apt_policy, none_if: 127}
+  repos:   {ask: "grep -rhsE '^[[:space:]]*(\\[|enabled)' /etc/yum.repos.d /etc/zypp/repos.d", as: repos, none_if: [1, 2]}
+  holes:   {ask: trivy sbom bill.json, as: holes, bill: true}
+
+tables:
+  updates: {each: release, from: [holes, deb, rpm]}
+
+checks:
+  PKG-ATTACKED:
+    each: updates
+    object: "{package}"
+    class: package.attacked
+    weight: critical
+    says: installed software has a hole that attackers already use
+    want: no installed package with a hole from the list of the US agency CISA
+    fix: Install the update of this package now, then restart what uses it. Without an update, remove the package or keep strangers away from it.
+    breaks: The service restarts. A new kernel needs a restart of the server.
+    confirm: apt list --upgradable, or dnf updateinfo list, or zypper list-patches
+    tried: {on: "Trivy 0.77.0 with real package lists of Ubuntu 24.04, Debian 12, Rocky 9, AlmaLinux 9 and openSUSE Leap 15.5", grade: real, date: 2026-12-25}
+    broken_by: {holes: ['"attacked": "", "attacked_as": ""', '"attacked": "2024-05-30", "attacked_as": "CVE-2026-0001"']}
+    also:
+      - {what: the list of holes is a week old, change: {holes: ['"made": "2026-12-24', '"made": "2026-12-15']}, want: not proved}
+      - {what: the maker has ended the support, change: {holes: ['"ended": false', '"ended": true']}, want: not proved}
+      - {what: the list of attacked holes is missing, change: {holes: ['"attacked_made": "2026-12-23T17:48:01Z"', '"attacked_made": ""']}, want: not proved}
+  PKG-SERIOUS:
+    each: updates
+    object: "{package}"
+    class: package.serious
+    weight: high
+    says: an update for a serious hole is not installed
+    want: all updates for holes that the maker or Trivy's sources call high or critical
+    fix: Install the updates in the next days, then restart what uses them.
+    breaks: The services restart. A new kernel needs a restart of the server.
+    confirm: apt list --upgradable, or dnf updateinfo list, or zypper list-patches
+    tried: {on: "Trivy 0.77.0 with real package lists of Ubuntu 24.04, Debian 12, Rocky 9, AlmaLinux 9 and openSUSE Leap 15.5", grade: real, date: 2026-12-25}
+    broken_by: {holes: ['"fixed": "", "severity": "HIGH"', '"fixed": "1:1.2.3-1ubuntu4", "severity": "HIGH"']}
+  PKG-UPDATES:
+    each: updates
+    object: "{package}"
+    class: package.update
+    weight: medium
+    says: security updates are not installed
+    want: all security updates
+    fix: Install the updates at the next maintenance.
+    breaks: The services restart. A new kernel needs a restart of the server.
+    confirm: apt list --upgradable, or dnf updateinfo list, or zypper list-patches
+    tried: {on: "Trivy 0.77.0 with real package lists of Ubuntu 24.04, Debian 12, Rocky 9, AlmaLinux 9 and openSUSE Leap 15.5", grade: real, date: 2026-12-25}
+    broken_by: {holes: ['"fixed": "", "severity": "HIGH"', '"fixed": "1:1.2.3-1ubuntu4", "severity": "LOW"']}
+  PKG-OLD-KERNEL:
+    each: kernel
+    from: [deb, rpm]
+    object: "{w0}"
+    class: package.restart
+    weight: high
+    says: a newer kernel is installed, but the server still runs the old one with its holes
+    want: the server runs the newest kernel that is installed
+    fix: Restart the server.
+    breaks: The server is away for some minutes.
+    confirm: uname -r, and the list of installed kernels
+    tried: {on: package lists of Ubuntu 24.04 and Rocky 9 with added kernels, grade: example, date: 2026-12-25}
+    broken_by: {deb: ["ii |linux-image-6.8.0-90-generic|6.8.0-90.91|amd64|linux-signed|6.8.0-90.91", "ii |linux-image-6.8.0-101-generic|6.8.0-101.102|amd64|linux-signed|6.8.0-101.102\nii |linux-image-6.8.0-90-generic|6.8.0-90.91|amd64|linux-signed|6.8.0-90.91"]}
+    also:
+      - {what: an older kernel is kept as a reserve, change: {deb: ["ii |linux-image-6.8.0-90-generic|", "ii |linux-image-6.8.0-9-generic|6.8.0-9.9|amd64|linux-signed|6.8.0-9.9\nii |linux-image-6.8.0-90-generic|"]}, want: pass}
+      - {what: a kernel that somebody built, change: {kernel: ["6.8.0-90-generic", "6.9.1-ours"]}, want: not proved}
+  PKG-NO-SOURCE:
+    each: release
+    from: [policy]
+    object: package sources
+    class: package.source
+    weight: high
+    says: the server knows no source for security updates, so it never gets one
+    want: a source for security updates, for example noble-security
+    fix: Add the security source of the maker or your own copy of it, then load its list with apt update.
+    breaks: Nothing.
+    confirm: apt-cache policy
+    empty: na
+    tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
+    broken_by: {policy: ["a=noble-security", "a=noble"]}
+  PKG-NO-REPOSITORY:
+    each: release
+    from: [repos]
+    object: package sources
+    class: package.source
+    weight: high
+    says: no package source is switched on, so the server never gets an update
+    want: a repository of the maker or your own copy of it
+    fix: Register the server, or add the repository, then load its list with dnf makecache or zypper refresh.
+    breaks: Nothing.
+    confirm: dnf repolist, or zypper lr
+    empty: na
+    tried: {on: the files of Rocky 9 and openSUSE Leap 15.6, grade: example, date: 2026-12-25}
+    broken_by:
+      release: ["ID=ubuntu", "ID=rocky"]
+      repos: [~, "[baseos]\nenabled=0"]
+    also:
+      - {what: one is switched on, change: {release: ["ID=ubuntu", "ID=rocky"], repos: [~, "[baseos]\nenabled=1\n[crb]\nenabled=0"]}, want: pass}
+  PKG-ENDED:
+    each: release
+    from: [holes]
+    object: "{ID} {VERSION_ID}"
+    class: package.ended
+    weight: high
+    says: the maker gives no more updates for this system
+    want: a release that still gets updates
+    fix: Move to a newer release, or buy extended support.
+    breaks: Programs may need newer versions.
+    confirm: cat /etc/os-release, and the maker's page on support times
+    tried: {on: "Trivy 0.77.0 with Ubuntu 18.04 and 24.04", grade: real, date: 2026-12-25}
+    broken_by: {holes: ['"ended": false', '"ended": true']}

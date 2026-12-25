@@ -1,0 +1,30 @@
+# A healthy server with the newest kernel. The answers have the form of Ubuntu 24.04; the package `helper` is invented.
+target: {name: practice}
+healthy:
+  release: |
+    PRETTY_NAME="Ubuntu 24.04.3 LTS"
+    ID=ubuntu
+    VERSION_ID="24.04"
+  kernel: 6.8.0-90-generic
+  deb: |
+    ii |linux-image-6.8.0-90-generic|6.8.0-90.91|amd64|linux-signed|6.8.0-90.91
+    ii |helper|1:1.2.3-1ubuntu3|amd64|helper-src|1:1.2.3-1ubuntu3
+    ii |helper-doc|1:1.2.3-1ubuntu3|all|helper-src|1:1.2.3-1ubuntu3
+    rc |old-thing|0.9-1|amd64|old-thing|0.9-1
+  rpm: ~
+  modules: ~
+  policy: |
+    Package files:
+     100 /var/lib/dpkg/status
+         release a=now
+     500 http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages
+         release v=24.04,o=Ubuntu,a=noble-security,n=noble,l=Ubuntu,c=main,b=amd64
+         origin security.ubuntu.com
+     500 http://archive.ubuntu.com/ubuntu noble/main amd64 Packages
+         release v=24.04,o=Ubuntu,a=noble,n=noble,l=Ubuntu,c=main,b=amd64
+         origin archive.ubuntu.com
+    Pinned packages:
+  repos: ~
+  holes: |
+    {"made": "2026-12-24T13:16:52Z", "attacked_made": "2026-12-23T17:48:01Z", "ended": false, "packages": 3,
+     "holes": [{"id": "CVE-2026-0001", "package": "helper", "installed": "1:1.2.3-1ubuntu3", "fixed": "", "severity": "HIGH", "status": "affected", "attacked": "", "attacked_as": ""}]}

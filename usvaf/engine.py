@@ -13,7 +13,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
-from . import __version__, cage, outside, policy, reach
+from . import __version__, cage, known_holes, outside, policy, reach
 from .audit import AuditLog
 from .config import DEPTHS, Config, Target
 from .gateway import Gateway, Session
@@ -72,6 +72,7 @@ class Run:
     def __init__(self, config: Config, log: AuditLog, known: dict[str, Adapter], *, vault: Vault | None = None, depth: str = "standard", only: set[str] | None = None, say: Say = lambda text: None):
         self.config, self.log, self.known, self.depth, self.only, self.say = config, log, known, depth, only or set(), say
         self.name = f"{now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        self.whole_lists: dict[str, str] = {}        # all known holes of a target, as a file beside the report
         self.began = now()
         self.gateway = Gateway(config, log, self.name, vault)
         self.has_vault = vault is not None
@@ -193,12 +194,12 @@ class Run:
     def _ask_all(self, target: Target, adapter: Adapter, session: Session, judge: Judge, part: Part, ports: Iterable[dict] = ()) -> dict:
         left_out, answers = session.left_out(), {}
         for question in adapter.questions.values():
-            if question.name not in left_out and not question.each:
+            if question.name not in left_out and not question.each and not question.bill:
                 answers[question.name] = session.ask(question.name, [question.line])[question.line]
                 part.asked += 1
         for _ in range(MOST_ROUNDS):
             more = judge.follow(self._about(target, ports), answers, left_out)
-            if not more["asks"] and not more["pages"]:
+            if not any(more.values()):
                 break
             for name, lines in more["asks"].items():
                 answers.setdefault(name, {}).update(session.ask(name, lines))
@@ -212,6 +213,11 @@ class Run:
                     answers[name][line] = page
                 else:
                     answers[name] = page
+            for name, made in more["bills"].items():
+                part.asked += 1
+                answers[name] = known_holes.compare(made["bill"], self.config.folder) if made["bill"] else {"state": "failed", "code": None, "bodies": [], "why": plain(made["why"], 200)}
+                if answers[name]["state"] == "ok":
+                    self.whole_lists[target.name] = known_holes.table(answers[name])
         return answers
 
     def _judge(self, target: Target, adapter: Adapter, part: Part, answers: dict, left_out: set[str]) -> None:

@@ -21,3 +21,12 @@ nmap:
   system: nmap
   six: "-6"           # what it needs before an IPv6 address
   licence: NPSL, which does not allow us to hand it on. Install it from your distribution
+trivy:
+  title: Trivy, compares package lists with known holes
+  version: 0.77.0
+  url: https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz
+  sha256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  run: [trivy]
+  flat: true          # its archive has no folder around the files
+  machine: x86_64
+  licence: Apache-2.0

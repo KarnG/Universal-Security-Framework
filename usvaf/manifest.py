@@ -22,7 +22,7 @@ SIGN_IN = {"key", "password", "certificate", "basic", "bearer", "header", "sessi
 WEIGHTS = ("critical", "high", "medium", "low")
 DEPTHS = ("fast", "standard", "deep")
 TOP = {"adapter", "title", "for", "over", "sign_in", "pages", "calm", "values", "ask", "tables", "facts", "ways", "checks", "account", "notes", "session", "port"}
-ASK = {"ask", "as", "each", "where", "most", "only", "root", "none_if", "pages", "depth", "rows"}
+ASK = {"ask", "as", "each", "where", "most", "only", "root", "none_if", "pages", "depth", "rows", "bill"}
 CHECK = {"each", "object", "class", "weight", "says", "want", "fix", "breaks", "confirm", "tried", "broken_by"}
 CHECK_MAY = {"from", "empty", "may_miss", "also", "depth", "refs", "opens"}
 OPENS = {"root", "administration", "commands", "a desktop", "data", "files"}
@@ -100,6 +100,7 @@ class Question:
         self.reader, self.where_rows = str(given.get("as", "json" if over in ("rest", "aws", "cloudstack", "service") else "ldif" if over == "ldap" else "text")), str(given.get("rows", ""))
         self.each, self.where, self.most = given.get("each"), given.get("where"), given.get("most", 100)
         self.only, self.root, self.none_if = set(given.get("only", ())), bool(given.get("root")), given.get("none_if")
+        self.bill = bool(given.get("bill"))      # answered here by Trivy, from what `bill_NAME` in checks.py makes of the earlier answers
         self.pages, self.depth = given.get("pages", pages), given.get("depth", "fast")
         parts = re.split(r"<([a-z_]+)>", self.line)
         self.texts, self.names = parts[0::2], parts[1::2]
@@ -125,6 +126,8 @@ class Question:
             sample = re.sub(r"<[a-z_]+>", "a", self.line)
             if shlex.join(shlex.split(sample)) != sample:
                 raise Refused(name, f"write it in plain quoting: {shlex.join(shlex.split(sample))}")
+        if self.bill and (self.each or self.root or self.over != "ssh"):
+            raise Refused(name, "`bill` stands alone")
         if self.root and self.over != "ssh":
             raise Refused(name, "`root` is for commands")
 
@@ -244,6 +247,8 @@ def build(given: dict, source: str, cases: dict) -> Adapter:
     for question in questions.values():
         if question.reader not in {*READERS, "json"} and f"read_{question.reader}" not in functions:
             raise Refused(question.name, f"nobody can read `as: {question.reader}`")
+        if question.bill and f"bill_{question.name}" not in functions:
+            raise Refused(question.name, f"checks.py has no bill_{question.name}")
         if question.each and question.each not in {*questions, PLACES, PORTS}:
             raise Refused(question.name, "`each` names no question")
     for name, item in tables.items():

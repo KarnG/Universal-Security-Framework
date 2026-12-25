@@ -58,7 +58,7 @@ def test_a_whole_run(box):
     code, said = box("scan", "box")
     assert code == 1, said
     seen = result(box)
-    assert seen["targets"][0]["assessed"] and [part["state"] for part in seen["targets"][0]["parts"]] == ["assessed", "left out", "left out", "left out", "assessed"]
+    assert seen["targets"][0]["assessed"] and [part["state"] for part in seen["targets"][0]["parts"]] == ["assessed", "left out", "left out", "left out", "assessed", "assessed"]
     assert box.port in [port["port"] for port in seen["targets"][0]["ports"]]
     assert seen["counts"]["pass"] and seen["log"]["seq"]
     text = next((box.home / "results").glob("*/report.html")).read_text()
