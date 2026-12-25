@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ipaddress
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -65,9 +66,9 @@ class Computers:
         for row in tables.rows["host"]:
             if not row.get("told"):
                 self._add(row, tables)
-        for row in tables.rows["host"]:
-            if row.get("told"):
-                self._add_told(row, tables)
+        told = [row for row in tables.rows["host"] if row.get("told")]
+        for row in told:
+            self._add_told(row, told, tables)
         for row in tables.rows["mount"]:      # the name in a mount belongs to whoever has the address that it was mounted from
             if row.get("address") in self.alias:
                 self.alias.setdefault(row["place"].partition(":")[0], self.alias[row["address"]])
@@ -80,30 +81,39 @@ class Computers:
     def _add(self, row: Row, tables: Tables) -> None:
         host = row["host"].lower()
         self.rows[host] = row
-        for name in (host, *(n.lower() for n in row["names"])):
+        self._know(host, [host, *row["names"]], row["addresses"], tables)
+
+    def _know(self, host: str, names: Iterable[str], addresses: Iterable[str], tables: Tables) -> None:
+        for name in map(str.lower, names):
             if self.alias.setdefault(name, host) != host:
                 tables.loose["names that two computers claim"].add(f"{name}: {self.alias[name]} and {host}")
                 self.doubtful |= {host, self.alias[name]}
             self.names[host].add(name)
-        for text in row["addresses"]:
+        for text in addresses:
             try:
                 address = ipaddress.ip_address(text)
             except ValueError:
                 self.doubtful.add(host)
                 tables.loose["addresses that could not be read"].add(f"{host}: {text[:60]}")
                 continue
-            self.addresses[host].append(address)
+            if address not in self.addresses[host]:
+                self.addresses[host].append(address)
             self.alias.setdefault(str(address), host)
 
-    def _add_told(self, row: Row, tables: Tables) -> None:
-        """A computer that speaks for itself is known better. What others say adds names and addresses to it."""
-        named, seen = ({self.alias[key] for key in keys if key in self.alias} for keys in ((row["host"].lower(), *(n.lower() for n in row["names"])), row["addresses"]))
-        known = named or seen
-        if len(known) != 1:
-            self._add(row, tables)      # nobody knows it, or two computers claim it, and that is told there
+    def _add_told(self, row: Row, told: list[Row], tables: Tables) -> None:
+        """A cloud, a hypervisor or a cluster speaks about a computer that may have been read itself. An address that both know joins them,
+        then a name. Two machines of one cloud may have the same address, and a name may be a mere label: then nothing is joined."""
+        met = {self.alias[a.lower()] for a in row["addresses"] if a.lower() in self.alias}
+        named = {self.alias[n.lower()] for n in (row["host"], *row["names"]) if n.lower() in self.alias}
+        twice = {a for other in told if other["host"] != row["host"] and other.get("at") == row.get("at") for a in other["addresses"]} & set(row["addresses"])
+        known = met or {host for host in named if not (self.addresses[host] and row["addresses"])}
+        if len(known) == 1 and not twice:
+            self._know(known.pop(), [row["host"], *row["names"]], row["addresses"], tables)
             return
-        host = known.pop()
-        self._add({**self.rows[host], "host": host, "names": [row["host"], *row["names"]], "addresses": [a for a in row["addresses"] if a not in map(str, self.addresses[host])]}, tables)
+        if twice and met:
+            tables.loose["addresses that two machines have"].add(f"{row['host']} may be {min(met)}")
+            self.doubtful |= {*met, row["host"].lower()}
+        self._add(row, tables)      # nobody knows it, or two computers claim it, and that is told there
 
     def find(self, name: str) -> str:
         return self.alias.get(name.lower(), name.lower())

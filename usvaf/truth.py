@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
@@ -95,6 +96,15 @@ class See:
         if len(found) != 1:
             raise NotProved(f"{name}: {len(found) or 'nothing'} found where one was expected")
         return found[0]
+
+    def part(self, name: str, about: str, /, **match: Any) -> list[Row]:
+        """Like `all`, for a question that was asked once for each thing. `about` is the thing (a region, a user) that filled the line.
+        A gap about another thing does not matter here: one region that refuses must not hide what is known about the others."""
+        for gap in self._tables[name].gaps:
+            told = re.match(r"\w+ for (.+?): ", gap)
+            if not told or about in told[1].split(" "):
+                raise NotProved(f"{name}: {gap}")
+        return [row for row in self._tables[name].rows if all(row[key] == value for key, value in match.items())]
 
     def some(self, name: str, /, **match: Any) -> list[Row]:
         """What was seen, complete or not. A hit proves something, silence does not."""

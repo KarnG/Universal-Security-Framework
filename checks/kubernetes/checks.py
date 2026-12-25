@@ -133,7 +133,8 @@ def _volume(one: dict) -> dict:
 def _of_driver(given: dict) -> tuple[str, str]:
     """csi-driver-nfs names server, share and subdir, and does not mind capital letters. Other drivers name nothing that this program knows."""
     said = {str(name).lower(): str(value) for name, value in _get(given, "volumeAttributes", {}).items()}
-    return said.get("server", ""), "/".join(filter(None, (said.get("share", "").rstrip("/"), said.get("subdir", "").strip("/"))))
+    share, inside = said.get("share", ""), said.get("subdir", "").strip("/")
+    return said.get("server", ""), f"{share.rstrip('/')}/{inside}" if share and inside else share
 
 
 def read_volumes(raw: str) -> list[dict]:

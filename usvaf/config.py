@@ -119,6 +119,8 @@ def _path(where: str, value: Any) -> str:
 def _options(where: str, value: Any) -> dict:
     if not isinstance(value, dict) or not all(isinstance(k, str) and isinstance(v, (str, int, bool, list)) for k, v in value.items()):
         raise Wrong(where, "`name: value` lines are needed")
+    if any(k.startswith("_") for k in value):
+        raise Wrong(where, "a name that begins with _ is for tests of this program only")
     return value
 
 

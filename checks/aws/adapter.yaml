@@ -1,0 +1,564 @@
+adapter: aws
+title: AWS account
+for: [aws-account]
+over: aws
+sign_in: [aws]
+pages: none                                   # said for each list; a test compares it with the maker's own description
+calm: {per_second: 10, seconds: 60, stop_after: 40}      # one question that fails in every region must not end all others
+notes: |
+  One target is one account: `classes: [aws-account]`, `at: iam.amazonaws.com`. A question is `service@region Operation {parameters}`. All regions that are
+  switched on come from `regions`, and every regional list is asked once for each. A region that refuses is a gap: a fault found elsewhere still counts, but nothing
+  passes. A service that the maker does not offer in a region counts as empty there. Three things are left out on purpose, because the answer would show secrets: the
+  list of Lambda functions (it holds their environment variables), user data of instances, and parameters.
+account: |
+  Make an IAM user or a role for the scan with this policy and nothing else. It lists, and it reads settings. It opens no object, no parameter, no secret and no user data.
+  Give the key to `usvaf credential add` and delete it after the scan.
+  {
+    "Version": "2012-10-17",
+    "Statement": [{
+      "Effect": "Allow",
+      "Resource": "*",
+      "Action": [
+        "backup:ListBackupVaults", "backup:ListProtectedResources",
+        "cloudtrail:DescribeTrails", "cloudtrail:GetEventSelectors", "cloudtrail:GetTrailStatus",
+        "ec2:DescribeImages", "ec2:DescribeInstances", "ec2:DescribeNetworkInterfaces", "ec2:DescribeRegions", "ec2:DescribeSecurityGroups", "ec2:DescribeSnapshots", "ec2:GetEbsEncryptionByDefault", "ec2:GetSnapshotBlockPublicAccessState",
+        "eks:DescribeCluster", "eks:ListClusters",
+        "elasticfilesystem:DescribeFileSystemPolicy", "elasticfilesystem:DescribeFileSystems", "elasticfilesystem:DescribeMountTargets",
+        "fsx:DescribeFileSystems", "fsx:DescribeStorageVirtualMachines", "fsx:DescribeVolumes",
+        "guardduty:GetDetector", "guardduty:ListDetectors",
+        "iam:GetAccessKeyLastUsed", "iam:GetAccountAuthorizationDetails", "iam:GetAccountSummary", "iam:GetLoginProfile", "iam:ListAccessKeys", "iam:ListMFADevices", "iam:ListUsers",
+        "kms:GetKeyPolicy", "kms:ListKeys",
+        "lambda:ListFunctionUrlConfigs",
+        "logs:DescribeLogGroups",
+        "rds:DescribeDBClusterSnapshotAttributes", "rds:DescribeDBClusterSnapshots", "rds:DescribeDBInstances", "rds:DescribeDBSnapshotAttributes", "rds:DescribeDBSnapshots",
+        "s3:GetAccountPublicAccessBlock", "s3:GetBucketAcl", "s3:GetBucketPolicyStatus", "s3:GetBucketPublicAccessBlock", "s3:ListAllMyBuckets",
+        "sts:GetCallerIdentity"
+      ]
+    }]
+  }
+values:
+  region: {of: RegionName, first: a-z, chars: a-z0-9-, most: 30}
+  in: {of: asked_for.RegionName, first: a-z, chars: a-z0-9-, most: 30}
+  home: {of: HomeRegion, first: a-z, chars: a-z0-9-, most: 30}
+  account: {of: Account, first: 0-9, chars: 0-9, most: 12}
+  user: {of: UserName, first: "a-zA-Z0-9_+=,.@", chars: "a-zA-Z0-9_+=,.@-", most: 64}
+  key: {of: AccessKeyId, first: A-Z, chars: A-Z0-9, most: 128}
+  trail: {of: TrailARN, first: a, chars: "a-zA-Z0-9_./:-", most: 300}
+  detector: {of: value, first: a-zA-Z0-9, chars: a-zA-Z0-9, most: 300}
+  cluster: {of: value, first: a-zA-Z0-9, chars: a-zA-Z0-9_-, most: 100}
+  kmskey: {of: KeyId, first: a-zA-Z0-9, chars: a-zA-Z0-9-, most: 100}
+  function: {of: function, first: a-zA-Z0-9_, chars: a-zA-Z0-9_-, most: 64}
+  bucket: {of: Name, first: a-zA-Z0-9, chars: a-zA-Z0-9._-, most: 255}
+  filesystem: {of: FileSystemId, first: a-z, chars: a-z0-9-, most: 128}
+  dbsnapshot: {of: DBSnapshotIdentifier, first: a-zA-Z, chars: "a-zA-Z0-9:-", most: 255}
+  dbclustersnapshot: {of: DBClusterSnapshotIdentifier, first: a-zA-Z, chars: "a-zA-Z0-9:-", most: 255}
+ask:
+  who: sts GetCallerIdentity {}
+  summary: {ask: "iam GetAccountSummary {}", rows: SummaryMap}
+  details: {ask: "iam GetAccountAuthorizationDetails {}", as: details, pages: {next: Marker, mark: Marker}}
+  users: {ask: "iam ListUsers {}", pages: {rows: Users, next: Marker, mark: Marker}}
+  passwords: {ask: 'iam GetLoginProfile {"UserName": "<user>"}', each: users, most: 5000, none_if: NoSuchEntity}
+  factors: {ask: 'iam ListMFADevices {"UserName": "<user>"}', each: users, most: 5000, pages: {rows: MFADevices, next: Marker, mark: Marker}}
+  keys: {ask: 'iam ListAccessKeys {"UserName": "<user>"}', each: users, most: 5000, pages: {rows: AccessKeyMetadata, next: Marker, mark: Marker}}
+  key_used: {ask: 'iam GetAccessKeyLastUsed {"AccessKeyId": "<key>"}', each: keys, most: 10000}
+
+  buckets: {ask: 's3 ListBuckets {"MaxBuckets": 1000}', pages: {rows: Buckets, next: ContinuationToken, mark: ContinuationToken}}
+  bucket_policy: {ask: 's3 GetBucketPolicyStatus {"Bucket": "<bucket>"}', each: buckets, most: 5000, none_if: NoSuchBucketPolicy}
+  bucket_acl: {ask: 's3 GetBucketAcl {"Bucket": "<bucket>"}', each: buckets, most: 5000}
+  bucket_block: {ask: 's3 GetPublicAccessBlock {"Bucket": "<bucket>"}', as: block, each: buckets, most: 5000, none_if: NoSuchPublicAccessBlockConfiguration}
+  account_block: {ask: 's3control GetPublicAccessBlock {"AccountId": "<account>"}', as: block, each: who, none_if: NoSuchPublicAccessBlockConfiguration}
+
+  regions: {ask: "ec2 DescribeRegions {}", rows: Regions}
+  instances: {ask: 'ec2@<region> DescribeInstances {"MaxResults": 1000, "IncludeManagedResources": true}', as: instances, each: regions, pages: {next: NextToken, mark: NextToken}}
+  cards: {ask: 'ec2@<region> DescribeNetworkInterfaces {"MaxResults": 1000, "IncludeManagedResources": true}', each: regions, pages: {rows: NetworkInterfaces, next: NextToken, mark: NextToken}}
+  security_groups: {ask: 'ec2@<region> DescribeSecurityGroups {"MaxResults": 1000}', each: regions, pages: {rows: SecurityGroups, next: NextToken, mark: NextToken}}
+  public_snapshots: {ask: 'ec2@<region> DescribeSnapshots {"OwnerIds": ["self"], "RestorableByUserIds": ["all"], "MaxResults": 1000}', each: regions, pages: {rows: Snapshots, next: NextToken, mark: NextToken}}
+  snapshot_block: {ask: "ec2@<region> GetSnapshotBlockPublicAccessState {}", each: regions}
+  images: {ask: 'ec2@<region> DescribeImages {"Owners": ["self"], "MaxResults": 1000}', each: regions, pages: {rows: Images, next: NextToken, mark: NextToken}}
+  disks_by_default: {ask: "ec2@<region> GetEbsEncryptionByDefault {}", each: regions}
+
+  databases: {ask: 'rds@<region> DescribeDBInstances {"MaxRecords": 100}', each: regions, none_if: not offered in, pages: {rows: DBInstances, next: Marker, mark: Marker}}
+  db_snapshots: {ask: 'rds@<region> DescribeDBSnapshots {"SnapshotType": "manual", "MaxRecords": 100}', each: regions, depth: standard, none_if: not offered in, pages: {rows: DBSnapshots, next: Marker, mark: Marker}}
+  db_snapshot_rights: {ask: 'rds@<in> DescribeDBSnapshotAttributes {"DBSnapshotIdentifier": "<dbsnapshot>"}', each: db_snapshots, depth: standard, most: 2000, rows: DBSnapshotAttributesResult}
+  db_cluster_snapshots: {ask: 'rds@<region> DescribeDBClusterSnapshots {"SnapshotType": "manual", "MaxRecords": 100}', each: regions, depth: standard, none_if: not offered in, pages: {rows: DBClusterSnapshots, next: Marker, mark: Marker}}
+  db_cluster_snapshot_rights: {ask: 'rds@<in> DescribeDBClusterSnapshotAttributes {"DBClusterSnapshotIdentifier": "<dbclustersnapshot>"}', each: db_cluster_snapshots, depth: standard, most: 2000, rows: DBClusterSnapshotAttributesResult}
+
+  efs: {ask: 'efs@<region> DescribeFileSystems {"MaxItems": 100}', each: regions, none_if: not offered in, pages: {rows: FileSystems, next: NextMarker, mark: Marker}}
+  mount_points: {ask: 'efs@<in> DescribeMountTargets {"FileSystemId": "<filesystem>", "MaxItems": 100}', each: efs, most: 1000, pages: {rows: MountTargets, next: NextMarker, mark: Marker}}
+  efs_policy: {ask: 'efs@<in> DescribeFileSystemPolicy {"FileSystemId": "<filesystem>"}', each: efs, most: 1000, none_if: PolicyNotFound}
+  fsx: {ask: 'fsx@<region> DescribeFileSystems {"MaxResults": 50}', each: regions, none_if: not offered in, pages: {rows: FileSystems, next: NextToken, mark: NextToken}}
+  svms: {ask: 'fsx@<region> DescribeStorageVirtualMachines {"MaxResults": 50}', each: regions, none_if: not offered in, pages: {rows: StorageVirtualMachines, next: NextToken, mark: NextToken}}
+  fsx_volumes: {ask: 'fsx@<region> DescribeVolumes {"MaxResults": 50}', each: regions, none_if: not offered in, pages: {rows: Volumes, next: NextToken, mark: NextToken}}
+  vaults: {ask: 'backup@<region> ListBackupVaults {"MaxResults": 1000}', each: regions, none_if: not offered in, pages: {rows: BackupVaultList, next: NextToken, mark: NextToken}}
+  protected: {ask: 'backup@<region> ListProtectedResources {"MaxResults": 1000}', each: regions, none_if: not offered in, pages: {rows: Results, next: NextToken, mark: NextToken}}
+
+  trails: {ask: "cloudtrail@<region> DescribeTrails {}", each: regions, rows: trailList}
+  trail_status: {ask: 'cloudtrail@<home> GetTrailStatus {"Name": "<trail>"}', each: trails}
+  trail_events: {ask: 'cloudtrail@<home> GetEventSelectors {"TrailName": "<trail>"}', each: trails}
+  detectors: {ask: "guardduty@<region> ListDetectors {}", each: regions, none_if: not offered in, pages: {rows: DetectorIds, next: NextToken, mark: NextToken}}
+  detector_state: {ask: 'guardduty@<in> GetDetector {"DetectorId": "<detector>"}', each: detectors}
+  kms_keys: {ask: 'kms@<region> ListKeys {"Limit": 1000}', each: regions, depth: standard, pages: {rows: Keys, next: NextMarker, mark: Marker}}
+  kms_policies: {ask: 'kms@<in> GetKeyPolicy {"KeyId": "<kmskey>", "PolicyName": "default"}', each: kms_keys, depth: standard, most: 5000}
+  functions: {ask: 'logs@<region> DescribeLogGroups {"logGroupNamePrefix": "/aws/lambda/", "limit": 50}', as: functions, each: regions, depth: standard, pages: {next: nextToken, mark: nextToken}}
+  function_urls: {ask: 'lambda@<in> ListFunctionUrlConfigs {"FunctionName": "<function>"}', each: functions, depth: standard, most: 5000, none_if: ResourceNotFound, pages: {rows: FunctionUrlConfigs, next: NextMarker, mark: Marker}}
+  clusters: {ask: "eks@<region> ListClusters {}", each: regions, none_if: not offered in, pages: {rows: clusters, next: nextToken, mark: nextToken}}
+  cluster: {ask: 'eks@<in> DescribeCluster {"name": "<cluster>"}', each: clusters, rows: cluster}
+tables:
+  powers: {each: details}
+  trusts: {each: details, from: [who]}
+  key_ages: {each: keys, from: [key_used, target]}
+  public_grants: {each: bucket_acl}
+  trail_state: {each: who, from: [trails, trail_status, trail_events]}
+  guarded: {each: regions, from: [detectors, detector_state]}
+  reach_of_group: {each: security_groups}
+facts:
+  host: {each: who, from: [target]}
+  host.instance: {each: instances}
+  host.efs: {each: efs, from: [mount_points]}
+  host.svm: {each: svms}
+  host.fsx: {each: fsx, from: [cards]}
+  account: {each: users, from: [keys, passwords, target]}
+  group: {each: details, from: [target]}
+  member: {each: details, from: [target]}
+  member.role: {each: trusts, from: [details, target]}
+  admin: {each: powers, from: [keys, factors, target]}
+  admin.instance: {each: instances, from: [powers, target]}
+  may_change: {each: powers, from: [target]}
+  runs: {each: instances, from: [target]}
+  runs.efs: {each: efs, from: [target]}
+  runs.svm: {each: svms, from: [target]}
+  runs.fsx: {each: fsx, from: [target]}
+  runs.bucket: {each: buckets, from: [target]}
+  runs.back: {each: instances, from: [powers, details, target]}
+  volume: {each: efs}
+  volume.ontap: {each: fsx_volumes, from: [svms]}
+  volume.zfs: {each: fsx_volumes}
+  export: {each: efs, from: [mount_points, efs_policy, cards, security_groups, who]}
+  export.zfs: {each: fsx_volumes}
+  share: {each: fsx}
+  copy: {each: protected}
+  open: {each: buckets, from: [bucket_policy, bucket_block, account_block, public_grants]}
+  asked: {each: who, from: [powers, instances, protected, efs, mount_points, efs_policy, cards, security_groups, target]}
+checks:
+  AWS-ROOT-KEY:
+    each: summary
+    object: root user
+    class: account.root_key
+    weight: critical
+    says: the root user of the account has an access key. It may do everything, and no policy limits it
+    want: no access key for the root user
+    fix: Sign in as the root user, open Security credentials and delete the key. Use a role for what it did.
+    breaks: Programs that use this key.
+    confirm: aws iam get-account-summary --query SummaryMap.AccountAccessKeysPresent
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {summary: ['"AccountAccessKeysPresent": 0', '"AccountAccessKeysPresent": 1']}
+  AWS-ROOT-FACTOR:
+    each: summary
+    may_miss: [summary.AccountPasswordPresent]
+    object: root user
+    class: account.root_factor
+    weight: critical
+    says: a password alone opens the root user of the account
+    want: a second factor for the root user, or no password for it
+    fix: Sign in as the root user and register two security keys. In an organization, take the root credentials of member accounts away in one place.
+    breaks: Nothing. Keep the second key in a safe.
+    confirm: aws iam get-account-summary --query SummaryMap.AccountMFAEnabled
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {summary: ['"AccountMFAEnabled": 1', '"AccountMFAEnabled": 0']}
+    also:
+      - {what: a root user without a password, change: {summary: ['"AccountMFAEnabled": 1, "AccountPasswordPresent": 1', '"AccountMFAEnabled": 0, "AccountPasswordPresent": 0']}, want: pass}
+  AWS-PERSON-FACTOR:
+    each: passwords
+    from: [factors]
+    empty: na
+    object: "{asked_for.UserName}"
+    class: account.no_second_factor
+    weight: high
+    says: somebody signs in to the AWS console with a password alone
+    want: a second factor for everybody who has a password
+    fix: Register a security key or an app for the user. Better, let people sign in through the company's sign-in system and delete the password here.
+    breaks: The person needs the second factor from then on.
+    confirm: aws iam list-mfa-devices --user-name NAME
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {factors: ['[{"UserName": "mara", "SerialNumber": "arn:aws:iam::111122223333:mfa/mara", "EnableDate": "2026-01-10 08:00:00+00:00"}]', '[]']}
+  AWS-KEY-OLD:
+    each: key_ages
+    empty: na
+    may_miss: [key_used.AccessKeyLastUsed.LastUsedDate]
+    object: "{user}/{key}"
+    class: account.old_key
+    weight: medium
+    says: an access key is older than a year, or nobody has used it for 90 days
+    want: keys that are used, and not older than a year
+    fix: Make a new key, move the program to it, set the old one to inactive for a week, then delete it. A role instead of a key needs none of this.
+    breaks: Programs that still use the old key.
+    confirm: aws iam list-access-keys --user-name NAME; aws iam get-access-key-last-used --access-key-id KEY
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {key_used: ["2026-12-24 07:00:00+00:00", "2026-05-02 07:00:00+00:00"]}
+    also:
+      - {what: a key from three years ago, change: {keys: ["2026-08-01 08:00:00+00:00", "2023-08-01 08:00:00+00:00"]}, want: fail}
+      - {what: an old key that is switched off, change: {keys: ['"Status": "Active", "CreateDate": "2026-08-01', '"Status": "Inactive", "CreateDate": "2023-08-01']}, want: does not apply}
+  AWS-PERSON-UNUSED:
+    each: users
+    from: [passwords, target]
+    empty: na
+    may_miss: [users.PasswordLastUsed]
+    object: "{UserName}"
+    class: account.unused
+    weight: medium
+    says: somebody has a password for the AWS console and has not signed in for 90 days
+    want: accounts of people who use them
+    fix: Ask the person, then delete the password (aws iam delete-login-profile), and the user when no key is in use either.
+    breaks: The person has to ask for a new password.
+    confirm: aws iam get-user --user-name NAME --query User.PasswordLastUsed
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {users: ["2026-12-20 08:00:00+00:00", "2026-03-20 08:00:00+00:00"]}
+  AWS-ADMIN-KEY:
+    each: powers
+    from: [keys]
+    empty: na
+    may_miss: [details.PermissionsBoundary]
+    object: "{name}"
+    class: account.admin_key
+    weight: high
+    says: an administrator has an access key that works without a second factor. A copy of it in a script is the whole account
+    want: administrators without permanent keys
+    fix: Let the program use a role with only the rights that it needs, then delete the key. People take a role through the company's sign-in system.
+    breaks: Programs that use the key.
+    confirm: aws iam list-access-keys --user-name NAME; aws iam list-attached-user-policies --user-name NAME
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {details: ['"PolicyName": "ReadOnlyAccess", "PolicyArn": "arn:aws:iam::aws:policy/ReadOnlyAccess"', '"PolicyName": "AdministratorAccess", "PolicyArn": "arn:aws:iam::aws:policy/AdministratorAccess"']}
+  AWS-ADMIN-HIDDEN:
+    each: powers
+    may_miss: [details.PermissionsBoundary]
+    object: "{kind} {name}"
+    class: account.hidden_admin
+    weight: high
+    says: somebody who is no administrator by name can make himself one, or can take the place of one
+    want: no right to change policies, keys, trusts or groups of administrators, and none to start programs with their roles
+    fix: Take the named right away, or limit it. For iam:PassRole, name the roles that may be handed over. For rights on IAM, set a permissions boundary.
+    breaks: The person or the program has to ask an administrator for this step.
+    confirm: aws iam simulate-principal-policy --policy-source-arn ARN --action-names ACTION
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {details: ['"Action": "ec2:Describe*"', '"Action": "iam:AttachUserPolicy"']}
+    also:
+      - {what: "a new version of the own policy, only on the own path", change: {details: ['"Action": "ec2:Describe*"', '"Action": "iam:PutUserPolicy"']}, want: fail}
+      - {what: a role of an administrator for a new machine, change: {details: ['"Action": "ec2:Describe*"', '"Action": ["iam:PassRole", "ec2:RunInstances"]']}, want: fail}
+      - {what: the same without the machine, change: {details: ['"Action": "ec2:Describe*"', '"Action": ["iam:PassRole"]']}, want: pass}
+      - {what: under a condition that nobody can follow, change: {details: ['"Action": "ec2:Describe*", "Resource": "*"', '"Action": "iam:AttachUserPolicy", "Resource": "*", "Condition": {"DateLessThan": {"aws:CurrentTime": "2027-01-01T00:00:00Z"}}']}, want: not proved}
+      - {what: denied again, change: {details: ['"Action": "ec2:Describe*", "Resource": "*"}', '"Action": "iam:AttachUserPolicy", "Resource": "*"}, {"Effect": "Deny", "Action": "iam:*", "Resource": "*"}']}, want: pass}
+      - {what: the key of an administrator, change: {details: ['"Action": "ec2:Describe*"', '"Action": "iam:CreateAccessKey"']}, want: fail}
+      - {what: a policy that cannot be understood, change: {details: ['"Action": "ec2:Describe*"', '"Verb": "ec2:Describe*"']}, want: not proved}
+  AWS-TRUST-ANYBODY:
+    each: trusts
+    empty: na
+    object: "{role}"
+    class: account.trust_everybody
+    weight: critical
+    says: everybody with an AWS account of any company may take on a role in this account
+    want: named accounts and roles
+    fix: Name the account or the role in the trust policy in place of *.
+    breaks: Whoever uses the role without being named.
+    confirm: aws iam get-role --role-name NAME --query Role.AssumeRolePolicyDocument
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {details: ['"Principal": {"AWS": "arn:aws:iam::444455556666:root"}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"sts:ExternalId": "example-7311"}}', '"Principal": {"AWS": "*"}, "Action": "sts:AssumeRole"']}
+    also:
+      - {what: everybody in the own organization, change: {details: ['"Principal": {"AWS": "arn:aws:iam::444455556666:root"}, "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"sts:ExternalId": "example-7311"}}', '"Principal": "*", "Action": "sts:AssumeRole", "Condition": {"StringEquals": {"aws:PrincipalOrgID": "o-example1"}}']}, want: pass}
+      - {what: everybody who knows a word, change: {details: ['"Principal": {"AWS": "arn:aws:iam::444455556666:root"}', '"Principal": {"AWS": "*"}']}, want: not proved}
+  AWS-TRUST-FOREIGN:
+    each: trusts
+    empty: na
+    object: "{role}/{who}"
+    class: account.trust_foreign
+    weight: medium
+    says: a role trusts another account without a further condition. A service that works for many customers can then be talked into using it for one of them
+    want: an external id for services of others, or the organization's own number for own accounts
+    fix: Ask the owner of the other account for an external id and put it into the trust policy as sts:ExternalId. For own accounts use aws:PrincipalOrgID.
+    breaks: The other side has to send the same id, so change both at the same time.
+    confirm: aws iam get-role --role-name NAME --query Role.AssumeRolePolicyDocument
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {details: [', "Condition": {"StringEquals": {"sts:ExternalId": "example-7311"}}', '']}
+  AWS-TRUST-TOKEN:
+    each: trusts
+    empty: na
+    object: "{role}"
+    class: account.trust_token
+    weight: critical
+    says: a role accepts tokens of a sign-in system that serves the whole world (GitHub, GitLab ...) without saying whose. Any project there can use it
+    want: the own project and branch in a condition on the subject of the token
+    fix: "Add a condition such as StringEquals token.actions.githubusercontent.com:sub = repo:OWNER/PROJECT:ref:refs/heads/main."
+    breaks: Projects and branches that are not named.
+    confirm: aws iam get-role --role-name NAME --query Role.AssumeRolePolicyDocument
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {details: [', "token.actions.githubusercontent.com:sub": "repo:example-office/site:ref:refs/heads/main"', '']}
+    also:
+      - {what: a star for every project, change: {details: ['"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:example-office/site:ref:refs/heads/main"}', '"StringLike": {"token.actions.githubusercontent.com:sub": "repo:*"}']}, want: fail}
+      - {what: all projects of one owner, change: {details: ['"StringEquals": {"token.actions.githubusercontent.com:aud": "sts.amazonaws.com", "token.actions.githubusercontent.com:sub": "repo:example-office/site:ref:refs/heads/main"}', '"StringLike": {"token.actions.githubusercontent.com:sub": "repo:example-office/*"}']}, want: pass}
+      - {what: a condition that a token without a subject passes, change: {details: ['"StringEquals": {"token', '"StringEqualsIfExists": {"token']}, want: fail}
+
+  AWS-BUCKET-PUBLIC:
+    each: buckets
+    from: [bucket_policy, bucket_block, account_block, public_grants, who]
+    excused_by: [bucket_block, account_block, who]
+    empty: na
+    may_miss: [bucket_acl.Grants.Grantee.URI]
+    object: "s3/{Name}"
+    class: files.bucket_everybody
+    weight: critical
+    says: an S3 bucket answers everybody in the world
+    want: Block Public Access for the whole account
+    fix: Switch on all four settings of S3 Block Public Access for the account. A web site goes behind CloudFront with a private bucket.
+    breaks: Web sites and downloads that are served straight from a bucket.
+    confirm: aws s3api get-bucket-policy-status --bucket NAME; aws s3control get-public-access-block --account-id ACCOUNT
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {bucket_policy: ['"IsPublic": false', '"IsPublic": true'], bucket_block: ['true', 'false'], account_block: ['true', 'false']}
+    also:
+      - {what: an open list of rights, change: {bucket_acl: ['"Type": "CanonicalUser", "ID": "79a59df900b949e5"', '"Type": "Group", "URI": "http://acs.amazonaws.com/groups/global/AllUsers"'], bucket_block: ['true', 'false'], account_block: ['true', 'false']}, want: fail}
+      - {what: the account keeps the public out, change: {bucket_policy: ['"IsPublic": false', '"IsPublic": true'], bucket_block: ['true', 'false']}, want: pass}
+  AWS-SNAPSHOT-PUBLIC:
+    each: public_snapshots
+    from: [snapshot_block]
+    excused_by: [snapshot_block]
+    empty: {pass_if: regions}
+    object: "{asked_for.RegionName}/{SnapshotId}"
+    class: files.public_snapshot
+    weight: critical
+    says: everybody in the world may copy a disk snapshot of this account and read what is on it
+    want: no public snapshots, and the region set to block-all-sharing
+    fix: "aws ec2 enable-snapshot-block-public-access --state block-all-sharing, in every region. Treat the data as known to others and replace the secrets in it."
+    breaks: Snapshots that were made public on purpose.
+    confirm: aws ec2 describe-snapshots --owner-ids self --restorable-by-user-ids all
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {public_snapshots: ['{"Snapshots": []}', '{"Snapshots": [{"SnapshotId": "snap-0a1b2c3d4e5f60718", "VolumeId": "vol-0a1b2c3d4e5f60718", "Encrypted": false, "OwnerId": "111122223333"}]}'], snapshot_block: ["block-all-sharing", "unblocked"]}
+    also:
+      - {what: a public one in a region that blocks sharing, change: {public_snapshots: ['{"Snapshots": []}', '{"Snapshots": [{"SnapshotId": "snap-0a1b2c3d4e5f60718", "VolumeId": "vol-0a1b2c3d4e5f60718", "Encrypted": false, "OwnerId": "111122223333"}]}']}, want: pass}
+  AWS-IMAGE-PUBLIC:
+    each: images
+    empty: na
+    object: "{asked_for.RegionName}/{ImageId}"
+    class: files.public_image
+    weight: high
+    says: everybody in the world may start a machine image of this account and read what is on it
+    want: private images
+    fix: aws ec2 modify-image-attribute --image-id ID --launch-permission "Remove=[{Group=all}]", then aws ec2 enable-image-block-public-access --image-block-public-access-state block-new-sharing
+    breaks: Others who start this image.
+    confirm: aws ec2 describe-images --owners self --query "Images[?Public].ImageId"
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {images: ['"Public": false', '"Public": true']}
+  AWS-DB-SNAPSHOT-PUBLIC:
+    each: db_snapshot_rights
+    depth: standard
+    empty: na
+    object: "{asked_for.asked_for.RegionName}/{DBSnapshotIdentifier}"
+    class: files.public_snapshot
+    weight: critical
+    says: everybody in the world may restore a copy of a database of this account
+    want: no database snapshot shared with all
+    fix: aws rds modify-db-snapshot-attribute --db-snapshot-identifier NAME --attribute-name restore --values-to-remove all. Treat the data as known to others.
+    breaks: Others who restore this snapshot.
+    confirm: aws rds describe-db-snapshot-attributes --db-snapshot-identifier NAME
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {db_snapshot_rights: ['"AttributeValues": []', '"AttributeValues": ["all"]']}
+  AWS-DB-CLUSTER-SNAPSHOT-PUBLIC:
+    each: db_cluster_snapshot_rights
+    depth: standard
+    empty: na
+    object: "{asked_for.asked_for.RegionName}/{DBClusterSnapshotIdentifier}"
+    class: files.public_snapshot
+    weight: critical
+    says: everybody in the world may restore a copy of an Aurora database of this account
+    want: no database snapshot shared with all
+    fix: aws rds modify-db-cluster-snapshot-attribute --db-cluster-snapshot-identifier NAME --attribute-name restore --values-to-remove all. Treat the data as known to others.
+    breaks: Others who restore this snapshot.
+    confirm: aws rds describe-db-cluster-snapshot-attributes --db-cluster-snapshot-identifier NAME
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {db_cluster_snapshot_rights: ['"AttributeValues": []', '"AttributeValues": ["all"]']}
+  AWS-PORT-OPEN:
+    each: reach_of_group
+    from: [cards]
+    excused_by: [cards]
+    object: "{region}/{group}"
+    class: network.open_to_the_world
+    weight: high
+    says: a security group lets the whole internet at administration, files or databases of something with a public address
+    want: named networks, or a VPN or AWS Systems Manager in between
+    fix: Replace 0.0.0.0/0 with the networks that need it (aws ec2 revoke-security-group-ingress). For administration, use Session Manager and open no port.
+    breaks: Whoever comes from a network that is not named.
+    confirm: aws ec2 describe-security-groups --group-ids ID
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"', '"CidrIp": "0.0.0.0/0"']}
+    also:
+      - {what: all protocols from everywhere, change: {security_groups: ['"IpProtocol": "tcp", "FromPort": 22, "ToPort": 22, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "10.20.0.0/16", "Description": "office"}]', '"IpProtocol": "-1", "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "0.0.0.0/0"}]']}, want: fail}
+      - {what: two halves of the internet, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"', '"CidrIp": "128.0.0.0/1"']}, want: fail}
+      - {what: a web server, change: {security_groups: ['"FromPort": 22, "ToPort": 22, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "10.20.0.0/16", "Description": "office"}]', '"FromPort": 443, "ToPort": 443, "UserIdGroupPairs": [], "IpRanges": [{"CidrIp": "0.0.0.0/0"}]']}, want: pass}
+      - {what: nothing with a public address, change: {security_groups: ['"CidrIp": "10.20.0.0/16", "Description": "office"', '"CidrIp": "0.0.0.0/0"'], cards: ['"Association": {"PublicIp": "192.0.2.41"}, ', '']}, want: pass}
+  AWS-DB-PUBLIC:
+    each: databases
+    from: [security_groups]
+    excused_by: [security_groups]
+    empty: na
+    object: "{asked_for.RegionName}/{DBInstanceIdentifier}"
+    class: network.public_database
+    weight: high
+    says: a database has a public address, and its port is open to the internet
+    want: a private database
+    fix: aws rds modify-db-instance --db-instance-identifier NAME --no-publicly-accessible --apply-immediately, and name the clients in its security group.
+    breaks: Clients outside the private network.
+    confirm: aws rds describe-db-instances --query "DBInstances[?PubliclyAccessible]"
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {databases: ['"PubliclyAccessible": false', '"PubliclyAccessible": true'], security_groups: ['"IpRanges": [{"CidrIp": "10.20.0.0/16"}]', '"IpRanges": [{"CidrIp": "0.0.0.0/0"}]']}
+    also:
+      - {what: public but for named networks, change: {databases: ['"PubliclyAccessible": false', '"PubliclyAccessible": true']}, want: pass}
+  AWS-KMS-EVERYBODY:
+    each: kms_policies
+    depth: standard
+    object: "{asked_for.asked_for.RegionName}/{asked_for.KeyId}"
+    class: account.key_everybody
+    weight: high
+    says: every AWS account in the world may use an encryption key of this account
+    want: named accounts in the policy of the key
+    fix: Put the accounts or roles that need the key in place of * (aws kms put-key-policy).
+    breaks: Others who use the key without being named.
+    confirm: aws kms get-key-policy --key-id ID --policy-name default
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {kms_policies: ['\"AWS\": \"arn:aws:iam::111122223333:root\"', '\"AWS\": \"*\"']}
+    also:
+      - {what: everybody from the own account, change: {kms_policies: ['\"AWS\": \"arn:aws:iam::111122223333:root\"}', '\"AWS\": \"*\"}, \"Condition\": {\"StringEquals\": {\"kms:CallerAccount\": \"111122223333\"}}']}, want: pass}
+      - {what: everybody through one service, change: {kms_policies: ['\"AWS\": \"arn:aws:iam::111122223333:root\"}', '\"AWS\": \"*\"}, \"Condition\": {\"StringEquals\": {\"kms:ViaService\": \"s3.eu-central-1.amazonaws.com\"}}']}, want: not proved}
+  AWS-FUNCTION-URL:
+    each: function_urls
+    depth: standard
+    empty: na
+    object: "{FunctionArn}"
+    class: network.function_url
+    weight: high
+    says: a Lambda function answers everybody on the internet without a login. Only functions with a log of the usual name were asked
+    want: AuthType AWS_IAM, or a gateway with a login in front
+    fix: aws lambda update-function-url-config --function-name NAME --auth-type AWS_IAM
+    breaks: Callers that do not sign their requests, such as web hooks.
+    confirm: aws lambda get-function-url-config --function-name NAME
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {function_urls: ['"AuthType": "AWS_IAM"', '"AuthType": "NONE"']}
+  AWS-EKS-PUBLIC:
+    each: cluster
+    empty: na
+    object: "{asked_for.asked_for.RegionName}/{name}"
+    class: network.public_kubernetes
+    weight: medium
+    says: the API of a Kubernetes cluster answers the whole internet. It still asks for a login
+    want: a private endpoint, or named networks
+    fix: aws eks update-cluster-config --name NAME --resources-vpc-config endpointPrivateAccess=true,endpointPublicAccess=false
+    breaks: kubectl and pipelines outside the private network.
+    confirm: aws eks describe-cluster --name NAME --query cluster.resourcesVpcConfig
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {cluster: ['"publicAccessCidrs": ["192.0.2.0/24"]', '"publicAccessCidrs": ["0.0.0.0/0"]']}
+  AWS-EFS-ROOT:
+    each: efs
+    from: [efs_policy]
+    empty: na
+    object: "{asked_for.RegionName}/{FileSystemId}"
+    class: nfs.root
+    weight: medium
+    says: root on every computer that gets to this file system is root on its files, and can say to be anybody
+    want: a file system policy that gives ClientRootAccess to nobody without an AWS identity
+    fix: Set a file system policy with "prevent root access by default", and access points with a fixed user for programs.
+    breaks: Programs that write as root over NFS.
+    confirm: aws efs describe-file-system-policy --file-system-id ID
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {efs_policy: ['\"elasticfilesystem:ClientMount\", \"elasticfilesystem:ClientWrite\"', '\"elasticfilesystem:ClientMount\", \"elasticfilesystem:ClientRootAccess\"']}
+
+  AWS-INSTANCE-METADATA:
+    each: instances
+    empty: na
+    may_miss: [instances.IamInstanceProfile.Arn]
+    object: "{asked_for.RegionName}/{InstanceId}"
+    class: host.metadata_v1
+    weight: medium
+    says: a program on this machine that can be talked into fetching a web address hands out the keys of the machine's role (metadata service version 1)
+    want: HttpTokens required
+    fix: aws ec2 modify-instance-metadata-options --instance-id ID --http-tokens required, after the metric MetadataNoToken shows no use
+    breaks: Old programs that ask without a session.
+    confirm: aws ec2 describe-instances --query "Reservations[].Instances[].[InstanceId,MetadataOptions.HttpTokens]"
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {instances: ['"HttpTokens": "required"', '"HttpTokens": "optional"']}
+  AWS-TRAIL:
+    each: trail_state
+    may_miss: [trail_events.EventSelectors]
+    object: CloudTrail
+    class: log.changes
+    weight: high
+    says: changes to the account are not written down in every region, so an intruder leaves no trace
+    want: one trail for all regions with all changes, best from the organization, into a bucket of another account
+    fix: aws cloudtrail create-trail --name NAME --s3-bucket-name BUCKET --is-multi-region-trail; aws cloudtrail start-logging --name NAME
+    breaks: Nothing. The first copy of these events costs nothing, storage does.
+    confirm: aws cloudtrail describe-trails; aws cloudtrail get-trail-status --name NAME
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {trail_status: ['"IsLogging": true', '"IsLogging": false']}
+    also:
+      - {what: one region only, change: {trails: ['"IsMultiRegionTrail": true', '"IsMultiRegionTrail": false']}, want: fail}
+      - {what: only access to data, change: {trail_events: ['"IncludeManagementEvents": true', '"IncludeManagementEvents": false']}, want: fail}
+      - {what: only what was read, change: {trail_events: ['"ReadWriteType": "All"', '"ReadWriteType": "ReadOnly"']}, want: fail}
+  AWS-GUARD:
+    each: guarded
+    object: "{region}"
+    class: log.watch
+    weight: low
+    says: nobody watches the logs of this region for known attacks (GuardDuty is off)
+    want: GuardDuty in every region, or another product that does the same
+    fix: aws guardduty create-detector --enable, best for the whole organization at once
+    breaks: Nothing. It costs money, by the amount of logs.
+    confirm: aws guardduty list-detectors
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {detector_state: ['"Status": "ENABLED"', '"Status": "DISABLED"']}
+  AWS-DISK-PLAIN:
+    each: disks_by_default
+    object: "{asked_for.RegionName}"
+    class: storage.not_encrypted_by_default
+    weight: low
+    says: new disks and snapshots of this region are not encrypted by themselves. A snapshot that gets shared by mistake can then be read
+    want: encryption by default in every region
+    fix: aws ec2 enable-ebs-encryption-by-default, in every region
+    breaks: Nothing. Disks that exist stay as they are.
+    confirm: aws ec2 get-ebs-encryption-by-default
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {disks_by_default: ['"EbsEncryptionByDefault": true', '"EbsEncryptionByDefault": false']}
+  AWS-DB-PLAIN:
+    each: databases
+    empty: na
+    object: "{asked_for.RegionName}/{DBInstanceIdentifier}"
+    class: storage.not_encrypted
+    weight: low
+    says: a database is stored without encryption, and so are its backups and snapshots
+    want: encrypted storage
+    fix: Copy a snapshot with a key (aws rds copy-db-snapshot --kms-key-id KEY) and restore the database from the copy.
+    breaks: The database is away while it moves, and gets a new name.
+    confirm: aws rds describe-db-instances --query "DBInstances[].[DBInstanceIdentifier,StorageEncrypted]"
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {databases: ['"StorageEncrypted": true', '"StorageEncrypted": false']}
+  AWS-EFS-PLAIN:
+    each: efs
+    empty: na
+    object: "{asked_for.RegionName}/{FileSystemId}"
+    class: storage.not_encrypted
+    weight: low
+    says: a file system is stored without encryption
+    want: encrypted storage. FSx and S3 always encrypt
+    fix: Make a new, encrypted file system and copy the files with AWS DataSync. It cannot be switched on later.
+    breaks: Clients have to mount the new file system.
+    confirm: aws efs describe-file-systems --query "FileSystems[].[FileSystemId,Encrypted]"
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {efs: ['"Encrypted": true', '"Encrypted": false']}
+  AWS-VAULT-LOCK:
+    each: vaults
+    empty: na
+    may_miss: [vaults.Locked]
+    object: "{asked_for.RegionName}/{BackupVaultName}"
+    class: backup.can_be_deleted
+    weight: medium
+    says: whoever takes over an administrator of this account can delete the backups together with the data
+    want: a vault lock, or copies in an air-gapped vault or in another account
+    fix: aws backup put-backup-vault-lock-configuration with a shortest time to keep. Try it with a grace time first, because the strict kind cannot be undone.
+    breaks: Backups can no longer be deleted early, not even by mistake, and cost storage until then.
+    confirm: aws backup list-backup-vaults
+    tried: {on: "the maker's service description (botocore 1.45.8) and the simulator moto 5.2.7", grade: example, date: 2026-12-25}
+    broken_by: {vaults: ['"Locked": true', '"Locked": false']}
