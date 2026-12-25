@@ -7,7 +7,7 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 
 `usvaf admin questions NAME` shows every line that is asked of a product.
 
-## Always on: 30 products, 407 checks
+## Always on: 32 products, 433 checks
 
 | Product | Name | Asked by | Class of the target | Checks | Real | Example |
 |---|---|---|---|---|---|---|
@@ -33,12 +33,14 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 | [Open shares, folders, buckets and databases, looked into](#places) | `places` | open places, no login | every target | 2 | 2 | 0 |
 | [Palo Alto Networks PAN-OS](#panos) | `panos` | a file that you collect | `panos`, `palo-alto` | 11 | 0 | 11 |
 | [PostgreSQL](#postgresql) | `postgresql` | SSH | `postgresql` | 14 | 14 | 0 |
+| [Proxmox Backup Server](#proxmox_backup) | `proxmox_backup` | HTTPS | `proxmox-backup`, `pbs` | 14 | 0 | 14 |
 | [Proxmox VE](#proxmox) | `proxmox` | HTTPS | `proxmox`, `proxmox-ve`, `pve` | 9 | 0 | 9 |
 | [Pure Storage FlashArray](#flasharray) | `flasharray` | HTTPS | `flasharray`, `pure-flasharray` | 11 | 0 | 11 |
 | [Pure Storage FlashBlade](#flashblade) | `flashblade` | HTTPS | `flashblade`, `pure-flashblade` | 12 | 0 | 12 |
 | [Slurm](#slurm) | `slurm` | SSH | `slurm` | 12 | 12 | 0 |
 | [ssh-audit on SSH ports](#sshaudit) | `sshaudit` | a program of others, on open ports | every target | 1 | 1 | 0 |
 | [testssl.sh on ports with TLS](#testssl) | `testssl` | a program of others, on open ports | every target | 5 | 5 | 0 |
+| [Veeam Backup & Replication](#veeam) | `veeam` | HTTPS | `veeam`, `veeam-backup` | 12 | 0 | 12 |
 | [VMware vCenter](#vcenter) | `vcenter` | HTTPS | `vcenter`, `vsphere` | 8 | 0 | 8 |
 | [Windows](#windows) | `windows` | a file that you collect | `windows` | 31 | 0 | 31 |
 
@@ -251,6 +253,14 @@ Proxmox VE.
 - Example: the maker's source of Proxmox VE 9.3; the maker's table of versions
 - Limits and hints: none are written down. That does not mean that there are none
 
+### proxmox_backup
+
+Proxmox Backup Server.
+
+- Account: A user with an API token. Both get the role Audit on /, RemoteAudit on /remote and TapeAudit on /tape. Store it as a header with the name Authorization and the value PBSAPIToken=USER@REALM!NAME:SECRET.
+- Example: the maker's source of Proxmox Backup Server and its current handbook
+- Limits and hints: none are written down. That does not mean that there are none
+
 ### redfish
 
 Management controller (Redfish).
@@ -298,6 +308,14 @@ VMware vCenter.
 
 - Account: An account with the role Read-only on the root folder, propagated to the children. For the checks of the appliance itself it also has to be in the group SystemConfiguration.ReadOnly.
 - Example: the maker's API description 8.0.3 and types from govmomi 0.56; vcsim 0.56 of govmomi; the maker's API description 8.0.3; the maker's API description 8.0.3 and the dates on endoflife.date
+- Limits and hints: none are written down. That does not mean that there are none
+
+### veeam
+
+Veeam Backup & Replication.
+
+- Account: An account of the backup server with the role Backup Viewer, marked as service account because the interface cannot answer a second factor. When the server refuses it the list of users, those checks stay not proved.
+- Example: the fields of the maker's API description as the package veeam-br 1.2.0 carries them
 - Limits and hints: none are written down. That does not mean that there are none
 
 ### windows
