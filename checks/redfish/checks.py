@@ -42,7 +42,7 @@ def _sources(service, see) -> list[tuple[str, bool, object]]:
     standard leaves out a kind that the controller does not know."""
     found = [(title, True, given) for field, title in DIRECTORIES.items() if (given := service.maybe(field)) is not None]
     found += [(f"{one['AccountProviderType']} {one['Id']}", False, one) for one in see.all("provider")]
-    return [one for one in found if _is(one[2]["ServiceEnabled"])]
+    return [one for one in found if (on := one[2].maybe("ServiceEnabled")) is None or _is(on)]      # one that does not say it counts as on
 
 
 def directories(service, see) -> list[dict]:
@@ -63,11 +63,8 @@ def _named(name: str) -> str:
 
 
 def rulers(service, see) -> list[dict]:
-    """Everybody who may change the computer or its controller: accounts of the controller, and groups and people of a directory."""
+    """Groups and people of a directory who may change the computer or its controller."""
     out = []
-    for account in see.all("account"):
-        if account["UserName"] and _is(account["Enabled"]) and (how := _power(account["RoleId"], see)):
-            out.append({"who": account["UserName"], "kind": "account", "local": True, "how": f"role {account['RoleId']}: {how}"})
     for name, _, given in _sources(service, see):
         for pair in given["RemoteRoleMapping"]:
             group, user = pair.maybe("RemoteGroup"), pair.maybe("RemoteUser")
@@ -75,7 +72,7 @@ def rulers(service, see) -> list[dict]:
                 continue
             who = _named(group or user)
             everybody = bool(group) and ("*" in who or is_everybody(who) or who.lower() == "everybody")
-            out.append({"who": who, "kind": "everyone" if everybody else "group" if group else "account", "local": False, "how": f"role {pair['LocalRole']} by {name}: {how}"})
+            out.append({"who": who, "kind": "everyone" if everybody else "group" if group else "account", "how": f"role {pair['LocalRole']} by {name}: {how}"})
     return out
 
 
@@ -95,7 +92,14 @@ def fact_account(account, see) -> dict | None:
     return {"realm": f"host:{see.one('target')['name']}", "name": account["UserName"], "active": _is(account["Enabled"]), "shell": False}
 
 
-def fact_admin(ruler, see) -> dict:
+def fact_admin(account, see) -> dict | None:
+    """The accounts of the controller itself."""
+    if not account["UserName"] or not _is(account["Enabled"]) or not (how := _power(account["RoleId"], see)):
+        return None
+    return {"system": see.one("target")["name"], "who": account["UserName"], "kind": "account", "how": f"role {account['RoleId']}: {how}"}
+
+
+def fact_admin_directory(ruler, see) -> dict:
     return {"system": see.one("target")["name"], "who": ruler["who"], "kind": ruler["kind"], "how": ruler["how"]}
 
 
@@ -186,9 +190,7 @@ def rf_directory_plain(source, see) -> Judged | None:
     return Judged(True, "LDAPS. Whether its certificate is checked is not told")
 
 
-def rf_directory_everybody(ruler, see) -> Judged | None:
-    if ruler["local"]:
-        return None
+def rf_directory_everybody(ruler, see) -> Judged:
     return Judged(ruler["kind"] != "everyone", ruler["how"])
 
 

@@ -45,12 +45,13 @@ ask:
 
 tables:
   directories: {each: service, from: [provider]}
-  rulers:      {each: service, from: [account, role, provider]}
+  rulers:      {each: service, from: [role, provider]}
 
 facts:
   host:    {each: root, from: [service, protocols, provider]}
   account: {each: account}
-  admin:   {each: rulers}
+  admin:   {each: account, from: [role]}
+  admin.directory: {each: rulers}
   runs:    {each: root, from: [system, card]}
 
 ways:
@@ -169,7 +170,7 @@ checks:
   RF-DIRECTORY-PLAIN:
     each: directories
     empty: {pass_if: service}
-    may_miss: [service.LDAP, service.ActiveDirectory]
+    may_miss: [service.LDAP, service.ActiveDirectory, service.LDAP.ServiceEnabled, service.ActiveDirectory.ServiceEnabled, provider.ServiceEnabled]
     object: "{name}"
     class: transport.plain
     weight: high
@@ -186,7 +187,7 @@ checks:
   RF-DIRECTORY-EVERYBODY:
     each: rulers
     empty: na
-    may_miss: [service.LDAP, service.ActiveDirectory, role.OemPrivileges, service.LDAP.RemoteRoleMapping.RemoteGroup, service.LDAP.RemoteRoleMapping.RemoteUser, provider.RemoteRoleMapping.RemoteGroup, provider.RemoteRoleMapping.RemoteUser]
+    may_miss: [service.LDAP, service.ActiveDirectory, role.OemPrivileges, service.LDAP.ServiceEnabled, service.ActiveDirectory.ServiceEnabled, provider.ServiceEnabled, service.LDAP.RemoteRoleMapping.RemoteGroup, service.LDAP.RemoteRoleMapping.RemoteUser, provider.RemoteRoleMapping.RemoteGroup, provider.RemoteRoleMapping.RemoteUser]
     object: "{who}"
     class: admin.everybody
     weight: critical

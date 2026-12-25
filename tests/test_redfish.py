@@ -65,7 +65,7 @@ def test_a_local_account_that_nobody_named_and_the_same_one_switched_off():
 
 def test_a_right_of_the_maker_for_the_screen_counts_too():
     facts, _ = facts_of("redfish", {"role": [('"AssignedPrivileges": ["Login", "ConfigureSelf"], "OemPrivileges": []', '"AssignedPrivileges": ["Login", "ConfigureSelf"], "OemPrivileges": ["AccessVirtualMedia"]')]})
-    assert [row["who"] for row in facts["admin"]] == ["rack-emergency", "scan", "server-admins", "everybody"]
+    assert [row["who"] for row in facts["admin"]] == ["rack-emergency", "scan", "server-admins", "everybody", "Reader"]
 
 
 def test_a_controller_that_does_not_know_its_computer_says_so():
@@ -100,3 +100,11 @@ def test_only_reading_and_no_session_left(world, tmp_path):  # noqa: F811
     assert {method for method, _, _ in seen} == {"GET"} and {path for _, path, _ in seen} == set(known)
     assert not any(re.search("Actions|Sessions", path) for _, path, _ in seen)
     assert all(raw["state"] == "ok" for given in got.values() for raw in ([given] if "state" in given else given.values()))
+
+
+def test_a_source_of_accounts_that_does_not_say_whether_it_is_on_counts_as_on():
+    """As in the DMTF's own mock-up. The accounts of the controller are known in any case."""
+    change = {"provider": [('"ServiceEnabled": true, ', ""), ('"RemoteGroup": "Reader", "LocalRole": "ReadOnly"', '"RemoteGroup": "Reader", "LocalRole": "Operator"')]}
+    assert [row["who"] for row in facts_of("redfish", change)[0]["admin"]] == ["rack-emergency", "server-admins", "Reader"]
+    facts, _ = facts_of("redfish", {"provider": [('"RemoteRoleMapping"', '"Other"')]})
+    assert [row.get("who") for row in facts["admin"]] == ["rack-emergency", None]
