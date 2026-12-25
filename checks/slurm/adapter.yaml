@@ -7,7 +7,7 @@ over: ssh
 sign_in: [key]
 pages: none
 calm: {per_second: 10, seconds: 60}
-account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else. Where slurmdbd hides people from each other (PrivateData) it has to be an Operator of the accounting, or part of the answer stays open
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else. Where slurmdbd hides people from each other (PrivateData) it has to be an Operator of the accounting, or part of the answer stays open. scontrol and sacctmgr have to be found in /usr/bin; links are enough
 
 values:
   group: {of: group, first: A-Za-z_, chars: A-Za-z0-9_.@-, most: 64}

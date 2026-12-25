@@ -8,7 +8,7 @@ over: ssh
 sign_in: [key]
 pages: none
 calm: {per_second: 5, seconds: 60}
-account: an ordinary account with the commands of LSF on its PATH (profile.lsf), whose key may run the lines marked `root` through sudo, and nothing else
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else. The commands lsid, badmin, bqueues, bhosts, bugroup and bmgroup have to be found in /usr/bin (links are enough) and lsf.conf in /etc, because the profile of LSF is not read
 
 values:
   folder: {of: LSF_CONFDIR, first: /, chars: A-Za-z0-9_./@-, most: 300}
@@ -28,7 +28,7 @@ ask:
   params:       {ask: "grep -rhiE --include=lsb.params '^[[:space:]]*secure_job_info_level[[:space:]]*=' <folder>", as: marks, each: config, none_if: 1}
   # only the name of the key comes back, never the key
   sudoers:      {ask: "grep -oE '^[[:space:]]*(LSF_EAUTH_KEY|LSB_PRE_POST_EXEC_USER|LSF_STARTUP_USERS)[[:space:]]*=' /etc/lsf.sudoers", as: marks, root: true, none_if: [1, No such file or directory]}
-  sudoers_file: {ask: "find -L /etc/lsf.sudoers -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, none_if: No such file or directory}
+  sudoers_file: {ask: "find -L /etc/lsf.sudoers -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, root: true, none_if: No such file or directory}
   stats:        {ask: "find -L <file> -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, root: true, each: files, most: 100, none_if: No such file or directory}
   script_stats: {ask: "find -L <file> -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, root: true, each: scripts, most: 200, none_if: No such file or directory}
 

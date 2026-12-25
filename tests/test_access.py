@@ -15,7 +15,7 @@ from usvaf.util import UsvafError
 SHELLS = [adapter for adapter in engine.adapters().values() if adapter.over == "ssh"]
 QUESTIONS = [question for adapter in SHELLS for question in adapter.questions.values() if not question.bill]
 KEY = "ssh-ed25519 " + "A" * 68
-VALUES = {"user": ["mara", "a", "svc_1.x@site"], "home": ["/home/mara", "/"], "folder": ["/srv/projects/a-b", "/x"], "port": ["22"]}
+VALUES = {"user": ["mara", "a", "svc_1.x@site"], "home": ["/home/mara", "/"], "folder": ["/srv/projects/a-b", "/x"], "port": ["22"], "group": ["staff", "chip-a.x@site"], "file": ["/etc/slurm/prolog.d/10-a.sh", "/"]}
 EVIL = ["", "-x", "a b", "a;id", "$(id)", "`id`", "a\nid", "a'", 'a"', "../x", "/srv/../root", "a*", "a?", "/srv]", "/srv\\", "/srv|id", "/srv&", "/srv>x", "/srv\t", "~", "é", "/" + "a" * 3000]
 
 
@@ -24,7 +24,7 @@ def ask(tmp_path_factory):
     """The script with every `exec` replaced: it says what it would start, one word on each line."""
     place = tmp_path_factory.mktemp("helper")
     text = access.helper(SHELLS)
-    assert text.count("exec ") >= len(QUESTIONS)
+    assert text.count("exec ") >= len({question.line for question in QUESTIONS})      # two readers may look at one answer
     said = re.sub(r"\bexec ", "say ", text).replace("no() {", "say() { for word; do printf '%s\\001' \"$word\"; done; exit 0; }\n\nno() {", 1).replace('"$(id -u)" = 0', '"${AS_ROOT-}" = 1')
     (place / "helper").write_text(said)
 
@@ -57,6 +57,8 @@ def test_what_the_gateway_refuses_is_refused_here_too(ask):
         for value in EVIL if question.names else ["x"]:
             line = question.texts[0] + value + question.texts[1] if question.names else f"{question.line} {value}"
             assert not question.allows(line)
+            if any(other.allows(line) for other in QUESTIONS if other.root == question.root):
+                continue        # one product asks for all groups, another one for a group by its name
             code, words = ask(line if question.root else PREFIX + line, root=question.root)
             assert code == BY_THE_ADMINISTRATOR and not words, line
             seen += 1
