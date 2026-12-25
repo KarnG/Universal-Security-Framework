@@ -1,0 +1,11 @@
+# Invented after https://help.perforce.com/helix-core/server-apps/p4sag/2022.2/Content/P4SAG/appendix.p4d.html
+# and https://www.perforce.com/blog/vcs/p4-secure-by-default
+target: {name: practice, classes: [p4-server]}
+healthy:
+  servers: |
+    perforce  /opt/perforce/sbin/p4d -r /srv/p4/root -p ssl:1666 -d
+  release: |
+    Perforce - The Fast Software Configuration Management System.
+    Rev. P4D/LINUX26X86_64/2026.1/2900001 (2026/05/05).
+  folder:
+    /srv/p4/root: "drwx------ 9 980 980 4096 Dec 20 09:14 /srv/p4/root"

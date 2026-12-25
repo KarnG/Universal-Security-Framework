@@ -15,7 +15,21 @@ targets too, because whoever becomes root there, or may run a job there, comes i
 
 This set adds what keeps such a wall whole from one day to the next, on targets of the class `engineering`: whether new files keep the
 group of the project, whether everybody else has a right on the folder, whether the group is one that everybody has, and the umask.
-For targets of the class `subversion-server` it reads the settings of every repository that `svnserve` hands out.
+The servers that hold designs are targets of their own:
 
-Not covered: Keysight SOS, DesignSync and Perforce P4. The first two do not publish how their files look, and P4 keeps its settings in
-its own database and not in a file. Say who may enter there in their own administration.
+| Class | What is read there |
+|---|---|
+| `subversion-server` | the settings of every repository that `svnserve` hands out, and who may read its passwords |
+| `git-server` | what `git daemon` hands out. It knows no accounts |
+| `p4-server` | release, start line and folder of Perforce P4. Its own rights and settings are not read, see below |
+
+Repositories that lie on a shared folder and are opened as files are only as safe as that folder: name it as important data.
+
+Not covered:
+
+- Keysight SOS and DesignSync. Their makers do not publish how their files look.
+- The protections and settings inside of Perforce P4. They lie in its own database. Its administrator can print them with
+  `p4 protects -a` and `p4 configure show`.
+- Git behind GitLab, Gitea or a web server, and Subversion behind a web server. Other rules hold there.
+- `git daemon` when systemd or inetd starts it for each call: then it is not in the list of processes, and nothing is said about it.
+- Which design files a person really opened. Nothing in this set opens a file of a project or lists what is in its folder.
