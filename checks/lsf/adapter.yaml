@@ -1,0 +1,233 @@
+# A cluster of IBM Spectrum LSF, asked on one of its computers. LSF is not free to download, so nothing here was tried on the product:
+# the questions and forms come from IBM's documents for 10.1. A good answer therefore stays "not proved", a bad one is "to confirm".
+# IBM shows no example of bugroup and bmgroup. Their first line is from memory, and any other form is refused.
+adapter: lsf
+title: IBM Spectrum LSF
+for: [ibm-lsf, lsf]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 5, seconds: 60}
+account: an ordinary account with the commands of LSF on its PATH (profile.lsf), whose key may run the lines marked `root` through sudo, and nothing else
+
+values:
+  folder: {of: LSF_CONFDIR, first: /, chars: A-Za-z0-9_./@-, most: 300}
+  file:   {of: path, first: /, chars: A-Za-z0-9_./@-, most: 300}
+
+ask:
+  identity:     {ask: lsid, as: identity}
+  config:       {ask: badmin showconf mbd, as: configuration}
+  files:        {ask: badmin showconf mbd, as: files}
+  queues:       {ask: bqueues -l, as: queues}
+  scripts:      {ask: bqueues -l, as: scripts}
+  hosts:        {ask: bhosts -o host_name -noheader, as: names}
+  user_groups:  {ask: bugroup -r -w, as: members}
+  host_groups:  {ask: bmgroup -r -w, as: members}
+  accounts:     {ask: getent passwd, as: passwd}
+  cluster_file: {ask: "grep -rhiE '--include=lsf.cluster.*' '^[[:space:]]*(administrators|lsf_host_addr_range)[[:space:]]*=' <folder>", as: marks, each: config, none_if: 1}
+  params:       {ask: "grep -rhiE --include=lsb.params '^[[:space:]]*secure_job_info_level[[:space:]]*=' <folder>", as: marks, each: config, none_if: 1}
+  # only the name of the key comes back, never the key
+  sudoers:      {ask: "grep -oE '^[[:space:]]*(LSF_EAUTH_KEY|LSB_PRE_POST_EXEC_USER|LSF_STARTUP_USERS)[[:space:]]*=' /etc/lsf.sudoers", as: marks, root: true, none_if: [1, No such file or directory]}
+  sudoers_file: {ask: "find -L /etc/lsf.sudoers -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, none_if: No such file or directory}
+  stats:        {ask: "find -L <file> -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, root: true, each: files, most: 100, none_if: No such file or directory}
+  script_stats: {ask: "find -L <file> -maxdepth 0 -printf '%m %u %G %y %p\\n'", as: stat, root: true, each: scripts, most: 200, none_if: No such file or directory}
+
+facts:
+  job:                {each: queues, from: [identity, hosts, host_groups, user_groups, accounts]}
+  job.lsrun:          {each: config, from: [identity, hosts]}
+  job.administrators: {each: identity, from: [hosts, cluster_file]}
+  runs:               {each: identity, from: [hosts]}
+  admin:              {each: identity, from: [cluster_file]}
+  admin.others:       {each: identity, from: [cluster_file]}
+
+ways:
+  job: [identity, config, queues, hosts]
+
+checks:
+  LSF-AUTH:
+    each: config
+    object: LSF_AUTH
+    class: scheduler.no_authentication
+    weight: critical
+    says: LSF believes what a computer says about its user, so whoever is root on any computer starts jobs as anybody
+    want: LSF_AUTH=eauth
+    fix: Stop all daemons, set LSF_AUTH=eauth in lsf.conf, then start them again.
+    breaks: The whole cluster stands still for this change. Computers without eauth stay out.
+    confirm: badmin showconf mbd | grep LSF_AUTH
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsf_auth.5.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {config: ["LSF_AUTH=eauth", "LSF_AUTH=none"]}
+    also:
+      - {what: a service on the client that anybody with root can write, change: {config: ["LSF_AUTH=eauth", "LSF_AUTH=ident"]}, want: fail}
+      - {what: nothing is set, change: {config: ["    LSF_AUTH=eauth\n", ""]}, want: not proved}
+  LSF-EAUTH-KEY:
+    each: config
+    from: [sudoers]
+    object: /etc/lsf.sudoers
+    class: scheduler.common_key
+    weight: high
+    says: LSF proves who a user is with the key that is built into the product, not with one of this company
+    want: LSF_EAUTH_KEY in /etc/lsf.sudoers on every computer of the cluster
+    fix: Write one line LSF_EAUTH_KEY=... with a long random value into /etc/lsf.sudoers on all computers (mode 600, owner root), then restart the daemons.
+    breaks: Computers with another key are refused, so all of them have to change together, and also those of connected clusters.
+    confirm: sudo grep -c LSF_EAUTH_KEY /etc/lsf.sudoers
+    refs: [https://www.ibm.com/support/pages/node/734767, https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.sudoers.5.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {sudoers: ["LSF_EAUTH_KEY=", "LSF_STARTUP_USERS="]}
+  LSF-VERSION:
+    each: identity
+    object: LSF
+    class: scheduler.old_release
+    weight: high
+    says: this release lets a user send jobs as somebody else (CVE-2018-1724) unless it was repaired by hand, and it can still run jobs as root
+    want: LSF 10.1 with fix pack 10 or later
+    fix: Install the latest fix pack of 10.1 on all computers of the cluster.
+    breaks: Jobs of root no longer start. The daemons restart, running jobs go on.
+    confirm: lsid
+    refs: [https://www.ibm.com/support/pages/node/734767, https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_security/lsf_security_authentication.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {identity: ["10.1.0.15", "10.1.0.9"]}
+    also:
+      - {what: no fix pack at all, change: {identity: ["10.1.0.15", "10.1.0"]}, want: fail}
+  LSF-ROOT:
+    each: config
+    from: [identity]
+    object: root
+    class: scheduler.root_accepted
+    weight: high
+    says: LSF does what root on another computer of the cluster asks, so one lost computer is all of them
+    want: neither LSF_ROOT_USER=Y nor, before fix pack 10, LSF_ROOT_REX
+    may_miss: [config.LSF_ROOT_REX, config.LSF_ROOT_USER]
+    fix: Take LSF_ROOT_USER and LSF_ROOT_REX out of lsf.conf, then run lsadmin reconfig and badmin mbdrestart.
+    breaks: Scripts that root starts through LSF. They have to run as the administrator of LSF.
+    confirm: badmin showconf mbd | grep LSF_ROOT
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsf_root_user.5.html, https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsf_root_rex.5.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {config: ["LSF_STRICT_CHECKING=ENHANCED", "LSF_ROOT_USER=Y"]}
+  LSF-STRICT:
+    each: config
+    object: LSF_STRICT_CHECKING
+    class: scheduler.weak_messages
+    weight: medium
+    says: messages between the parts of LSF are not checked strictly, so somebody on the network can change or invent them
+    want: LSF_STRICT_CHECKING=ENHANCED
+    fix: Stop the whole cluster, set the same value in lsf.conf on every computer, then start it.
+    breaks: The cluster stands still. Computers with another value cannot take part.
+    confirm: badmin showconf mbd | grep LSF_STRICT_CHECKING
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsf_strict_checking.5.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {config: ["LSF_STRICT_CHECKING=ENHANCED", "LSF_STRICT_CHECKING=N"]}
+  LSF-LSRUN:
+    each: config
+    object: LSF_DISABLE_LSRUN
+    class: scheduler.beside_queues
+    weight: high
+    says: everybody starts programs on every computer of the cluster with lsrun, and no queue limits that
+    want: LSF_DISABLE_LSRUN=Y
+    may_miss: [config.LSF_DISABLE_LSRUN]
+    fix: Set LSF_DISABLE_LSRUN=Y in lsf.conf, then run lsadmin reconfig and badmin mbdrestart.
+    breaks: lsrun and lsgrun of ordinary people, and tools that use them.
+    confirm: badmin showconf mbd | grep LSF_DISABLE_LSRUN
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsf_disable_lsrun.5.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {config: ["    LSF_DISABLE_LSRUN=Y\n", ""]}
+  LSF-RSH:
+    each: config
+    object: LSF_RSH
+    class: scheduler.rsh
+    weight: medium
+    says: LSF starts its daemons and copies files with rsh, which sends everything in the clear and trusts names of computers
+    want: LSF_RSH=ssh
+    may_miss: [config.LSF_RSH]
+    fix: Set LSF_RSH=ssh in lsf.conf, give the administrator of LSF a key, and switch rsh off on all computers.
+    breaks: Remote start and stop of the daemons, until the key is there.
+    confirm: badmin showconf mbd | grep LSF_RSH
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.conf.lsf_rsh.5.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {config: ["LSF_RSH=ssh", "LSF_RSH=rsh"]}
+    also:
+      - {what: nothing is set, change: {config: ["    LSF_RSH=ssh\n", ""]}, want: fail}
+  LSF-JOIN:
+    each: cluster_file
+    object: LSF_HOST_ADDR_RANGE
+    class: scheduler.anybody_joins
+    weight: high
+    says: any computer may join the cluster by itself, and jobs with files and rights of other people then run on it
+    want: only the networks of the cluster in LSF_HOST_ADDR_RANGE
+    fix: Name the networks in LSF_HOST_ADDR_RANGE in lsf.cluster, then run lsadmin reconfig.
+    breaks: Computers outside these networks can no longer join.
+    confirm: grep -i LSF_HOST_ADDR_RANGE $LSF_ENVDIR/lsf.cluster.*
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.cluster.5.html]
+    empty: na
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {cluster_file: ["10.20.*.*", "*.*.*.*"]}
+  LSF-JOBS-VISIBLE:
+    each: config
+    from: [params]
+    object: SECURE_JOB_INFO_LEVEL
+    class: scheduler.jobs_visible
+    weight: medium
+    says: everybody sees the jobs of the others with folders and commands, which tell about projects
+    want: SECURE_JOB_INFO_LEVEL=4 in lsb.params, and SECURE_INFODIR_USER_ACCESS for old jobs
+    fix: Set both in lsb.params, then run badmin reconfig.
+    breaks: People no longer see how busy the others keep the cluster. Reports need an administrator.
+    confirm: grep -ri SECURE_ $LSF_ENVDIR/lsbatch
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_admin/job_security_setting.html]
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {params: ["SECURE_JOB_INFO_LEVEL = 4", "SECURE_JOB_INFO_LEVEL = 0"]}
+  LSF-WRITABLE:
+    each: files
+    from: [stats, cluster_file]
+    object: "{path}"
+    class: scheduler.writable
+    weight: critical
+    says: others can change the configuration or the programs of LSF, or a folder above them, and so run commands as every user
+    want: only root and the first administrator own and write them
+    fix: "Give them back: chown ADMINISTRATOR FILE, chmod go-w FILE."
+    breaks: Whoever changes these files today needs another way.
+    confirm: namei -l FILE
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {stats: ["644 lsfadmin 2100 f /opt/lsf/conf/lsf.conf", "664 lsfadmin 2100 f /opt/lsf/conf/lsf.conf"]}
+    also:
+      - {what: a folder of an ordinary account, change: {stats: ["755 root 0 d /opt/lsf\n", "755 mara 0 d /opt/lsf\n"]}, want: fail}
+  LSF-SCRIPTS:
+    each: scripts
+    from: [script_stats, cluster_file]
+    object: "{path}"
+    class: scheduler.writable
+    weight: critical
+    says: others can change a program that a queue starts for every job, so it runs as each user who sends one, or as root
+    want: only root and the first administrator own and write it
+    fix: "Give it back: chown root FILE, chmod go-w FILE."
+    breaks: Whoever changes this script today needs another way.
+    confirm: ls -lL FILE
+    empty: na
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {script_stats: ["755 root 0 f /opt/lsf/scripts/check.sh", "755 jonas 0 f /opt/lsf/scripts/check.sh"]}
+  LSF-SUDOERS:
+    each: sudoers_file
+    object: /etc/lsf.sudoers
+    class: scheduler.key_readable
+    weight: critical
+    says: other people can read or change the file with the key of LSF and the list of those who start its daemons as root
+    want: owner root and rights 600
+    fix: "Set owner and rights: chown root /etc/lsf.sudoers, chmod 600 /etc/lsf.sudoers. Then make a new key, because the old one may be known."
+    breaks: Nothing by the rights. A new key has to reach all computers together.
+    confirm: ls -l /etc/lsf.sudoers
+    refs: [https://www.ibm.com/docs/en/SSWRJV_10.1.0/lsf_config_ref/lsf.sudoers.5.html]
+    empty: na
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {sudoers_file: ["600 root", "644 root"]}
+  LSF-EVERYBODY:
+    each: queues
+    from: [user_groups]
+    object: "{queue}"
+    class: scheduler.everybody
+    weight: medium
+    says: every account of the directory may start programs on the computers of this queue, also people who may not sign in there
+    want: the groups that need it in USERS
+    fix: Name the groups in USERS of the queue in lsb.queues, then run badmin reconfig.
+    breaks: Jobs of everybody else in this queue.
+    confirm: bqueues -l QUEUE
+    tried: {on: IBM's documents for LSF 10.1, grade: example, date: 2026-12-25}
+    broken_by: {queues: ["USERS: chem/ jonas", "USERS: all"]}
