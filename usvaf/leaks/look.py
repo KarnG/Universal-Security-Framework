@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3 -I
 """Finds passwords, keys and personal pay data that lie open in one approved folder tree.
 
 It only reads. It never prints, stores or sends what it found: only the place, the kind of data, who can read it, how old it is
@@ -2226,10 +2226,9 @@ def scan_area(area, given, out):
             read += answer[1]
             for found, reason in answer[0]:
                 why.update([reason] if reason else [])
-                for row in found:
-                    for mark in set(row["_same"]):
-                        places[mark] += 1
-                    rows.append(row)
+                for mark in {mark for row in found for mark in row["_same"]}:
+                    places[mark] += 1  # in how many files, not how often
+                rows += found
     finally:
         workers.stop()
     for row in rows:

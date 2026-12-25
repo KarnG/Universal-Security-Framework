@@ -72,7 +72,7 @@ def end(place: Path, which: str) -> None:
     store(place, "approvals", "approvals", many)
 
 
-def approve(place: Path, targets: list[str], may: list[str], days: int, depth: str, reference: str, networks: list[str], by: str) -> dict:
+def approve(place: Path, targets: list[str], may: list[str], days: int, depth: str, reference: str, networks: list[str], by: str, more: dict | None = None) -> dict:
     today = now().date()
     row: dict[str, Any] = {"id": _free(place, f"{today:%Y%m%d}"), "by": by or getpass.getuser(), "from": today.isoformat(), "until": (today + dt.timedelta(days=days)).isoformat(),
                            "may": may, "depth": depth}
@@ -81,7 +81,7 @@ def approve(place: Path, targets: list[str], may: list[str], days: int, depth: s
         same = set(old.targets) & set(targets)
         if same and set(old.may) & set(may) and old.ends > now():
             raise UsvafError("already_there", f"{old.id} already allows this on {', '.join(sorted(same))}. End it first: usvaf approve --end {old.id}")
-    row |= {key: value for key, value in (("targets", targets), ("networks", networks), ("reference", reference)) if value}
+    row |= {key: value for key, value in (("targets", targets), ("networks", networks), ("reference", reference)) if value} | (more or {})
     add(place, "approvals", "approvals", "id", row)
     return row
 
@@ -92,11 +92,11 @@ def yes(question: str) -> bool:
     return input(f"{question} [y/N] ").strip().lower() in ("y", "yes")
 
 
-def shown_key(settings: Config, target: Target, over: str, gateway: Any = None) -> str:
+def shown_key(settings: Config, target: Target, over: str, action: str = "login") -> str:
     """What the target shows now: its SSH host key, or the fingerprint of its certificate. Nobody signs in for this."""
     from .transports import rest, ssh
 
-    approval = policy.permit(settings, target, "login")
+    approval = policy.permit(settings, target, action)
     address = policy.address_of(target, approval)
     port = target.ports.get(over) or PORT[over]
     if over == "ssh":
@@ -153,10 +153,10 @@ def ask_credential(kind: str, user: str, targets: list[str], until: str, key_fil
     return item
 
 
-def pins(vault: Vault, settings: Config, target: Target, over: str, trust: bool) -> str:
+def pins(vault: Vault, settings: Config, target: Target, over: str, trust: bool, action: str = "login") -> str:
     """Compares what the target shows with what is stored. A new key is stored only after a person has looked at it."""
     try:
-        shown = shown_key(settings, target, over)
+        shown = shown_key(settings, target, over, action)
     except Denied as error:
         return error.message
     stored = vault.use(target, list(KINDS)).get("pins", {}).get(f"{target.name}/{over}", "")

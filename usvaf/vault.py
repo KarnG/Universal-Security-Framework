@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
@@ -22,6 +23,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 
 from .config import Target
+from .signing import Signer
 from .util import Denied, UsvafError, canonical, now, parse_time, write_private
 
 SHORTEST = 12
@@ -136,6 +138,13 @@ class Vault:
     def pin(self, credential: str, target: str, value: str) -> None:
         self._content["credentials"][credential].setdefault("pins", {})[target] = value
         self.save()
+
+    def owner(self) -> Signer:
+        """Signs what only the owner may allow. The log has another key, because that one works without the passphrase."""
+        if "owner" not in self._content:
+            self._content["owner"] = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
+            self.save()
+        return Signer(Ed25519PrivateKey.from_private_bytes(base64.b64decode(self._content["owner"])))
 
     # ---- private results: anybody who runs a scan can close them, only the passphrase opens them ----
 

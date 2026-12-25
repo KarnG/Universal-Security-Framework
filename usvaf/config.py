@@ -156,6 +156,7 @@ class Approval:
     reference: str = ""
     sensitive: str = ""         # who allowed touching machines that make or move things
     areas: tuple[str, ...] = ()  # for `homes`: whole folders, never one person's
+    signature: str = ""         # for `homes`: made with a key that only the owner's passphrase opens
 
 
 @dataclass(frozen=True)
@@ -216,7 +217,7 @@ def _target(where: str, row: Any) -> Target:
 
 def _approval(where: str, row: Any) -> Approval:
     got = fields(where, row, {"id": NAME, "by": str, "from": dt.datetime, "until": dt.datetime, "may": [set(MAY)]},
-                 {"targets": [NAME], "networks": [network], "depth": DEPTHS, "reference": str, "sensitive": str, "areas": [str]})
+                 {"targets": [NAME], "networks": [network], "depth": DEPTHS, "reference": str, "sensitive": str, "areas": [str], "signature": str})
     where = f"{where} ({got['id']})"
     if not got["from"] < got["until"] or got["until"] - got["from"] > LONGEST:
         raise Wrong(where, "`until` comes after `from`, and one year later at most")
@@ -228,8 +229,10 @@ def _approval(where: str, row: Any) -> Approval:
         raise Wrong(where, "`homes` needs `areas`, and `areas` needs `homes`")
     if "homes" in got["may"] and (len(got["may"]) > 1 or len(got["areas"]) > 1):
         raise Wrong(where, "home directories need an approval of their own, one for each area")
+    if "homes" in got["may"] and len(got.get("targets", ())) != 1:
+        raise Wrong(where, "an approval for home directories names one system")
     return Approval(got["id"], got["by"], got["from"], got["until"], tuple(got.get("targets", ())), tuple(got.get("networks", ())), frozenset(got["may"]),
-                    got.get("depth", "standard"), got.get("reference", ""), got.get("sensitive", ""), tuple(got.get("areas", ())))
+                    got.get("depth", "standard"), got.get("reference", ""), got.get("sensitive", ""), tuple(got.get("areas", ())), got.get("signature", ""))
 
 
 def _risk(where: str, row: Any) -> dict:

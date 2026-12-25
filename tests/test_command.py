@@ -125,7 +125,8 @@ def test_what_a_target_says_is_never_markup():
             "administrators": [evil], "newcomers": [], "listed_without_access": [], "good_until": ""}
     text = page({"began": evil, "run": evil, "depth": evil, "counts": {"fail": 1, "pass": 1, "not proved": 1, "does not apply": 0}, "findings": [finding], "lock": {"ok": False, "why": evil, "advice": evil},
                  "targets": [{"name": evil, "at": evil, "classes": [evil], "assessed": False, "ports": [{"port": 1, "service": evil, "says": evil}], "parts": [part, {**part, "state": "not assessed"}]}],
-                 "reach": {"data": [data], "plan": [{"id": evil, "text": evil, "left": 0}], "assumed": [evil], "loose_ends": {evil: [evil]}}, "log": {"seq": 1, "hash": evil}})
+                 "reach": {"data": [data], "plan": [{"id": evil, "text": evil, "left": 0}], "assumed": [evil], "loose_ends": {evil: [evil]}}, "log": {"seq": 1, "hash": evil},
+                 "homes": [{"target": evil, "area": evil, "at": evil, "approval": evil, "stopped": evil, "kinds": {"password": 1, evil: 1}, "files": 1, "homes_with": 1, "to_look_at": 1, "homes": 2, "open_homes": 1, "files_not_readable": 1, "files_waiting": 1}]})
     assert "<img" not in text and "<!--" not in text and "\x1b" not in text and "\u202e" not in text
     assert "&lt;img src=x" in text
 

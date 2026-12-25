@@ -71,6 +71,8 @@ class Ssh:
             time.sleep(0.02)
 
     def _why(self) -> UsvafError:
+        if self._errors.closed:
+            return NotReached("ended", f"the connection to {self.way.host} was ended from here")
         self._errors.seek(0)
         said = self._errors.read(4000).decode("utf-8", "replace")
         host = self.way.host

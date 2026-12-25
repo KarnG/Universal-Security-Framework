@@ -18,7 +18,9 @@ from pathlib import Path
 
 from . import __version__, access, cage, config, engine, finding, known_holes, policy, setup, tools
 from .config import MAY, Config, Target
+from .gateway import Gateway
 from .keys import open_log, signer
+from .leaks import homes, script
 from .report import page, words
 from .report.words import counted
 from .util import Denied, UsvafError, iso, now, plain, write_private
@@ -69,7 +71,7 @@ def _parser() -> argparse.ArgumentParser:
 
     approve = verbs.add_parser("approve", help="write down who allowed what")
     approve.add_argument("targets", nargs="*", metavar="NAME")
-    approve.add_argument("--may", action="append", choices=sorted(MAY), help="normally: services and login")
+    approve.add_argument("--may", action="append", choices=sorted(set(MAY) - {"homes"}), help="normally: services and login")
     approve.add_argument("--days", type=int, default=30)
     approve.add_argument("--depth", choices=config.DEPTHS, default="standard")
     approve.add_argument("--network", action="append", default=[], help="addresses that names may lead to")
@@ -101,6 +103,32 @@ def _parser() -> argparse.ArgumentParser:
     more.add_argument("--may", action="append", required=True, metavar="WHO", help="group:NAME or account:NAME")
     data.add_parser("list")
 
+    private = verbs.add_parser("homes", help="loose passwords and pay data in home directories. For the owner alone").add_subparsers(dest="what", required=True)
+    permit = private.add_parser("approve", help="allow it for one area on one server. Asks for the owner's passphrase")
+    permit.add_argument("target", metavar="NAME")
+    permit.add_argument("--area", required=True, help="the folder that holds the homes, for example /home")
+    permit.add_argument("--by", required=True, help="your own full name: you answer for this")
+    permit.add_argument("--reference", required=True, help="what allows it: the rule that people agreed to, the agreement with the works council")
+    permit.add_argument("--days", type=int, default=14)
+    permit.add_argument("--network", action="append", default=[], help="addresses that a name may lead to")
+    paper = private.add_parser("script", help="write the script that the administrator of the server reads and runs")
+    paper.add_argument("--area", required=True)
+    paper.add_argument("--key-file", required=True, help="the public key for this alone, a file that ends with .pub")
+    paper.add_argument("--leave-out", action="append", default=[], metavar="FOLDER", help="a folder directly below the area that is never looked at, for example that of the works council")
+    paper.add_argument("--group", action="append", default=[], help="a group that every employee has: then the account sees what they see")
+    paper.add_argument("--hours", type=int, default=4, help="the longest time for one run")
+    paper.add_argument("--from", dest="source", default="", metavar="ADDRESS", help="the key only works from here")
+    for word, says in (("run", "look through the area"), ("check", "is the reader on the server the right one, and is it ready? Looks at no home")):
+        go = private.add_parser(word, help=says)
+        go.add_argument("target", metavar="NAME")
+        go.add_argument("--login", default="", help="name of the credential, normally NAME-homes")
+    go.add_argument("--trust-first", action="store_true", help="store the host key without the question. Only where nobody can stand in between")
+    show = private.add_parser("open", help="show a result. Asks for the owner's passphrase, and the log keeps that it was opened")
+    show.add_argument("name", nargs="?", default="")
+    show.add_argument("--all", action="store_true", help="also what a person should look at")
+    private.add_parser("list", help="which results there are, with their counts")
+    private.add_parser("forget", help="delete a result").add_argument("name")
+
     doctor = verbs.add_parser("doctor", help="is everything ready? Compares and stores the keys of your systems")
     doctor.add_argument("--trust-first", action="store_true", help="store unknown keys without asking. Only for practice systems")
 
@@ -129,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
             raise UsvafError("root", "do not run this as root: as root the lock around other programs cannot work, and nothing here needs it")
         os.umask(0o077)
         home = config.folder(given.home)
-        return {"scan": _scan, "find": _find, "report": _report, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
+        return {"scan": _scan, "find": _find, "report": _report, "accept": _accept, "target": _target, "approve": _approve, "credential": _credential, "homes": _homes, "data": _data, "doctor": _doctor, "admin": _admin}[given.verb](given, home)
     except Denied as error:
         print(f"Refused: {error.message}", file=sys.stderr)
         return 3
@@ -175,6 +203,7 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True))
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
+    result["homes"] = [row for row in homes.newest(home) if row["target"] in [target["name"] for target in result["targets"]]]
     write_private(folder / "result.json", json.dumps(result, indent=1, ensure_ascii=False, default=str))
     write_private(folder / "report.html", page(result))
     for name, text in run.whole_lists.items():
@@ -320,6 +349,71 @@ def _data(given: argparse.Namespace, home: Path) -> int:
     for row in config.load(home).data.get("data", ()):
         print(f"{row['id']}: {', '.join(row['places'])}, for {', '.join(row['may'])}")
     return 0
+
+
+def _homes(given: argparse.Namespace, home: Path) -> int:
+    if given.what == "script":
+        try:
+            key = Path(given.key_file).expanduser().read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise UsvafError("key", f"{given.key_file} cannot be read") from None
+        print(script.write(key, given.area, given.leave_out, given.group, given.hours, source=given.source), end="")
+        return 0
+    settings, log = config.load(home), open_log(home)
+    if old := homes.forget(home, log):
+        print(f"{counted(len(old), 'result')} older than {homes.KEEP} days deleted.", file=sys.stderr)
+    if given.what == "list":
+        for name, row in homes.results(home):
+            print(name + "\n  " + "\n  ".join(homes.summary(row)))
+        return 0
+    if given.what == "forget":
+        print(f"{homes.forget(home, log, given.name)[0]} is deleted.")
+        return 0
+    vault = _vault(given, home)
+    if given.what == "open":
+        result = homes.open_result(home, vault, given.name)
+        log.write("homes result opened", by=getpass.getuser(), approval=result["approval"], detail={"result": result["name"]})
+        _show_homes(result, given.all)
+        return 0
+    _chosen(settings, [given.target])
+    if given.what == "approve":
+        row = homes.approve(home, vault, log, given.target, given.area, given.by, given.reference, given.days, given.network)
+        print(f"Approval {row['id']}, valid until {row['until']}: look for passwords and pay data in {given.area} on {given.target}, allowed by {given.by}.")
+        print("It reads what every colleague can read, and never shows a value. In many countries people or their works council have to know before. That is yours to settle, the program cannot.")
+        return 0
+    target = homes.login_of(settings.targets[given.target], given.login)
+    approval = homes.permit(settings, vault, target)
+    said = setup.pins(vault, settings, target, "ssh", given.what == "check" and given.trust_first, "homes")
+    if "stored" not in said or "NOT" in said:
+        raise UsvafError("other_key", f"{target.name}: {said}")
+    gateway = Gateway(settings, log, f"homes-{now():%Y%m%d-%H%M%S}", vault)
+    if given.what == "check":
+        ready = homes.check(gateway, target, approval.areas[0])
+        print(f"Ready. The reader on {target.name} is the right one" + ("." if ready.get("pdf") else ", but PDF files stay unread: the package poppler-utils is missing there."))
+        return 0
+    result = homes.look(gateway, target, approval, lambda text: print(text, file=sys.stderr, flush=True))
+    name = homes.store(home, result)
+    log.write("homes looked through", approval=approval.id, detail={"result": name, **homes.counts(result)})
+    print("\n".join(homes.summary(homes.counts(result))) + f"\n\nWhere they lie is closed for you alone. Open it with: usvaf homes open {name}")
+    return 1 if result["found"] else 0
+
+
+SURE = {"certain": "certain", "likely": "likely", "look": "please look"}
+
+
+def _show_homes(result: dict, everything: bool) -> None:
+    print("\n".join(homes.summary(homes.counts(result))) + f"\nAllowed by {plain(result['by'])}: {plain(result['reference'])}\n")
+    for owner, rows in homes.by_owner(result):
+        rows = [row for row in rows if everything or row["sure"] != "look"]
+        if rows:
+            print(plain(owner, 80))
+        for row in rows:
+            same = f", the same secret lies in {row['same_secret_in']} files" if row.get("same_secret_in") else ""
+            print("  " + plain(f"{row['kind']} ({SURE[row['sure']]}): {result['area']}/{row['place']}", 600))
+            print("      " + plain(f"{row.get('how', '')}, {row.get('readable_by', '?')} can read it, changed {row.get('changed', '?')}{same}", 300))
+    print("\nWhat to do:")
+    for kind in dict.fromkeys(row["kind"] for row in result["found"] if everything or row["sure"] != "look"):
+        print(f"  {homes.KINDS[kind][0]}: {homes.KINDS[kind][1]}")
 
 
 def _doctor(given: argparse.Namespace, home: Path) -> int:

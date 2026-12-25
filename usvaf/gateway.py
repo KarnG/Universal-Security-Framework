@@ -32,12 +32,12 @@ class Session:
 
     def __init__(self, gateway: Gateway, target: Target, adapter: Adapter, depth: str, open_ports: Iterable[int] = ()):
         self.gateway, self.target, self.adapter, self.depth = gateway, target, adapter, depth
-        self._action = "services" if adapter.over == "tool" else "login"
+        self._action = "services" if adapter.over == "tool" else "homes" if adapter.name == "homes" else "login"
         self.approval = gateway.permit(target, depth, self._action)
         self.address = gateway.address(target, self.approval)
         self._calm = {**CALM, **adapter.calm}
         self._last, self._failed, self._over = 0.0, 0, ""
-        credential = gateway.vault_for(target).use(target, adapter.sign_in) if self._action == "login" else {}
+        credential = gateway.vault_for(target).use(target, adapter.sign_in) if self._action != "services" else {}
         self._secrets = secrets_of(credential)
         self._link = gateway.link(target, self.address, adapter, credential, frozenset(open_ports))
 

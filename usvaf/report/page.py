@@ -5,6 +5,7 @@ from __future__ import annotations
 from html import escape
 from typing import Any
 
+from ..leaks import homes
 from ..util import plain
 from .words import counted, data_line, groups, not_assessed
 
@@ -28,7 +29,7 @@ def t(text: Any, most: int = 600) -> str:
 
 
 def page(result: dict) -> str:
-    parts = [_top(result), _missing(result), _reach(result), _repairs(result), _targets(result), _limits(result)]
+    parts = [_top(result), _missing(result), _reach(result), _repairs(result), _homes(result), _targets(result), _limits(result)]
     return ("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\"><meta name=\"referrer\" content=\"no-referrer\">"
             f"<title>Security check of {t(result['began'][:10])}</title><style>{STYLE}</style></head><body><main>{''.join(parts)}</main></body></html>\n")
@@ -99,6 +100,14 @@ def _repairs(result: dict) -> str:
 def _seen(place: dict) -> str:
     """What was seen, unless the name of the place says it already."""
     return "" if place["seen"] in place["object"] else " " + t(place["seen"])
+
+
+def _homes(result: dict) -> str:
+    """Counts only. Where something lies is closed for the owner, and never on this page."""
+    rows = result.get("homes")
+    if not rows:
+        return ""
+    return "<h2>Passwords and pay data in home directories</h2>" + "".join("<div class=box><p>" + "<br>".join(t(line.strip()) for line in homes.summary(row)) + f"</p><p class=soft>Looked at on {t(row['at'][:10])}, allowed by approval {t(row['approval'])}. The places are closed for the person who allowed it: <code>usvaf homes open</code></p></div>" for row in rows)
 
 
 def _targets(result: dict) -> str:
