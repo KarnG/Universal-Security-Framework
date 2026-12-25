@@ -1,0 +1,49 @@
+# A healthy server in the form of the maker's source and handbook, with invented names. No real one has answered yet.
+target: {name: pbs1}
+healthy:
+  version: |
+    {"data": {"release": "17", "repoid": "5c3d1a2b7f6e4d90", "version": "4.2"}}
+  mine: |
+    {"data": {"/": {"Sys.Audit": true, "Datastore.Audit": true}, "/access": {"Sys.Audit": true, "Datastore.Audit": true}, "/datastore": {"Sys.Audit": true, "Datastore.Audit": true}, "/datastore/main": {"Sys.Audit": true, "Datastore.Audit": true}, "/remote": {"Remote.Audit": true}, "/system": {"Sys.Audit": true, "Datastore.Audit": true}, "/tape": {"Tape.Audit": true}}}
+  users: |
+    {"data": [{"userid": "root@pam", "enable": true, "expire": 0, "email": "root@office.example"},
+     {"userid": "mara@pbs", "enable": true, "expire": 0},
+     {"userid": "pve@pbs", "enable": true, "comment": "sends the backups", "tokens": [{"tokenid": "pve@pbs!lab", "enable": true, "expire": 0}]},
+     {"userid": "scan@pbs", "tokens": [{"tokenid": "scan@pbs!check"}]},
+     {"userid": "jonas@corp", "enable": true}]}
+  acl: |
+    {"data": [{"path": "/", "propagate": true, "roleid": "Admin", "ugid": "mara@pbs", "ugid_type": "user"}, {"path": "/", "propagate": true, "roleid": "Audit", "ugid": "scan@pbs", "ugid_type": "user"}, {"path": "/", "propagate": true, "roleid": "Audit", "ugid": "scan@pbs!check", "ugid_type": "user"},
+     {"path": "/remote", "propagate": true, "roleid": "RemoteAudit", "ugid": "scan@pbs", "ugid_type": "user"}, {"path": "/remote", "propagate": true, "roleid": "RemoteAudit", "ugid": "scan@pbs!check", "ugid_type": "user"}, {"path": "/tape", "propagate": true, "roleid": "TapeAudit", "ugid": "scan@pbs", "ugid_type": "user"}, {"path": "/tape", "propagate": true, "roleid": "TapeAudit", "ugid": "scan@pbs!check", "ugid_type": "user"},
+     {"path": "/datastore/main", "propagate": true, "roleid": "DatastorePowerUser", "ugid": "pve@pbs", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreBackup", "ugid": "pve@pbs!lab", "ugid_type": "user"}, {"path": "/datastore/main", "propagate": true, "roleid": "DatastoreAudit", "ugid": "jonas@corp", "ugid_type": "user"}]}
+  roles: |
+    {"data": [{"comment": "Admin", "privs": ["Sys.Audit", "Sys.Modify", "Sys.PowerManagement", "Datastore.Audit", "Datastore.Allocate", "Datastore.Modify", "Datastore.Read", "Datastore.Verify", "Datastore.Backup", "Datastore.Prune", "Permissions.Modify", "Remote.Audit", "Remote.Modify", "Remote.Read", "Sys.Console", "Tape.Audit", "Tape.Modify", "Tape.Write", "Tape.Read", "Realm.Allocate"], "roleid": "Admin"},
+     {"comment": "Audit", "privs": ["Sys.Audit", "Datastore.Audit"], "roleid": "Audit"},
+     {"comment": "DatastoreAdmin", "privs": ["Datastore.Audit", "Datastore.Modify", "Datastore.Read", "Datastore.Verify", "Datastore.Backup", "Datastore.Prune"], "roleid": "DatastoreAdmin"},
+     {"comment": "DatastoreReader", "privs": ["Datastore.Audit", "Datastore.Read", "Datastore.Verify"], "roleid": "DatastoreReader"},
+     {"comment": "DatastoreBackup", "privs": ["Datastore.Backup"], "roleid": "DatastoreBackup"},
+     {"comment": "DatastorePowerUser", "privs": ["Datastore.Backup", "Datastore.Prune"], "roleid": "DatastorePowerUser"},
+     {"comment": "DatastoreAudit", "privs": ["Datastore.Audit"], "roleid": "DatastoreAudit"},
+     {"comment": "RemoteAudit", "privs": ["Remote.Audit"], "roleid": "RemoteAudit"},
+     {"comment": "TapeAudit", "privs": ["Tape.Audit"], "roleid": "TapeAudit"}, {"comment": "Disable Access", "privs": [], "roleid": "NoAccess"}]}
+  domains: |
+    {"data": [{"realm": "pam", "type": "pam", "comment": "Linux PAM standard authentication", "default": true}, {"realm": "pbs", "type": "pbs", "comment": "Proxmox Backup authentication server"}, {"realm": "corp", "type": "ad"}]}
+  factors: |
+    {"data": [{"userid": "root@pam", "entries": [{"id": "totp:1", "type": "totp", "created": 1760000000, "description": "phone", "enable": true}]}, {"userid": "mara@pbs", "entries": [{"id": "webauthn:7", "type": "webauthn", "created": 1760000000, "description": "key", "enable": true}]}, {"userid": "pve@pbs", "entries": [{"id": "totp:9", "type": "totp", "created": 1760000000, "description": "office"}]}]}
+  stores: |
+    {"data": [{"name": "main", "path": "/mnt/backup", "gc-schedule": "daily", "notification-mode": "notification-system"}]}
+  namespaces:
+    main: |
+      {"data": [{"ns": ""}, {"ns": "office"}]}
+  snapshots:
+    main: |
+      {"data": [{"backup-type": "vm", "backup-id": "100", "backup-time": 1798077600, "comment": "files1", "fingerprint": "5f:0a:11:2e:90:7c:6b:4d", "files": [{"filename": "drive-scsi0.img.fidx", "crypt-mode": "encrypt", "size": 68719476736}, {"filename": "index.json.blob", "crypt-mode": "sign-only", "size": 512}, {"filename": "client.log.blob"}], "size": 68719477248, "owner": "pve@pbs!lab", "protected": false},
+       {"backup-type": "vm", "backup-id": "100", "backup-time": 1795564800, "comment": "files1", "verification": {"state": "ok", "upid": "UPID:pbs1:000002C1:0000A1B2:00000003:6B2A0A10:verificationjob:main\\x3av1:root@pam:"}, "fingerprint": "5f:0a:11:2e:90:7c:6b:4d", "files": [{"filename": "drive-scsi0.img.fidx", "crypt-mode": "encrypt", "size": 68719476736}, {"filename": "index.json.blob", "crypt-mode": "sign-only", "size": 512}, {"filename": "client.log.blob"}], "size": 68719477248, "owner": "pve@pbs!lab", "protected": false},
+       {"backup-type": "host", "backup-id": "wiki", "backup-time": 1798077602, "comment": "", "verification": {"state": "ok", "upid": "UPID:pbs1:000002C1:0000A1B2:00000003:6B2A0A10:verificationjob:main\\x3av1:root@pam:"}, "fingerprint": "5f:0a:11:2e:90:7c:6b:4d", "files": [{"filename": "root.pxar.didx", "crypt-mode": "encrypt", "size": 1073741824}, {"filename": "index.json.blob", "crypt-mode": "sign-only", "size": 512}, {"filename": "client.log.blob"}], "size": 68719477248, "owner": "pve@pbs!lab", "protected": false}]}
+  deeper:
+    office: |
+      {"data": [{"backup-type": "ct", "backup-id": "101", "backup-time": 1798077601, "comment": "mail", "verification": {"state": "ok", "upid": "UPID:pbs1:000002C1:0000A1B2:00000003:6B2A0A10:verificationjob:main\\x3av1:root@pam:"}, "fingerprint": "5f:0a:11:2e:90:7c:6b:4d", "files": [{"filename": "root.pxar.didx", "crypt-mode": "encrypt", "size": 1073741824}, {"filename": "index.json.blob", "crypt-mode": "sign-only", "size": 512}, {"filename": "client.log.blob"}], "size": 68719477248, "owner": "pve@pbs!lab", "protected": false},
+       {"backup-type": "ct", "backup-id": "101", "backup-time": 1795564801, "comment": "mail", "fingerprint": "5f:0a:11:2e:90:7c:6b:4d", "files": [{"filename": "root.pxar.didx", "crypt-mode": "encrypt", "size": 1073741824}, {"filename": "index.json.blob", "crypt-mode": "sign-only", "size": 512}, {"filename": "client.log.blob"}], "size": 68719477248, "owner": "pve@pbs!lab", "protected": false}]}
+  syncs: |
+    {"data": [{"id": "s-away", "store": "main", "remote-store": "copy", "sync-direction": "push", "remote": "vault2", "remove-vanished": false, "schedule": "daily", "last-run-state": "OK", "last-run-endtime": 1798080000, "next-run": 1798164000}]}
+  tapes: |
+    {"data": []}
