@@ -63,7 +63,10 @@ class Targets:
         self._same_folder()
         self.mounting = {h for tops in self.mounts.values() for many in tops.values() for h, _ in many}
         self.hosts = sorted({*c.order, *sources._hosts()})
-        self.unread_mounts = {c.find(r["host"]): r["gap"] for r in sources.gaps["mount"] if r.get("host")}
+        self.unread_mounts: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)       # why, and the servers that it may be about
+        for row in sources.gaps["mount"]:
+            if row.get("host"):
+                self.unread_mounts[c.find(row["host"])].append((row["gap"], row.get("servers") or []))
         gids = {r["gid"] for r in sources.rows["rights"]} | {p[0] for r in sources.rows["rights"] for p in r.get("groups") or () if isinstance(p, (list, tuple))}
         self.gids, self._alike, self._folders, self._trusted, self._looks = gids, {}, {}, set(), {}
         self.used: set[str] = set()
@@ -239,10 +242,12 @@ class Targets:
             chain = self._chain(spot, top)
             if chain:
                 self._window(spot, top, chain, [h for h, _ in hosts], hosts[0][1])
-        silent = [h for h in self.hosts if h in self.unread_mounts or (h not in self.mounting and not self.s.was_asked("nfs", h))]
+        silent = {h: "Nobody has read it." for h in self.hosts if h not in self.mounting and h not in self.unread_mounts and not self.s.was_asked("nfs", h)}
+        for host, whys in self.unread_mounts.items():
+            silent |= {host: why for why, servers in whys if not servers or server in servers}
         bottom = spot.place if self._volume(spot.place) else (volumes or [""])[0]
         if bottom and silent:
-            self._window(spot, bottom, [bottom], silent, None, "What does {} mount? Nobody has read it.")
+            self._window(spot, bottom, [bottom], sorted(silent), None, silent)
         for realm in self.s.maps if bottom else ():
             asking = [h for h in self.s.computers.order if h != server and realm in self.s.names.order(f"host:{h}")]
             self._window(spot, bottom, [bottom], asking, None, also=(f"maps:{realm}",))
@@ -260,7 +265,7 @@ class Targets:
                 return [top, *between(inside, spot.place)]
         return []
 
-    def _window(self, spot: Spot, top: str, chain: list[str], hosts: list[str], row: Row | None, unread: str = "", also: tuple[str, ...] = ()) -> None:
+    def _window(self, spot: Spot, top: str, chain: list[str], hosts: list[str], row: Row | None, unread: dict[str, str] | None = None, also: tuple[str, ...] = ()) -> None:
         passed = tuple(dict.fromkeys(v for v in (self._volume(folder) for folder in chain) if v))
         groups: dict[tuple, dict[str, Gate]] = defaultdict(dict)
         looks: dict[tuple, str] = {}
@@ -271,7 +276,7 @@ class Targets:
                 look = self._sight(host)
                 looks.setdefault(look, host)
                 if unread:
-                    why = self.s.ask(unread.format(host), host, "nfs")
+                    why = self.s.ask(f"What does {host} mount? {unread[host]}", host, "nfs")
                     gate = Gate(lambda k, a=gate, b=why: Some(0, a.under(k).maybe & b.under(k).maybe, (*a.under(k).open, *b.under(k).open)), gate.repairs)
                 groups[look, ticket][host] = gate
         for (look, ticket), admitted in groups.items():

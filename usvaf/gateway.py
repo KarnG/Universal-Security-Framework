@@ -39,6 +39,7 @@ class Session:
         self._last, self._failed, self._over = 0.0, 0, ""
         credential = gateway.vault_for(target).use(target, adapter.sign_in) if self._action != "services" else {}
         self._secrets = secrets_of(credential)
+        self.pin = " ".join(credential.get("pins", {}).get(f"{target.name}/{adapter.over}", "").split()[:2])      # public: the key that the target has to show
         self._link = gateway.link(target, self.address, adapter, credential, frozenset(open_ports))
 
     def left_out(self) -> set[str]:

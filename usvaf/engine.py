@@ -56,6 +56,8 @@ class Seen:
     ports: list[dict] = field(default_factory=list)             # for the page
     open_ports: list[dict] = field(default_factory=list)        # for the tools
     answers: dict = field(default_factory=dict)                 # of the look from outside, for the look into open places
+    address: str = ""                                           # where it was signed in to
+    key: str = ""                                               # its SSH host key
     places: list[dict] = field(default_factory=list)            # what was visited there, without anything private
 
     @property
@@ -250,6 +252,7 @@ class Run:
         with Judge(adapter) as judge, self.gateway.session(target, adapter, self.depth) as session:
             part.broken = judge.self_test()
             answers = self._ask_all(target, adapter, session, judge, part)
+            seen.address, seen.key = session.address, session.pin if adapter.over == "ssh" else seen.key
             self._verdicts(target, adapter, part, judge, answers, session.left_out())
 
     def _file(self, seen: Seen, adapter: Adapter, part: Part) -> None:
@@ -381,7 +384,6 @@ class Run:
                     state = "no" if why else "asked" if brought & reach.BROUGHT_BY[way] else "none"
                     facts["asked"] += [{"way": way, "about": about, "state": state, "why": why or None, "at": one.target.name} for about in sorted(inside)]
         known = {row["host"] for row in facts["host"]}
-        facts["host"] += [{"host": one.target.name, "names": [], "addresses": [one.target.at] if _is_address(one.target.at) else [], "at": one.target.name, "asked": "targets.yaml"} for one in seen if one.target.name not in known]
         return reach.answer(facts, self.config.data, self.began)
 
 
@@ -395,6 +397,23 @@ class Run:
                     port = bad.object.rpartition("/")[2]
                     out.append({"host": name, "port": int(port) if port.isdigit() else 0, "service": item["each"], "gives": item["opens"], "seen": bad.seen or item["says"], "at": name, "asked": item["each"]})
         return out
+
+
+def _where_met(rows: list[dict], seen: list[Seen]) -> list[dict]:
+    """Adds to every computer what only this program knows: where it was asked, with which SSH host key, through which jump host.
+    With that, `reach` notices one computer that was given as two targets, and two networks that use the same addresses."""
+    met, out = {one.target.name: one for one in seen}, []
+    for row in rows:
+        one = met.get(row.get("at") or "")
+        more: dict = {}
+        if one:
+            target = one.target
+            more = {"zone": target.zone or None, "via": target.via or None}
+            if row["host"] == target.name and row.get("names") is not None and not row.get("told"):
+                more |= {"reached": one.address or (target.at if _is_address(target.at) else None), "key": one.key or None, "same_as": list(target.same_as) or None}
+                more["names"] = [*row["names"], *([target.at] if target.at and not _is_address(target.at) else [])]
+        out.append({**row, **{k: v for k, v in more.items() if v is not None}})
+    return out
 
 
 def _is_address(text: str) -> bool:

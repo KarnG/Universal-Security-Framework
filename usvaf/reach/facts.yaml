@@ -12,9 +12,12 @@
 
 host:        # a computer or a storage server
   must: {host: text, names: list, addresses: list}
-  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list, two_lists: yesno, told: yesno, release: text}
+  may: {zone: text, serves_files: yesno, own_accounts_only: yesno, asks: list, two_lists: yesno, told: yesno, release: text,
+        reached: text, key: text, via: text, same_as: list}
              # own_accounts_only, asks: it asks no directory for names, or these realms. two_lists: an own account does not hide the same name of the directory (Windows)
              # told: a cloud, a hypervisor or a cluster says this about the computer. When it was read itself too, the row only adds to it. release: what it says it runs
+             # zone, reached, key, via, same_as: the core fills them in from targets.yaml and the sign-in: a network whose addresses other networks use too,
+             # the address where it was asked, its SSH host key, the jump host, and the targets that the owner calls the same computer
 account:
   must: {realm: text, name: text}
   may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}
