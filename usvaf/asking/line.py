@@ -63,13 +63,15 @@ class CertificateNeeded(Trouble):
 
 
 class Pace:
-    """Lets through so many new connections a second, all ports of an address together, until the time is up."""
+    """Lets through so many new connections a second, all ports of an address together, until the time is up or `stop` says so."""
 
-    def __init__(self, per_second: float, seconds: float = 3600):
-        self.end = time.monotonic() + seconds
+    def __init__(self, per_second: float, seconds: float = 3600, stop: Callable[[], bool] | None = None):
+        self.end, self._stop = time.monotonic() + seconds, stop
         self._gap, self._next, self._lock = 1 / per_second, 0.0, threading.Lock()
 
     def wait(self) -> None:
+        if self._stop and self._stop():
+            raise NotAsked("everything was stopped")
         with self._lock:
             begin = max(time.monotonic(), self._next)
             if begin >= self.end:

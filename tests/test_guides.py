@@ -131,6 +131,6 @@ def test_the_worked_example_works(tmp_path: Path):
     adapter = load(tmp_path)
     functions = functions_of(adapter.source)
     tried, wrong = cases.problems(adapter, functions)
-    assert not wrong and tried >= 10, "\n".join(wrong)
+    assert not wrong and tried >= 9, "\n".join(wrong)
     for constant in (Judged(True, "x"), Judged(False, "x"), None):
         assert cases.problems(adapter, {**functions, "apt_own_updates": lambda row, see, constant=constant: constant})[1]

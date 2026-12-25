@@ -34,13 +34,13 @@ class Tool:
             words.insert(0, self.tool.six)
         relay = cage.Relay(self.way.address, [port], per_second=self.way.adapter.calm.get("connections", 20), max_bytes=MOST_CARRIED)
         with tempfile.TemporaryDirectory(prefix="usvaf-") as folder:
-            done = cage.run([*self.tool.command, *words], folder=Path(folder), read=self.tool.read, relay=relay, timeout=self.way.seconds, memory=MEMORY, env=dict(self.tool.env))
+            done = cage.run([*self.tool.command, *words], folder=Path(folder), read=self.tool.read, relay=relay, timeout=self.way.seconds, memory=MEMORY, env=dict(self.tool.env), stop=self.way.options.get("_stop"))
             try:
                 text = cage.read_result(Path(folder), RESULT, MOST_RESULT) if (Path(folder) / RESULT).exists() else done.out
             except (OSError, ValueError):
                 text = b""
         if done.stopped:
-            return answer("failed", why=f"{self.tool.name} was stopped ({ {'time': 'it took too long', 'size': 'it wrote too much', 'memory': 'it took too much memory'}.get(done.stopped, done.stopped)})")
+            return answer("failed", why=f"{self.tool.name} was stopped ({ {'time': 'it took too long', 'size': 'it wrote too much', 'memory': 'it took too much memory', 'stopped': 'everything was stopped'}.get(done.stopped, done.stopped)})")
         if not text.strip():
             return answer("failed", why=f"{self.tool.name} said nothing (it ended with {done.code})")
         return answer("ok", text.decode("utf-8", "replace"))

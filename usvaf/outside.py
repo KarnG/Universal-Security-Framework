@@ -9,6 +9,8 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
+from collections.abc import Callable
 from pathlib import Path
 
 from . import cage
@@ -37,20 +39,20 @@ def ports_of(target: Target, depth: str) -> list[int]:
     return sorted({*(range(1, 65536) if depth == "deep" else STANDARD), *own, *CALM})
 
 
-def look(target: Target, address: str, depth: str, *, packets: bool = True) -> dict:
-    """`{ports, answers, locked}`. Raises when the address gives no sign of life."""
+def look(target: Target, address: str, depth: str, *, packets: bool = True, stop: Callable[[], bool] = lambda: False) -> dict:
+    """`{ports, answers, locked}`. Raises when the address gives no sign of life. `stop` is asked before every connection and while the questions run."""
     if target.connect_only:
-        rows = scan(address, sorted(CALM), Pace(PER_SECOND / 5, SECONDS[depth]), at_once=1, timeout=WAIT)
+        rows = scan(address, sorted(CALM), Pace(PER_SECOND / 5, SECONDS[depth], stop), at_once=1, timeout=WAIT)
         return {"ports": rows, "answers": [], "locked": True}
-    rows = scan(address, ports_of(target, depth), Pace(PER_SECOND * (4 if depth == "deep" else 1), SECONDS[depth]), at_once=AT_ONCE, timeout=WAIT)
+    rows = scan(address, ports_of(target, depth), Pace(PER_SECOND * (4 if depth == "deep" else 1), SECONDS[depth], stop), at_once=AT_ONCE, timeout=WAIT)
     open_ports = [row["port"] for row in rows if row["state"] == "open"]
     if not any(row["state"] in ("open", "closed") for row in rows):
         raise UsvafError("silent", f"{target.name} ({address}) did not answer on any port. It may be switched off, or a firewall stands in between")
     order = {"address": address, "name": target.at, "ports": open_ports, "questions": None, "per_second": PER_SECOND, "seconds": SECONDS[depth]}
     locked = cage.probe().ok
-    answers = _ask(order, locked)["answers"] if open_ports else []
+    answers = _ask(order, locked, stop)["answers"] if open_ports else []
     if packets:  # the relay of the cage carries no packets, so these few questions run beside it, still without a credential
-        answers += _ask({**order, "ports": [], "questions": sorted(UDP)}, False)["answers"]
+        answers += _ask({**order, "ports": [], "questions": sorted(UDP)}, False, stop)["answers"]
     return {"ports": rows, "answers": answers, "locked": locked}
 
 
@@ -63,20 +65,16 @@ def program(module: str) -> tuple[list[str], list[Path]]:
     return argv, [place for place in (code, packages, Path(sys.base_prefix)) if not str(place).startswith("/usr")]
 
 
-def _ask(order: dict, locked: bool) -> dict:
+def _ask(order: dict, locked: bool, stop: Callable[[], bool]) -> dict:
     argv, read_only = program("usvaf.asking")
     text = json.dumps(order).encode()
     if locked:
         relay = cage.Relay(order["address"], order["ports"], per_second=PER_SECOND, max_bytes=MOST_CARRIED)
         with tempfile.TemporaryDirectory(prefix="usvaf-") as folder:
-            done = cage.run(argv, folder=Path(folder), read=read_only, relay=relay, timeout=order["seconds"] + 30, stdin=text, max_output=MOST_ANSWER, memory=1_000_000_000)
+            done = cage.run(argv, folder=Path(folder), read=read_only, relay=relay, timeout=order["seconds"] + 30, stdin=text, max_output=MOST_ANSWER, memory=1_000_000_000, stop=stop)
         code_, out, why = done.code, done.out, done.stopped
     else:
-        try:
-            plain_run = subprocess.run(argv, input=text, capture_output=True, timeout=order["seconds"] + 30, check=False, cwd="/", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"})
-            code_, out, why = plain_run.returncode, plain_run.stdout, ""
-        except subprocess.TimeoutExpired:
-            code_, out, why = 1, b"", "time"
+        code_, out, why = _without_lock(argv, text, order["seconds"] + 30, stop)
     try:
         reply = json.loads(out)
         if code_ != 0 or not all(isinstance(row, dict) and type(row["port"]) is int and isinstance(row["service"], str) for row in reply["answers"]):
@@ -84,6 +82,19 @@ def _ask(order: dict, locked: bool) -> dict:
         return reply
     except (ValueError, KeyError, TypeError, RecursionError):
         raise UsvafError("asker_failed", f"the questions to open ports came to no end ({why or 'odd answer'})") from None
+
+
+def _without_lock(argv: list[str], text: bytes, seconds: float, stop: Callable[[], bool]) -> tuple[int, bytes, str]:
+    end = time.monotonic() + seconds
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd="/", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C.UTF-8"}) as process:
+        while True:
+            try:
+                out = process.communicate(text, timeout=0.5)[0]
+                return process.returncode, out, ""
+            except subprocess.TimeoutExpired:
+                if why := "stopped" if stop() else "time" if time.monotonic() > end else "":
+                    process.kill()
+                    return 1, b"", why
 
 
 def raw_answers(adapter: Adapter, seen: dict) -> dict:

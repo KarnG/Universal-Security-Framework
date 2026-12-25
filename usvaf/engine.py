@@ -15,7 +15,7 @@ from pathlib import Path
 
 from . import __version__, cage, known_holes, outside, policy, reach
 from .audit import AuditLog
-from .config import DEPTHS, SETS, Config, Target, all_sets
+from .config import DEPTHS, SETS, Approval, Config, Target, all_sets
 from .evidence import Evidence
 from .gateway import Gateway, Session
 from .judging import Judge, about
@@ -166,7 +166,10 @@ class Run:
         approval = policy.permit(self.config, target, "services", self.depth)
         address = policy.address_of(target, approval)
         self.log.write("look from outside", run=self.name, target=target.name, address=address, adapter=adapter.name, approval=approval.id, detail={"depth": self.depth})
-        found = outside.look(target, address, self.depth)
+        try:
+            found = outside.look(target, address, self.depth, stop=self._over(approval))
+        finally:
+            policy.permit(self.config, target, "services", self.depth)      # a stop in the middle is named as what it is, and half an answer is not judged
         seen.answers = found
         seen.ports, seen.open_ports, part.asked = outside.summary(found), outside.ports_for_tools(found), sum(bool(row.get("sent")) for row in found["answers"])
         if target.connect_only:
@@ -174,6 +177,9 @@ class Run:
             part.state = "not assessed"
             return
         self._judge(target, adapter, part, outside.raw_answers(adapter, found), set())
+
+    def _over(self, approval: Approval) -> Callable[[], bool]:
+        return lambda: policy.stopped(self.config) or now() >= approval.ends
 
     def _places(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         """Goes into places that let everybody in, when the owner allowed that. A closed door stays closed."""
@@ -191,7 +197,7 @@ class Run:
         address = policy.address_of(target, approval)
         spots = open_places.spots(seen.answers)
         self.log.write("look into open places", run=self.name, target=target.name, address=address, adapter=adapter.name, approval=approval.id, detail={"at": [f"{s['service']} {s['port']}" for s in spots]})
-        rows = open_places.look(target, address, seen.answers, lambda: policy.stopped(self.config) or now() >= approval.ends)
+        rows = open_places.look(target, address, seen.answers, self._over(approval))
         part.asked = sum(row["opened"] for row in rows)
         self.log.write("looked into open places", run=self.name, target=target.name, approval=approval.id,
                        detail=[{key: row[key] for key in ("label", "state", "names", "opened", "bytes")} | {"secrets": len(row["secrets"]), "private": len(row["private"])} for row in rows])
