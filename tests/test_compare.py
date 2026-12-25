@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import json
 import re
 
 import pytest
 
+from test_evidence import whole
+
+from proving import company
 from usvaf import cli, outside
+from usvaf.reach import BROUGHT_BY, answer
 from usvaf.report import change_words, compare, events, metrics, page
 from usvaf.report.feeds import EVENTS, FIELDS
 from usvaf.truth import finding_key
 from usvaf.util import UsvafError
 
+MOMENT = dt.datetime(2026, 12, 25, tzinfo=dt.timezone.utc)
 HOSTILE = 'x"} 1\nusvaf_systems 99 # \\ <script>alert(1)</script>\u2028\u202e'
 
 
@@ -283,3 +289,29 @@ def test_a_result_of_another_release_is_named_and_not_guessed(tmp_path, capsys):
     old = result(1, fault())
     del old["targets"][0]["parts"][0]["passed"]
     assert run(home(tmp_path, old, result(2)), "--since") == 2 and "another release" in capsys.readouterr().err
+
+
+# ---- with real answers of the program ----
+
+def test_two_runs_of_the_program_itself(tmp_path):
+    old, _ = whole(tmp_path, "transport input telnet\n")
+    new, _ = whole(tmp_path, "transport input ssh\n")
+    old["began"], old["run"] = "2026-01-01T00:00:00Z", "20260101-000000-aaaa"
+    got = compare(old, new)
+    assert [row["check"] for row in got["repaired"]] == ["SW-TELNET"] and not got["unknown"] and new["targets"][0]["closed"] == []
+    stale, one = whole(tmp_path, "transport input ssh\n", days=45)
+    assert one["old"] and one["over"] == "file" and not compare(old, stale)["repaired"]
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_in_an_invented_company_nobody_leaves_because_a_question_was_not_asked(seed):
+    """The company stays as it is, and each time the newer run does not ask for one kind of way."""
+    world = company.some_world(seed)
+    facts, wanted, truth = company.facts(world), company.wanted(world), company.truth(world)
+    before, wrong = answer(facts, wanted, MOMENT)["data"], []
+    for way in sorted({row["way"] for row in facts["asked"]}):
+        less = {table: [row for row in rows if table != "asked" or row["way"] != way] for table, rows in facts.items() if table not in BROUGHT_BY[way]}
+        after_ = answer(less, wanted, MOMENT)["data"]
+        for one in compare(result(1, data=before), result(2, data=after_))["reach"]:
+            wrong += [(way, one["id"], row["who"]) for row in one["left"] if row["who"] in truth[one["id"]]]
+    assert not wrong
