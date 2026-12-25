@@ -112,7 +112,10 @@ Two row sources are built in: `target` (one row about the system) and `places` (
 folder above them). A `~` in `cases.yaml` stands for the product's own way to say "there is none". `none_if` names that way: a
 number with which a command ends, or a text of its message. `opens` on a check of `services` says what a stranger gets through the
 port (root, administration, commands, a desktop, data, files); a failed check then is a step for `reach` as well. `session` says how
-a product opens and closes a session of its own over HTTPS.
+a product opens and closes a session of its own over HTTPS: `send` is a header for the token, or `basic`, or the fields of a JSON body
+(`as: form` for a form) in which `<user>` and `<password>` are filled in; `get` is the header that holds the mark of the session, or `body`,
+or `body.FIELD`; `use` is the header for the later questions (`Authorization: Bearer`); `with` are fixed headers. `none_if: answer 503` also
+takes an error of a server as "there is none", and such an answer does not count as trouble.
 
 A product that holds several servers inside (storage VMs) asks once for each important folder that lies on one of them: `at` names the
 field of the `each` rows that holds the names and addresses of the server, and the value `of: place` becomes the folder. In `cases.yaml`

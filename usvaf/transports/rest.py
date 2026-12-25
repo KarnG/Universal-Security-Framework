@@ -6,6 +6,7 @@ import base64
 import hashlib
 import hmac
 import http.client
+import json
 import ssl
 import tempfile
 import urllib.parse
@@ -58,29 +59,43 @@ class Rest:
         self._headers = {"Accept": "application/json", "User-Agent": "usvaf"}
         self._session: dict | None = None
         credential, kind = way.credential or {}, (way.credential or {}).get("kind")
-        if kind == "basic":
-            self._headers["Authorization"] = "Basic " + base64.b64encode(f"{credential['user']}:{credential['password']}".encode()).decode()
+        session = way.adapter.manifest.get("session")
+        if kind == "basic" and session and "session" not in way.adapter.sign_in:
+            self._begin(session, credential)
+        elif kind == "basic":
+            self._headers["Authorization"] = _basic(credential)
         elif kind == "bearer":
             self._headers["Authorization"] = "Bearer " + credential["token"]
         elif kind == "header":
             self._headers[credential["name"]] = credential["token"]
         elif kind == "session":
-            self._begin(way.adapter.manifest["session"], credential["token"])
+            self._begin(session, credential)
 
-    def _begin(self, session: dict, token: str) -> None:
-        """A product that wants a sign-in first: its manifest names the one path and the two headers."""
-        status, headers, _ = self._send("POST", session["begin"], {session["send"]: token, "Content-Length": "0"})
-        if status != 200 or session["get"].lower() not in headers:
-            raise SignInFailed("sign_in_refused", f"{self.way.host} did not accept the token (answer {status})")
+    def _begin(self, session: dict, credential: dict) -> None:
+        """A product that wants a sign-in first: its manifest names the one path, how the credential is sent and where the mark of the session stands."""
+        self._headers.update(session.get("with", {}))
+        headers, body = dict(self._headers), None
+        if isinstance(session["send"], dict):
+            body, kind = _filled(session, credential)
+            headers["Content-Type"] = kind
+        elif session["send"] == "basic":
+            headers["Authorization"] = _basic(credential)
+        else:
+            headers[session["send"]] = credential["token"]
+        status, got, data = self._send("POST", session["begin"], {**headers, "Content-Length": str(len(body or b""))}, body)
+        mark = _mark(session["get"], got, data) if status in (200, 201) else ""
+        if not mark:
+            raise SignInFailed("sign_in_refused", f"{self.way.host} did not accept the {'token' if 'token' in credential else 'account'} (answer {status})")
+        name, _, word = session.get("use", session["get"]).partition(": ")
         self._session = session
-        self._headers[session["get"]] = headers[session["get"].lower()]
+        self._headers[name] = f"{word} {mark}" if word else mark
 
-    def _send(self, method: str, path: str, headers: dict[str, str]) -> tuple[int, dict[str, str], bytes]:
+    def _send(self, method: str, path: str, headers: dict[str, str], body: bytes | None = None) -> tuple[int, dict[str, str], bytes]:
         link = Https(self.way, self._tls)
         try:
             with at_most(self.way.seconds, lambda: link.raw and hang_up(link.raw)) as late:
                 try:
-                    link.request(method, self.way.base + path, headers=headers)
+                    link.request(method, self.way.base + path, body=body, headers=headers)
                     reply = link.getresponse()
                     data = reply.read(MOST_BYTES + 1)
                 except (OSError, http.client.HTTPException, ValueError) as error:
@@ -118,6 +133,8 @@ class Rest:
         if status in (404, 405, 501):
             return answer("absent", code=status, why=f"the product does not have this (answer {status})")
         if not 200 <= status < 300:
+            if _expected(question.none_if, f"answer {status}"):      # the manifest says that this product answers so when there is nothing
+                return answer("absent", code=status, why=f"the product has nothing here (answer {status})")
             return answer("failed", code=status, why=f"answer {status}")
         return answer("ok", text, code=status)
 
@@ -127,6 +144,36 @@ class Rest:
                 self._send(self._session.get("end_with", "POST"), self._session["end"], {**self._headers, "Content-Length": "0"})
             except (NotReached, SignInFailed, KeyError):
                 pass  # the product ends it by itself after a while
+
+
+def _basic(credential: dict[str, Any]) -> str:
+    return "Basic " + base64.b64encode(f"{credential['user']}:{credential['password']}".encode()).decode()
+
+
+def _filled(session: dict, credential: dict[str, Any]) -> tuple[bytes, str]:
+    """The body of the sign-in, as JSON or as a form. `<user>` and `<password>` are filled in, everything else is fixed text."""
+    fields = {name: credential[value[1:-1]] if value in ("<user>", "<password>") else value for name, value in session["send"].items()}
+    if session.get("as") == "form":
+        return urllib.parse.urlencode(fields).encode(), "application/x-www-form-urlencoded"
+    return json.dumps(fields).encode(), "application/json"
+
+
+def _mark(where: str, headers: dict[str, str], data: bytes) -> str:
+    """The mark of a session: in a header, as the whole body, or in one field of it. Anything else than plain letters is no mark."""
+    if where.partition(".")[0] != "body":
+        found: Any = headers.get(where.lower(), "")
+    else:
+        try:
+            found = json.loads(data)
+        except (ValueError, RecursionError):
+            return ""
+        for part in where.split(".")[1:]:
+            found = found.get(part) if isinstance(found, dict) else ""
+    return found if isinstance(found, str) and found.isascii() and found.isprintable() and len(found) <= 16_000 else ""
+
+
+def _expected(none_if: Any, said: str) -> bool:
+    return said in (none_if if isinstance(none_if, list) else [none_if])
 
 
 def _signed(line: str, credential: dict[str, Any]) -> str:

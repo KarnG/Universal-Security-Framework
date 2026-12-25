@@ -254,6 +254,51 @@ def test_a_session_begins_and_ends(world, web):
         gateway.session(target, WEB)
 
 
+@pytest.mark.parametrize("session, begin, later", [
+    ({"begin": "/api/session", "send": "basic", "get": "body", "use": "vmware-api-session-id", "end": "/api/session", "end_with": "DELETE"}, ("Authorization", "Basic cmVhZGVyOnBsNG50ZWQ="), ("vmware-api-session-id", "m4rk")),
+    ({"begin": "/api/token", "send": {"grant_type": "password", "username": "<user>", "password": "<password>"}, "as": "form", "with": {"x-api-version": "1.2"}, "get": "body.access_token", "use": "Authorization: Bearer", "end": "/logout"},
+     ("x-api-version", "1.2"), ("Authorization", "Bearer m4rk")),
+    ({"begin": "/api/json", "send": {"UserName": "<user>", "Password": "<password>"}, "get": "X-Auth-Token", "end": "/logout"}, ("Content-Type", "application/json"), ("X-Auth-Token", "m4rk"))])
+def test_a_session_that_begins_with_a_name_and_a_password(world, tmp_path, session, begin, later):
+    """The mark stands in the body or in a header, and the password is not sent again."""
+    bodies = []
+
+    def reply(handler):
+        if handler.command == "POST":
+            bodies.append(handler.rfile.read(int(handler.headers["Content-Length"])).decode())
+        if handler.path == "/api/session" and handler.command == "POST":
+            return (201, {}, json.dumps("m4rk")) if handler.headers.get("Authorization") == begin[1] else (401, {}, "")
+        if handler.path == "/api/token":
+            return (200, {}, {"access_token": "m4rk"}) if bodies[-1] == "grant_type=password&username=reader&password=pl4nted" else (401, {}, "")
+        if handler.path == "/api/json":
+            return (201, {"X-Auth-Token": "m4rk"}, "") if json.loads(bodies[-1]) == {"UserName": "reader", "Password": "pl4nted"} else (401, {}, "")
+        return 200, {}, {"records": [], "total": 0, "next": None}
+    kind = build({**WEB.manifest, "sign_in": ["basic"], "session": session}, "", {})
+    with real.https(tmp_path, reply) as (port, print_, seen):
+        gateway, target = world(kind, port, BASIC, print_)
+        with gateway.session(target, kind) as link:
+            assert link.ask("shares", ["/shares?fields=name"])["/shares?fields=name"]["state"] == "ok"
+        assert [(m, p) for m, p, _ in seen] == [("POST", session["begin"]), ("GET", "/shares?fields=name"), (session.get("end_with", "POST"), session["end"])]
+        assert seen[0][2][begin[0]] == begin[1] and seen[1][2][later[0]] == later[1] and "cmVhZGVy" not in str(seen[1:]) and "pl4nted" not in str(seen[1:])
+        gateway, target = world(kind, port, {**BASIC, "password": "wrong"}, print_)
+        with pytest.raises(UsvafError, match="did not accept the account"):
+            gateway.session(target, kind)
+
+
+def test_an_error_that_the_manifest_expects_is_no_trouble(world, web):
+    kind = build({**WEB.manifest, "ask": {"error": {"ask": "/error", "none_if": "answer 500"}}}, "", {})
+    gateway, target = world(kind, web[0], BASIC, web[1])
+    with gateway.session(target, kind) as session:
+        assert {session.ask("error", ["/error"])["/error"]["state"] for _ in range(5)} == {"absent"}
+
+
+@pytest.mark.parametrize("sign_in, session, said", [
+    (["basic"], {"send": "api-token", "get": "x-auth-token"}, "goes with the kind"), (["session"], {"send": "basic", "get": "x"}, "goes with the kind"), (["basic"], {"send": "basic", "get": "body"}, "needs `use`")])
+def test_a_session_that_does_not_fit_is_refused(sign_in, session, said):
+    with pytest.raises(UsvafError, match=said):
+        build({**WEB.manifest, "sign_in": sign_in, "session": {"begin": "/b", "end": "/e", **session}}, "", {})
+
+
 def test_a_certificate_must_be_the_stored_one_or_a_known_one(world, web, tmp_path):
     for pin, code in (("sha256:" + "0" * 64, "other certificate"), ("", "cannot be checked")):
         gateway, target = world(WEB, web[0], BASIC, pin)
