@@ -1,0 +1,60 @@
+healthy:
+  config: |
+
+    !Command: show running-config
+    !Running configuration last done at: Thu Dec 24 08:01:12 2026
+    !Time: Thu Dec 24 10:00:00 2026
+
+    version 10.3(4a) Bios:version 05.47
+    hostname dc-leaf1
+    vdc dc-leaf1 id 1
+      limit-resource vlan minimum 16 maximum 4094
+
+    feature nxapi
+    feature tacacs+
+    feature interface-vlan
+
+    username admin password 5 $5$KPLDLF$rVkJ0u8n3zXyqKqWm1Bv6TsRpLdEfGhJkMnQ2  role network-admin
+    username watch password 5 $5$ABCDEF$sT1uV2wX3yZ4aB5cD6eF7gH8iJ9kL0mN1oP2  role network-operator
+    username watch passphrase  lifetime 99999 warntime 14 gracetime 3
+    tacacs-server host 10.99.1.20 key 7 "PlantedKey9"
+    aaa group server tacacs+ CENTRAL
+      server 10.99.1.20
+      use-vrf management
+    ip domain-name net.corp.example
+    ip access-list MANAGE
+      10 permit ip 10.99.0.0/24 any
+    ip access-list WATCH
+      10 permit udp 10.99.1.5/32 any eq snmp
+    snmp-server user admin network-admin auth md5 0xc0ffeeplanted priv 0xc0ffeeplanted localizedkey
+    snmp-server host 10.99.1.5 traps version 2c Wd7kPlanted
+    snmp-server community Wd7kPlanted group network-operator
+    snmp-server community Wd7kPlanted use-ipv4acl WATCH
+    ntp server 10.99.1.10 use-vrf management
+    aaa authentication login default group CENTRAL
+
+    vrf context management
+      ip route 0.0.0.0/0 10.99.0.1
+    nxapi https port 443
+    nxapi use-vrf management
+
+    interface Vlan1
+
+    interface Ethernet1/1
+      no switchport
+      ip address 10.10.10.5/30
+      no shutdown
+
+    interface mgmt0
+      vrf member management
+      ip address 10.99.0.21/24
+    line console
+      exec-timeout 10
+    line vty
+      exec-timeout 10
+      access-class MANAGE in
+    boot nxos bootflash:/nxos64-cs.10.3.4a.M.bin
+    router bgp 65001
+      neighbor 10.10.10.6
+        password 3 a667d47acc18ea6b
+    logging server 10.99.1.9 6 use-vrf management
