@@ -65,22 +65,22 @@ usvaf approve --list
 ```
 
 ```text
-20261225-2     until 2027-03-25 00:00  by Ana Example: services, login on build-a
+20261225-1     until 2027-03-25 00:00  by Ana Example: login, services on build-a
 ```
 
 - `services` is the look at open ports, `login` is signing in and reading settings. Both are the default. Say `--may services` for the first alone.
 - `--network` is needed when the system is written as a name: the name may only lead to an address in there. So a changed name service cannot send the scan to a stranger.
-- Without `--days` it holds 30 days, and one year at most. `usvaf approve --end 20261225-2` ends it now.
+- Without `--days` it holds 30 days, and one year at most. `usvaf approve --end 20261225-1` ends it now. A new approval for the same thing needs that first.
 - This is a note for you and your auditors. The program does not ask the other person.
 
 ## 4. An account for the scan
 
 ```sh
 ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf
-usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub --from 127.23.0.1 > make-account.sh
+usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub --from 127.0.0.1 > make-account.sh
 ```
 
-`--from` is the address of your own computer as the server sees it. The key then works from nowhere else.
+`--from` is the address of your own computer as the server sees it, here 127.0.0.1, because our practice server is the same computer. The key then works from nowhere else.
 
 Read `make-account.sh`, copy it to the server, and run it there as root:
 
@@ -158,7 +158,7 @@ One small server takes about 20 seconds. The end of the output names the report,
 | some products only | `usvaf scan --only linux --only packages` |
 | without signing in anywhere | `usvaf scan --mode outside` |
 | fewer ports and the short questions | `usvaf scan --depth fast` |
-| all ports and testssl.sh | `usvaf scan --depth deep`. The approval has to allow it: `usvaf approve build-a --depth deep` |
+| all ports and testssl.sh | `usvaf scan --depth deep`. The approval has to allow it: end the old one, and say `--depth deep` in the new one |
 
 Test one system before you test a hundred. Four are asked at the same time.
 Tell the people who watch your network before you begin: open ports are tried one by one, and that looks like an attack.
