@@ -146,6 +146,11 @@ def _administrators(see) -> list[str]:
     return rows[0]["value"].split()
 
 
+def _kind(name: str, see) -> str:
+    """The list does not say whether a name is a group. An account that this computer knows is one."""
+    return "account" if see.some("accounts", name=name) else "either"
+
+
 def _hosts(row, see) -> list[str]:
     """What HOSTS means. A preference (+2) and the mark of a first host (!) are no limits."""
     known = {host["name"] for host in see.all("hosts")}
@@ -249,7 +254,7 @@ def fact_admin(row, see) -> list[dict]:
     out = []
     for system in dict.fromkeys([row["leader"], see.one("target")["name"]]):
         try:
-            out.append({"system": system, "who": _administrators(see)[0], "kind": "either", "how": "first administrator of LSF, who owns its configuration"})
+            out.append({"system": system, "who": (first := _administrators(see)[0]), "kind": _kind(first, see), "how": "first administrator of LSF, who owns its configuration"})
         except NotProved as error:
             out.append({"system": system, "gap": str(error)})
     return out
@@ -257,7 +262,7 @@ def fact_admin(row, see) -> list[dict]:
 
 def fact_admin_others(row, see) -> list[dict]:
     """Further administrators act on all jobs and queues, but may not change the configuration."""
-    return [{"system": f"jobs of {_scheduler(see)}", "who": name, "kind": "either", "how": "administrator of LSF"} for name in _administrators(see)[1:]]
+    return [{"system": f"jobs of {_scheduler(see)}", "who": name, "kind": _kind(name, see), "how": "administrator of LSF"} for name in _administrators(see)[1:]]
 
 
 # ---- checks

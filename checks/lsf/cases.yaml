@@ -8,7 +8,7 @@ healthy:
 
     My cluster name is farm
     My master name is head1
-  config: &config |
+  config: |
     MBD configuration at Fri Dec 25 10:27:52 2026
 
         LSB_SHAREDIR=/opt/lsf/work
@@ -20,8 +20,19 @@ healthy:
         LSF_RSH=ssh
         LSF_DISABLE_LSRUN=Y
         LSF_STRICT_CHECKING=ENHANCED
-  files: *config
-  queues: &queues |
+  files: |
+    MBD configuration at Fri Dec 25 10:27:52 2026
+
+        LSB_SHAREDIR=/opt/lsf/work
+        LSF_CONFDIR=/opt/lsf/conf
+        LSB_CONFDIR=/opt/lsf/conf/lsbatch
+        LSF_LOG_MASK=LOG_WARNING
+        LSF_SERVERDIR=/opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc
+        LSF_AUTH=eauth
+        LSF_RSH=ssh
+        LSF_DISABLE_LSRUN=Y
+        LSF_STRICT_CHECKING=ENHANCED
+  queues: |
 
     QUEUE: normal
       -- For normal low priority jobs, running only if hosts are lightly loaded.  This is the default queue.
@@ -52,7 +63,37 @@ healthy:
 
     USERS: all
     HOSTS:  all
-  scripts: *queues
+  scripts: |
+
+    QUEUE: normal
+      -- For normal low priority jobs, running only if hosts are lightly loaded.  This is the default queue.
+
+    PARAMETERS/STATISTICS
+    PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV PJOBS
+     30    0  Open:Active       -    -    -    -     0     0     0     0     0    0     0
+    Interval for a host to accept two jobs is 0 seconds
+
+    SCHEDULING PARAMETERS
+               r15s   r1m  r15m   ut      pg    io   ls    it    tmp    swp    mem
+     loadSched   -     -     -     -       -     -    -     -     -      -      -
+     loadStop    -     -     -     -       -     -    -     -     -      -      -
+
+    USERS: chem/ jonas
+    HOSTS:  nodes/ fat01+2
+    ADMINISTRATORS:  dana
+    PRE_EXEC:  /opt/lsf/scripts/check.sh > /tmp/check.log 2>&1
+
+    -------------------------------------------------------------------------------
+
+    QUEUE: old
+      -- No description provided.
+
+    PARAMETERS/STATISTICS
+    PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV PJOBS
+     10    0  Closed:Inact      -    -    -    -     0     0     0     0     0    0     0
+
+    USERS: all
+    HOSTS:  all
   hosts: |
     fat01
     node01

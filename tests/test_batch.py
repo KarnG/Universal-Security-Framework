@@ -71,3 +71,45 @@ def test_slurm_root_on_the_controller_is_everybody():
 def test_slurm_what_nobody_could_read_is_a_question(change):
     said = farm("slurm", "node02", change)
     assert "jonas" in " ".join(said["possible"] + said["people"]) and said["questions"], said
+
+
+SHUT = {"queues": [("USERS: chem/ jonas", "USERS: mara")]}
+
+
+def test_lsf_the_people_of_a_queue_get_to_the_files():
+    said = farm("lsf", "node02")
+    assert names(said) == ["jonas", "oldboy"], said
+
+
+def test_lsf_nobody_else_gets_in_when_the_queue_is_for_mara():
+    said = farm("lsf", "node02", SHUT)
+    assert names(said) == [], said
+
+
+def test_lsf_a_queue_that_is_closed_or_elsewhere_is_no_way():
+    assert names(farm("lsf", "node02", {"queues": [("Open:Active", "Closed:Active")]})) == []
+    assert names(farm("lsf", "node02", {"queues": [("nodes/ fat01+2", "all ~nodes/")]})) == []
+
+
+def test_lsf_a_group_that_the_operating_system_knows():
+    assert names(farm("lsf", "node02", {"queues": [("USERS: chem/ jonas", "USERS: members/")]})) == ["dana", "guest", "jonas", "oldboy", "pavel"]
+
+
+def test_lsf_all_but_one():
+    said = farm("lsf", "node02", {"queues": [("USERS: chem/ jonas", "USERS: all ~guest")]})
+    assert {"jonas", "dana"} <= set(names(said)) and "guest" not in names(said) and "pavel" in " ".join(said["possible"]), said
+
+
+def test_lsf_lsrun_goes_around_the_queues():
+    assert names(farm("lsf", "node02", {**SHUT, "config": [("    LSF_DISABLE_LSRUN=Y\n", "")]})) == ["dana", "guest", "jonas", "oldboy", "pavel"]
+
+
+def test_lsf_the_administrators():
+    """The first one rules the computers of the cluster, a further one may only use every queue. Both get in, nobody else does."""
+    said = farm("lsf", "node02", {**SHUT, "cluster_file": [("= lsfadmin", "= dana pavel")]})
+    assert names(said) == ["dana", "pavel"], said
+
+
+def test_lsf_a_group_of_computers_that_nobody_knows_is_a_question():
+    said = farm("lsf", "node02", {"host_groups": [("nodes  ", "other  ")]})
+    assert "jonas" in " ".join(said["possible"] + said["people"]) and said["questions"], said

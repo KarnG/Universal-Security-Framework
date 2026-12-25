@@ -37,8 +37,8 @@ facts:
   job.lsrun:          {each: config, from: [identity, hosts]}
   job.administrators: {each: identity, from: [hosts, cluster_file]}
   runs:               {each: identity, from: [hosts]}
-  admin:              {each: identity, from: [cluster_file]}
-  admin.others:       {each: identity, from: [cluster_file]}
+  admin:              {each: identity, from: [cluster_file, accounts]}
+  admin.others:       {each: identity, from: [cluster_file, accounts]}
 
 ways:
   job: [identity, config, queues, hosts]
