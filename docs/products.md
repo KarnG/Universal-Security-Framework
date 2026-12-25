@@ -7,7 +7,7 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 
 `usvaf admin questions NAME` shows every line that is asked of a product.
 
-## Always on: 32 products, 433 checks
+## Always on: 33 products, 434 checks
 
 | Product | Name | Asked by | Class of the target | Checks | Real | Example |
 |---|---|---|---|---|---|---|
@@ -17,6 +17,7 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 | [AWS account](#aws) | `aws` | HTTPS (AWS) | `aws-account` | 28 | 0 | 28 |
 | [Cisco IOS and IOS XE](#cisco_ios) | `cisco_ios` | a file that you collect | `cisco-ios`, `cisco-ios-xe` | 18 | 0 | 18 |
 | [Cisco NX-OS](#cisco_nxos) | `cisco_nxos` | a file that you collect | `cisco-nxos` | 9 | 0 | 9 |
+| [First passwords that makers published](#passwords) | `passwords` | a sign-in with a published password | every target | 1 | 1 | 0 |
 | [Fortinet FortiGate](#fortios) | `fortios` | a file that you collect | `fortigate`, `fortios` | 13 | 0 | 13 |
 | [IBM Spectrum LSF](#lsf) | `lsf` | SSH | `ibm-lsf`, `lsf` | 13 | 0 | 13 |
 | [Installed packages](#packages) | `packages` | SSH | `linux`, `rhel`, `sles`, `ubuntu`, `debian` | 7 | 5 | 2 |
@@ -228,6 +229,14 @@ Palo Alto Networks PAN-OS.
 - Account: none: this program does not sign in there
 - Example: a configuration in the form of the public samples of the maker (iron-skillet)
 - Limits and hints: Export it with Device, Setup, Operations, `Export named configuration snapshot`, running-config.xml. For a firewall that Panorama leads, `show config merged` in the XML form holds the settings of both.
+
+### passwords
+
+First passwords that makers published.
+
+- Account: none
+- Real: OpenSSH 9.6 (as a stand-in for devices), Net-SNMP 5.9.4, MinIO 2025-10-15, Tomcat 10.1.63, RabbitMQ 3.12.1
+- Limits and hints: It tries 2 passwords for an account and 5 for a system in 24 hours at most, and one account name 2 times in an hour on all systems together. The list is in usvaf/passwords/published.yaml, each entry with the page of its maker. A product that is not in it is left out, and that is no pass.
 
 ### places
 

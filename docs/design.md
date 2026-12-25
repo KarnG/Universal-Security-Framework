@@ -35,6 +35,7 @@ approval + target ──> engine ──> gateway ──> target          the onl
 | `usvaf/config.py`, `policy.py`, `vault.py` | the owner's files in `~/.usvaf`, who allowed what, encrypted credentials |
 | `usvaf/gateway.py`, `usvaf/transports/` | the only code that signs in and asks |
 | `usvaf/asking/` | own questions to open ports without a login |
+| `usvaf/passwords/` | the first passwords that makers published: the list with its links, the limits, the few ways to sign in. The only code that tries a password |
 | `usvaf/engine.py` | plan and run |
 | `usvaf/tools.py`, `tools.yaml`, `transports/tool.py` | Nmap, testssl.sh, ssh-audit: fetched by checksum, started in the cage for one open port at a time. A hit is "to confirm", silence proves nothing |
 | `usvaf/known_holes.py` | compares package lists with Trivy, in the cage without a network. Very old decoy packages prove that Trivy knows the system |
@@ -75,7 +76,7 @@ Key of a finding: `sha256(asset | class | object)`, first 12 hex digits. `object
 adapter: linux
 title: Linux
 for: [rhel, sles, ubuntu, debian]   # classes of targets; every adapter that serves one of a target's classes runs
-over: ssh                           # ssh, rest, ldap, aws, cloudstack, snmp, service, file
+over: ssh                           # ssh, rest, ldap, aws, cloudstack, snmp, service, file. `tool`, `places` and `passwords` belong to one folder each
 sign_in: [key]                      # kinds of credentials that work
 pages: none                         # how a list ends must be said: {rows:, next:, count:} or none
 values:                             # what may fill a <name>: letters, length, nothing else

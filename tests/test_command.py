@@ -63,7 +63,7 @@ def test_a_whole_run(box):
     seen = result(box)
     states = {part["adapter"]: part["state"] for part in seen["targets"][0]["parts"]}
     assert states.pop("nmap") in ("assessed", "left out")  # as this computer has it or not
-    assert seen["targets"][0]["assessed"] and states == {"services": "assessed", "sshaudit": "left out", "testssl": "left out", "places": "left out", "linux": "assessed", "packages": "assessed"}
+    assert seen["targets"][0]["assessed"] and states == {"services": "assessed", "sshaudit": "left out", "testssl": "left out", "places": "left out", "passwords": "left out", "linux": "assessed", "packages": "assessed"}
     assert box.port in [port["port"] for port in seen["targets"][0]["ports"]]
     assert seen["counts"]["pass"] and seen["log"]["seq"]
     text = next((box.home / "results").glob("*/report.html")).read_text()
@@ -173,7 +173,7 @@ def test_a_dry_run_sends_nothing(box):
 
 def test_only_a_strangers_look_needs_no_passphrase(box):
     code, said = box("scan", "--mode", "outside")
-    assert code in (0, 1) and {part["adapter"] for part in result(box)["targets"][0]["parts"]} == {"services", "nmap", "places", "sshaudit", "testssl"}
+    assert code in (0, 1) and {part["adapter"] for part in result(box)["targets"][0]["parts"]} == {"services", "nmap", "places", "passwords", "sshaudit", "testssl"}
 
 
 def test_accepting_a_risk(box):

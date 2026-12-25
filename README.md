@@ -10,7 +10,7 @@ A read-only security check for a company's own servers, storage, directories and
 
 ## What it never does
 
-- It changes nothing, tries no exploits and guesses no passwords. `usvaf admin questions` prints every line that it may send.
+- It changes nothing and tries no exploits. It guesses no passwords: only when you approve it for a system by name, it tries there [the one that the maker published](docs/default-passwords.md). `usvaf admin questions` prints every line that it may send.
 - It asks nothing without an approval, and signs in nowhere before you compared the key of the system.
 - It sends nothing about your systems to anybody.
 - It never says "secure". A pass means: at this moment, for this question, on this system.
@@ -78,7 +78,7 @@ Repairs that close the ways, best first
 | [docs/report.md](docs/report.md) | how to read a report |
 | [docs/products.md](docs/products.md) | every product: how it is asked, what it was tried on, which account it needs |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | what a message means and what to do |
-| [windows](docs/windows.md), [homes](docs/homes.md), [open-places](docs/open-places.md), [tools](docs/tools.md) | Windows, passwords in home directories, open places, other scanners |
+| [windows](docs/windows.md), [homes](docs/homes.md), [open-places](docs/open-places.md), [default-passwords](docs/default-passwords.md), [tools](docs/tools.md) | Windows, passwords in home directories, open places, first passwords of makers, other scanners |
 | [docs/threat-model.md](docs/threat-model.md) | what could go wrong with this tool itself |
 | [docs/design.md](docs/design.md), [docs/new-product.md](docs/new-product.md) | how it is built, and how to add a product |
 

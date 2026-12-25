@@ -571,5 +571,8 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
         for adapter in _products(home).values():
             if given.product in (None, adapter.name):
                 print(f"{adapter.name}: {adapter.title}")
+                if adapter.over == "passwords":
+                    print("".join(f"    {p.name}, account {pair.account}: {pair.says}\n" for p in passwords.published() for pair in p.pairs), end="")
+                    continue
                 print("".join(f"    {'(root) ' if q.root else ''}{q.line}{f'   for each of {q.each}, at most {q.most}' if q.each else ''}\n" for q in adapter.questions.values()), end="")
     return 0

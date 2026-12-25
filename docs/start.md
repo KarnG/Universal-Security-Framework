@@ -69,6 +69,7 @@ usvaf approve --list
 ```
 
 - `services` is the look at open ports, `login` is signing in and reading settings. Both are the default. Say `--may services` for the first alone.
+- `default-passwords` is never part of the default. It tries the first password that a maker published, see [default-passwords.md](default-passwords.md) before you allow it.
 - `--network` is needed when the system is written as a name: the name may only lead to an address in there. So a changed name service cannot send the scan to a stranger.
 - Without `--days` it holds 30 days, and one year at most. `usvaf approve --end 20261225-1` ends it now. A new approval for the same thing needs that first.
 - This is a note for you and your auditors. The program does not ask the other person.
@@ -195,7 +196,7 @@ usvaf --passphrase-fd 3 scan 3< ~/.usvaf-passphrase
 ```
 
 Know the price: whoever can read your files now has the passphrase and the vault. Use a computer for this that few people can enter, with an encrypted disk, or let your
-secret manager write into the open file. The script `~/bin/usvaf-weekly`:
+secret manager write into the open file. After `usvaf credential passphrase` this file needs the new one too. The script `~/bin/usvaf-weekly`:
 
 ```sh
 #!/bin/sh
@@ -256,6 +257,8 @@ Get the new source, read what changed, and run `sh install.sh` again in it (with
 When a new release asks new questions, write the script from step 4 again and run it on the servers. Until then they say "the administrator does not allow this question".
 
 Keep a copy of `~/.usvaf`, without the folders `lists` and `tools`. Without `vault` or the passphrase you have to enter every credential again.
+
+`usvaf credential passphrase` changes the passphrase and keeps all credentials. Make a new copy afterwards and delete the older ones: they still open with the old passphrase.
 
 ## 13. Remove everything
 
