@@ -48,6 +48,8 @@ facts:
   export:         {each: rules, from: [exports, file_systems]}
   share:          {each: exports, from: [smb_lists]}
   share.old:      {each: file_systems, from: [smb_lists, versions]}
+  volume.bucket:  {each: buckets}
+  share.bucket:   {each: buckets}
   copy:           {each: mirrors, from: [array, exports, file_systems]}
   account:        {each: own_users}
   account.admin:  {each: admins}

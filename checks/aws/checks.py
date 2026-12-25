@@ -420,15 +420,19 @@ def readers(row, see) -> list[dict]:
     for who in _identities(see).values():
         if not (_wants(who, GET) or any(rule.allow and _acts(rule, GET) for rule in hung)):
             continue
-        starts, odd = _key_starts(bucket, [rule for rule in (*who.rules, *hung) if rule.allow])
-        lock, best = _opens_lock(who, row, see), NO
+        starts, odd = _key_starts(bucket, [*who.rules, *(who.boundary or ()), *hung])
+        lock, said = _opens_lock(who, row, see), {}
+        here = {"bucket": bucket, "kind": who.kind, "name": who.name, "denied": False, "why": "under conditions that were not followed" if lock == YES else "if it may use the key that locks the files"}
         for start in starts:
-            sure = min(_reads(who, bucket, start, hung, own), lock)
-            if sure > best:
-                best = max(best, sure) if not start else best
-                out.append({"bucket": bucket, "start": start, "kind": who.kind, "name": who.name, "sure": sure, "why": "under conditions that were not followed" if lock == YES else "if it may use the key that locks the files"})
+            sure, above = min(_reads(who, bucket, start, hung, own), lock), max(((len(s), level) for s, level in said.items() if start.startswith(s)), default=(0, NO))[1]
+            said[start] = sure
+            if sure < above:        # a folder inside that is shut
+                out.append({**here, "start": start, "sure": YES, "denied": True})
+            if sure and sure != above:
+                out.append({**here, "start": start, "sure": sure})
+        best = max(said.values())
         if odd and best == NO:
-            out.append({"bucket": bucket, "start": "", "kind": who.kind, "name": who.name, "sure": PERHAPS, "why": "for single files, which were not followed"})
+            out.append({**here, "start": "", "sure": PERHAPS, "why": "for single files, which were not followed"})
     return out + _strange_readers(row, hung, own, see)
 
 
@@ -449,7 +453,7 @@ def _strange_readers(row, hung: tuple[Rule, ...], own: str, see) -> list[dict]:
         for grant in one["Grants"]:
             if grant["Grantee"].maybe("URI") is None and grant["Grantee"].maybe("ID") != one["Owner.ID"]:
                 found.add("another account in its access list")
-    return [{"bucket": row["Name"], "start": "", "kind": "stranger", "name": name, "sure": PERHAPS, "why": "and nobody has read who that is"} for name in sorted(found)]
+    return [{"bucket": row["Name"], "start": "", "kind": "stranger", "name": name, "sure": PERHAPS, "denied": False, "why": "and nobody has read who that is"} for name in sorted(found)]
 
 
 def _restricted(row, see) -> bool:
@@ -758,7 +762,7 @@ def fact_volume_bucket(row, see) -> dict:
 
 def fact_share_bucket(row, see) -> dict:
     """Who may read files of a bucket, by the own rights and by the rules of the bucket."""
-    here = {"server": "s3", "share": row["bucket"], "place": f"s3:/{row['bucket']}/{row['start']}", "over": "S3", "allow": True, "may": "read", "realm": _realm(see)}
+    here = {"server": "s3", "share": row["bucket"], "place": f"s3:/{row['bucket']}/{row['start']}", "over": "S3", "allow": not row["denied"], "may": "read", "realm": _realm(see)}
     if row["kind"] == "stranger":
         return {**here, "gap": f"its rules let in {row['name']}, {row['why']}"}
     who, kind = _as_named(row)
@@ -771,7 +775,7 @@ def fact_runs_bucket_role(row, see) -> dict | None:
     if not profile or row["State.Name"] == "terminated" or row["MetadataOptions.HttpEndpoint"] == "disabled":
         return None
     roles = [one["name"] for one in see.all("details", kind="role") if any(p["Arn"] == profile for p in one["InstanceProfileList"])]
-    places = [f"s3:/{one['bucket']}/{one['start']}" for one in see.all("readers", kind="role", sure=YES) if one["name"] in roles]
+    places = [f"s3:/{one['bucket']}/{one['start']}" for one in see.all("readers", kind="role", sure=YES, denied=False) if one["name"] in roles]
     return {"system": _host_of(row), "kind": "storage", "places": sorted(set(places)), "by_anybody_there": True} if places else None
 
 

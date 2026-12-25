@@ -176,6 +176,39 @@ def test_the_right_question_about_a_bucket(change, asked):
     assert names(said) == [] and any(asked in q["question"] for q in said["questions"])
 
 
+def test_a_folder_of_a_bucket_that_is_shut():
+    change = {**small("s3:GetObject", "arn:aws:s3:::example-site/*"), **bucket_rule("Deny", '"*"', resource="arn:aws:s3:::example-site/pay/*")}
+    assert names(data(BUCKET, change)) == ["build"] and names(data(BUCKET + "/notes", change)) == ["build"] and names(data(BUCKET + "/pay", change)) == []
+
+
+def storage(name, place, change=None, may=()):
+    from test_storage import facts_of
+    facts, _ = facts_of(name, change)
+    return ask({**facts, "account": [*facts["account"], *people("dir:corp", ("mara", 2001))]}, place, may)
+
+
+def through_s3(said):
+    """Without the administrators of the storage system, who reach everything."""
+    return sorted(p for way in said["ways"] if "rights on the bucket" in way["steps"][-1]["text"] for p in way["people"])
+
+
+def test_buckets_of_ontap_follow_their_rules():
+    said = storage("ontap", "svm1:/s3/results")
+    assert through_s3(said) == ["S3 user reader at svm1"] and any("groups of S3 users" in q["question"] for q in said["questions"])
+    assert through_s3(storage("ontap", "svm1:/s3/results", {"buckets": [('"effect": "allow"', '"effect": "deny"')]})) == []
+    assert through_s3(storage("ontap", "svm1:/s3/results", {"buckets": [('"GetObject"', '"PutObject"')]})) == []
+    assert "mara" in through_s3(storage("ontap", "svm1:/s3/results", {"buckets": [('"principals": ["reader"]', '"principals": ["*"]')]}))
+    assert through_s3(storage("ontap", "svm1:/s3/results", {"buckets": [('"conditions": []', '"conditions": [{"operator": "ip_address", "source_ips": ["10.20.0.0/16"]}]')]})) == []
+
+
+def test_buckets_of_flashblade_ask_the_right_question():
+    from test_storage import facts_of
+    me = facts_of("flashblade")[0]["share"][0]["server"]
+    said = storage("flashblade", f"{me}:/s3/results")
+    assert through_s3(said) == [] and "object store users" in str(said["questions"])
+    assert through_s3(storage("flashblade", f"{me}:/s3/results", {"buckets": [("bucket-and-objects-not-public", "public")]}))
+
+
 def test_a_program_on_a_machine_uses_the_role_of_the_machine():
     role = {"details": [('"Action": ["logs:PutLogEvents"]', '"Action": ["s3:GetObject"]')]}
     assert names(data(BUCKET, role, MACHINE)) == ["jonas"] and names(data(BUCKET, None, MACHINE)) == []

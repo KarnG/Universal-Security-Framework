@@ -49,6 +49,9 @@ facts:
   volume.tree:    {each: qtrees, from: [snapshots, svms, volumes]}
   export:         {each: rules}
   share:          {each: shares}
+  volume.bucket:  {each: buckets}
+  share.bucket:   {each: buckets}
+  account.s3:     {each: buckets}
   copy:           {each: volumes, from: [volumes]}
   copy.in:        {each: mirrors_in, from: [volumes]}
   copy.out:       {each: mirrors_out, from: [volumes]}
@@ -66,7 +69,7 @@ facts:
 
 ways:
   nfs: [volumes, qtrees, policies, long, svms]
-  smb: [shares]
+  smb: [shares, buckets]
   snapshot: [snapshots]
   copy: [volumes, mirrors_in, mirrors_out]
   storage_admin: [accounts, roles]

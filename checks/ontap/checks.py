@@ -182,6 +182,49 @@ def fact_share(row, see) -> list[dict]:
     return out
 
 
+def fact_volume_bucket(row, see) -> dict:
+    return {"place": f"{row['svm.name']}:/s3/{row['name']}", "export": None, "snapshots_visible": False, "list_decides": True}
+
+
+def _s3_who(name: str) -> tuple[str, str]:
+    """Users of S3 exist beside those of NFS and SMB, so they get a name of their own. `nasgroup/` is a group that the file services know."""
+    kind, slash, rest = name.partition("/")
+    return ("*", "everyone") if name == "*" else (rest, "group") if slash and kind == "nasgroup" else (f"S3 group {rest}", "group") if slash and kind == "group" else (f"S3 user {name}", "account")
+
+
+def _s3_rules(row) -> list[dict]:
+    """The rules of a bucket about reading files: what they name, whom, and why one of them cannot be followed."""
+    out = []
+    for rule in row.maybe("policy.statements") or ():
+        if not {"*", "getobject", "getobject*", "get*"} & {action.lower().removeprefix("s3:") for action in rule["actions"]}:
+            continue
+        starts = {"" if thing in ("*", row["name"] + "/*") else thing.removeprefix(row["name"] + "/").removesuffix("*") for thing in rule["resources"] if thing != row["name"]}
+        why = "it names single files or patterns" if any("*" in start or start and not start.endswith("/") for start in starts) else "it has conditions" if rule.maybe("conditions") else ""
+        out.append({"allow": rule["effect"] == "allow", "starts": starts, "who": list(rule.maybe("principals") or ()), "why": why})
+    return out
+
+
+def fact_account_s3(row, see) -> list[dict]:
+    names = {who for rule in _s3_rules(row) for name in rule["who"] for who, kind in (_s3_who(name),) if kind == "account"}
+    return [{"realm": f"host:{row['svm.name']}", "name": name, "shell": False} for name in sorted(names)]
+
+
+def fact_share_bucket(row, see) -> list[dict]:
+    """The rules of the bucket. S3 users may also have rights through their groups, and those were not asked."""
+    here = {"server": row["svm.name"], "share": row["name"], "over": "S3", "may": "read"}
+    top = f"{row['svm.name']}:/s3/{row['name']}/"
+    out = [{**here, "place": top, "gap": f"The groups of S3 users of {row['svm.name']} may give a right to it. See: vserver object-store-server group show, and policy show"}]
+    for rule in _s3_rules(row):
+        for start in sorted(rule["starts"]):
+            for name in rule["who"] or [""]:
+                who, kind = _s3_who(name) if name else ("", "")
+                if rule["allow"] and (rule["why"] or not name):
+                    out.append({**here, "place": top, "gap": f"a rule of the bucket lets {name or 'all S3 users'} read, and {rule['why'] or 'the list of S3 users was not read'}"})
+                elif not rule["why"] and name:
+                    out.append({**here, "place": top + start, "who": who, "kind": kind, "allow": rule["allow"]})
+    return out
+
+
 def _copy(source: str, copy: str, kind: str, see) -> dict | None:
     """Both ends by their names. What is mounted here gets its folder; the other system may know the rest."""
     paths = _paths(see)

@@ -407,6 +407,9 @@ class Targets:
             if chain:
                 gates, numbers = self._pass(chain, f"host:{server}", spot)
                 facts = (*rows[:1], *(self.nodes[f] for f in chain if f in self.nodes))
+                if not any(row["allow"] for row in rows):
+                    continue
+                rows = [*rows, *(row for (name, below), more in lists.items() for row in more if name == share and not row["allow"] and row.get("over") and below != top and under(spot.place, below))]
                 entry = self._entry(server, share, rows)
                 self.join.offer(Offer("", (entry, *gates, *spot.gates), spot.goal, spot.way or "smb", f"opens {spot.place} through the {'rights on the bucket' if rows[0].get('over') else 'share'} {share} of {server}", facts,
                                       password=True, numbers=self._all(numbers, (entry, *spot.gates)) if numbers else None))
