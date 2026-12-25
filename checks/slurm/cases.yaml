@@ -1,0 +1,643 @@
+# A healthy cluster. Every text is the answer of Slurm 25.11.8 with invented people, asked by an ordinary account; only addresses, folders of logs
+# and the kernel were given other names. `rest` comes from Slurm 23.11.4. What the facts say about these people was compared with jobs that they sent there.
+target: {name: login1}
+healthy:
+  me: |
+    scan
+  config: |
+    Configuration data as of 2026-12-25T18:44:48
+    AccountingStorageBackupHost = (null)
+    AccountingStorageEnforce = associations,limits,qos
+    AccountingStorageHost   = head1
+    AccountingStorageExternalHost = (null)
+    AccountingStorageParameters = (null)
+    AccountingStoragePort   = 6819
+    AccountingStorageTRES   = cpu,mem,energy,node,billing,fs/disk,vmem,pages
+    AccountingStorageType   = accounting_storage/slurmdbd
+    AccountingStoreFlags    = (null)
+    AcctGatherEnergyType    = (null)
+    AcctGatherFilesystemType = (null)
+    AcctGatherInterconnectType = (null)
+    AcctGatherNodeFreq      = 0 sec
+    AcctGatherProfileType   = (null)
+    AllowSpecResourcesUsage = no
+    AuthAltTypes            = (null)
+    AuthAltParameters       = (null)
+    AuthInfo                = (null)
+    AuthType                = auth/munge
+    BatchStartTimeout       = 10 sec
+    BcastExclude            = /lib,/usr/lib,/lib64,/usr/lib64
+    BcastParameters         = (null)
+    BOOT_TIME               = 2026-12-25T18:44:36
+    BurstBufferType         = (null)
+    CertgenParameters       = (null)
+    CertgenType             = (null)
+    CertmgrParameters       = (null)
+    CertmgrType             = (null)
+    CliFilterParameters     = (null)
+    CliFilterPlugins        = (null)
+    ClusterName             = farm
+    CommunicationParameters = NoCtldInAddrAny,NoInAddrAny
+    CompleteWait            = 0 sec
+    CpuFreqDef              = Unknown
+    CpuFreqGovernors        = OnDemand,Performance,UserSpace
+    CredType                = cred/munge
+    DataParserParameters    = (null)
+    DebugFlags              = (null)
+    DefMemPerNode           = UNLIMITED
+    DependencyParameters    = (null)
+    DisableRootJobs         = no
+    EioTimeout              = 60
+    EnforcePartLimits       = NO
+    Epilog[0]               = /etc/slurm/epilog.d/*
+    EpilogMsgTime           = 2000 usec
+    FairShareDampeningFactor = 1
+    FederationParameters    = (null)
+    FirstJobId              = 1
+    GresTypes               = (null)
+    GpuFreqDef              = (null)
+    GroupUpdateForce        = 1
+    GroupUpdateTime         = 600 sec
+    HASH_VAL                = Match
+    HashPlugin              = hash/k12
+    HealthCheckInterval     = 0 sec
+    HealthCheckNodeState    = ANY
+    HealthCheckProgram      = (null)
+    HttpParserType          = http_parser/libhttp_parser
+    InactiveLimit           = 0 sec
+    InteractiveStepOptions  = --interactive --preserve-env --pty $SHELL
+    JobAcctGatherFrequency  = 30
+    JobAcctGatherType       = jobacct_gather/linux
+    JobAcctGatherParams     = (null)
+    JobCompHost             = localhost
+    JobCompLoc              = (null)
+    JobCompParams           = (null)
+    JobCompPass             = (null)
+    JobCompPort             = 0
+    JobCompType             = (null)
+    JobCompUser             = root
+    JobDefaults             = (null)
+    JobFileAppend           = 0
+    JobRequeue              = 1
+    JobSubmitPlugins        = (null)
+    KillOnBadExit           = 0
+    KillWait                = 30 sec
+    LaunchParameters        = (null)
+    Licenses                = (null)
+    LogTimeFormat           = iso8601_ms
+    MailDomain              = (null)
+    MailProg                = /bin/mail
+    MaxArraySize            = 1001
+    MaxBatchRequeue         = 5
+    MaxDBDMsgs              = 20016
+    MaxJobCount             = 10000
+    MaxJobId                = 67043328
+    MaxMemPerNode           = UNLIMITED
+    MaxNodeCount            = 4
+    MaxStepCount            = 40000
+    MaxTasksPerNode         = 512
+    MCSPlugin               = (null)
+    MCSParameters           = (null)
+    MessageTimeout          = 10 sec
+    MetricsType             = (null)
+    MinJobAge               = 300 sec
+    MpiDefault              = (null)
+    MpiParams               = (null)
+    NamespaceType           = (null)
+    NEXT_JOB_ID             = 1
+    NodeFeaturesPlugins     = (null)
+    OverTimeLimit           = 0 min
+    PluginDir               = /usr/lib/x86_64-linux-gnu/slurm-wlm
+    PlugStackConfig         = (null)
+    PreemptMode             = OFF
+    PreemptParameters       = (null)
+    PreemptType             = (null)
+    PreemptExemptTime       = 00:00:00
+    PrEpParameters          = (null)
+    PrEpPlugins             = prep/script
+    PriorityParameters      = (null)
+    PrioritySiteFactorParameters = (null)
+    PrioritySiteFactorPlugin = (null)
+    PriorityDecayHalfLife   = 7-00:00:00
+    PriorityCalcPeriod      = 00:05:00
+    PriorityFavorSmall      = no
+    PriorityFlags           = 
+    PriorityMaxAge          = 7-00:00:00
+    PriorityType            = priority/multifactor
+    PriorityUsageResetPeriod = NONE
+    PriorityWeightAge       = 0
+    PriorityWeightAssoc     = 0
+    PriorityWeightFairShare = 0
+    PriorityWeightJobSize   = 0
+    PriorityWeightPartition = 0
+    PriorityWeightQOS       = 0
+    PriorityWeightTRES      = (null)
+    PrivateData             = jobs,usage
+    ProctrackType           = proctrack/cgroup
+    Prolog[0]               = /etc/slurm/prolog.sh
+    PrologEpilogTimeout     = 65534
+    PrologFlags             = Alloc,Contain
+    PropagatePrioProcess    = 0
+    PropagateResourceLimits = ALL
+    PropagateResourceLimitsExcept = (null)
+    RebootProgram           = (null)
+    ReconfigFlags           = (null)
+    RequeueExit             = (null)
+    RequeueExitHold         = (null)
+    ResumeFailProgram       = (null)
+    ResumeProgram           = (null)
+    ResumeRate              = 300 nodes/min
+    ResumeTimeout           = 60 sec
+    ResvEpilog              = (null)
+    ResvOverRun             = 0 min
+    ResvProlog              = (null)
+    ReturnToService         = 2
+    SchedulerParameters     = (null)
+    SchedulerTimeSlice      = 30 sec
+    SchedulerType           = sched/backfill
+    ScronParameters         = (null)
+    SelectType              = select/cons_tres
+    SelectTypeParameters    = CR_CORE_MEMORY
+    SlurmUser               = slurm(64030)
+    SlurmctldAddr           = (null)
+    SlurmctldDebug          = info
+    SlurmctldHost[0]        = head1(192.0.2.1)
+    SlurmctldLogFile        = /var/log/slurm/ctld.log
+    SlurmctldPort           = 6817
+    SlurmctldSyslogDebug    = (null)
+    SlurmctldPrimaryOffProg = (null)
+    SlurmctldPrimaryOnProg  = (null)
+    SlurmctldTimeout        = 120 sec
+    SlurmctldParameters     = (null)
+    SlurmdDebug             = info
+    SlurmdLogFile           = /var/log/slurm/slurmd-%n.log
+    SlurmdParameters        = (null)
+    SlurmdPidFile           = /run/slurmd-%n.pid
+    SlurmdPort              = 6818
+    SlurmdSpoolDir          = /var/spool/slurm/spool/%n
+    SlurmdSyslogDebug       = (null)
+    SlurmdTimeout           = 300 sec
+    SlurmdUser              = root(0)
+    SlurmSchedLogFile       = (null)
+    SlurmSchedLogLevel      = 0
+    SlurmctldPidFile        = /run/ctld.pid
+    SLURM_CONF              = /etc/slurm/slurm.conf
+    SLURM_VERSION           = 25.11.8
+    SrunEpilog              = (null)
+    SrunPortRange           = 0-0
+    SrunProlog              = (null)
+    StateSaveLocation       = /var/spool/slurm/state
+    SuspendExcNodes         = (null)
+    SuspendExcParts         = (null)
+    SuspendExcStates        = (null)
+    SuspendProgram          = (null)
+    SuspendRate             = 60 nodes/min
+    SuspendTime             = INFINITE
+    SuspendTimeout          = 30 sec
+    SwitchParameters        = (null)
+    SwitchType              = (null)
+    TaskEpilog              = (null)
+    TaskPlugin              = (null)
+    TaskPluginParam         = (null type)
+    TaskProlog              = (null)
+    TCPTimeout              = 2 sec
+    TLSParameters           = (null)
+    TLSType                 = tls/none
+    TmpFS                   = /tmp
+    TopologyParam           = (null)
+    TopologyPlugin          = topology/flat
+    TrackWCKey              = no
+    TreeWidth               = 16
+    UsePam                  = no
+    UnkillableStepProgram   = (null)
+    UnkillableStepTimeout   = 60 sec
+    UrlParserType           = url_parser/libhttp_parser
+    VSizeFactor             = 0 percent
+    WaitTime                = 0 sec
+    X11Parameters           = (null)
+
+    Cgroup Support Configuration:
+    AllowedRAMSpace         = 100.0%
+    AllowedSwapSpace        = 0.0%
+    CgroupMountpoint        = /sys/fs/cgroup
+    CgroupPlugin            = autodetect
+    CgroupSlice             = (null)
+    ConstrainCores          = no
+    ConstrainDevices        = no
+    ConstrainRAMSpace       = yes
+    ConstrainSwapSpace      = no
+    EnableControllers       = no
+    EnableExtraControllers  = (null)
+    IgnoreSystemd           = yes
+    IgnoreSystemdOnFailure  = yes
+    MaxRAMPercent           = 100.0%
+    MaxSwapPercent          = 100.0%
+    MemorySwappiness        = (null)
+    MinRAMSpace             = 30MB
+    SystemdTimeout          = 1000 ms
+
+    Slurmctld(primary) at head1 is UP
+  files: |
+    Configuration data as of 2026-12-25T18:44:48
+    AccountingStorageBackupHost = (null)
+    AccountingStorageEnforce = associations,limits,qos
+    AccountingStorageHost   = head1
+    AccountingStorageExternalHost = (null)
+    AccountingStorageParameters = (null)
+    AccountingStoragePort   = 6819
+    AccountingStorageTRES   = cpu,mem,energy,node,billing,fs/disk,vmem,pages
+    AccountingStorageType   = accounting_storage/slurmdbd
+    AccountingStoreFlags    = (null)
+    AcctGatherEnergyType    = (null)
+    AcctGatherFilesystemType = (null)
+    AcctGatherInterconnectType = (null)
+    AcctGatherNodeFreq      = 0 sec
+    AcctGatherProfileType   = (null)
+    AllowSpecResourcesUsage = no
+    AuthAltTypes            = (null)
+    AuthAltParameters       = (null)
+    AuthInfo                = (null)
+    AuthType                = auth/munge
+    BatchStartTimeout       = 10 sec
+    BcastExclude            = /lib,/usr/lib,/lib64,/usr/lib64
+    BcastParameters         = (null)
+    BOOT_TIME               = 2026-12-25T18:44:36
+    BurstBufferType         = (null)
+    CertgenParameters       = (null)
+    CertgenType             = (null)
+    CertmgrParameters       = (null)
+    CertmgrType             = (null)
+    CliFilterParameters     = (null)
+    CliFilterPlugins        = (null)
+    ClusterName             = farm
+    CommunicationParameters = NoCtldInAddrAny,NoInAddrAny
+    CompleteWait            = 0 sec
+    CpuFreqDef              = Unknown
+    CpuFreqGovernors        = OnDemand,Performance,UserSpace
+    CredType                = cred/munge
+    DataParserParameters    = (null)
+    DebugFlags              = (null)
+    DefMemPerNode           = UNLIMITED
+    DependencyParameters    = (null)
+    DisableRootJobs         = no
+    EioTimeout              = 60
+    EnforcePartLimits       = NO
+    Epilog[0]               = /etc/slurm/epilog.d/*
+    EpilogMsgTime           = 2000 usec
+    FairShareDampeningFactor = 1
+    FederationParameters    = (null)
+    FirstJobId              = 1
+    GresTypes               = (null)
+    GpuFreqDef              = (null)
+    GroupUpdateForce        = 1
+    GroupUpdateTime         = 600 sec
+    HASH_VAL                = Match
+    HashPlugin              = hash/k12
+    HealthCheckInterval     = 0 sec
+    HealthCheckNodeState    = ANY
+    HealthCheckProgram      = (null)
+    HttpParserType          = http_parser/libhttp_parser
+    InactiveLimit           = 0 sec
+    InteractiveStepOptions  = --interactive --preserve-env --pty $SHELL
+    JobAcctGatherFrequency  = 30
+    JobAcctGatherType       = jobacct_gather/linux
+    JobAcctGatherParams     = (null)
+    JobCompHost             = localhost
+    JobCompLoc              = (null)
+    JobCompParams           = (null)
+    JobCompPass             = (null)
+    JobCompPort             = 0
+    JobCompType             = (null)
+    JobCompUser             = root
+    JobDefaults             = (null)
+    JobFileAppend           = 0
+    JobRequeue              = 1
+    JobSubmitPlugins        = (null)
+    KillOnBadExit           = 0
+    KillWait                = 30 sec
+    LaunchParameters        = (null)
+    Licenses                = (null)
+    LogTimeFormat           = iso8601_ms
+    MailDomain              = (null)
+    MailProg                = /bin/mail
+    MaxArraySize            = 1001
+    MaxBatchRequeue         = 5
+    MaxDBDMsgs              = 20016
+    MaxJobCount             = 10000
+    MaxJobId                = 67043328
+    MaxMemPerNode           = UNLIMITED
+    MaxNodeCount            = 4
+    MaxStepCount            = 40000
+    MaxTasksPerNode         = 512
+    MCSPlugin               = (null)
+    MCSParameters           = (null)
+    MessageTimeout          = 10 sec
+    MetricsType             = (null)
+    MinJobAge               = 300 sec
+    MpiDefault              = (null)
+    MpiParams               = (null)
+    NamespaceType           = (null)
+    NEXT_JOB_ID             = 1
+    NodeFeaturesPlugins     = (null)
+    OverTimeLimit           = 0 min
+    PluginDir               = /usr/lib/x86_64-linux-gnu/slurm-wlm
+    PlugStackConfig         = (null)
+    PreemptMode             = OFF
+    PreemptParameters       = (null)
+    PreemptType             = (null)
+    PreemptExemptTime       = 00:00:00
+    PrEpParameters          = (null)
+    PrEpPlugins             = prep/script
+    PriorityParameters      = (null)
+    PrioritySiteFactorParameters = (null)
+    PrioritySiteFactorPlugin = (null)
+    PriorityDecayHalfLife   = 7-00:00:00
+    PriorityCalcPeriod      = 00:05:00
+    PriorityFavorSmall      = no
+    PriorityFlags           = 
+    PriorityMaxAge          = 7-00:00:00
+    PriorityType            = priority/multifactor
+    PriorityUsageResetPeriod = NONE
+    PriorityWeightAge       = 0
+    PriorityWeightAssoc     = 0
+    PriorityWeightFairShare = 0
+    PriorityWeightJobSize   = 0
+    PriorityWeightPartition = 0
+    PriorityWeightQOS       = 0
+    PriorityWeightTRES      = (null)
+    PrivateData             = jobs,usage
+    ProctrackType           = proctrack/cgroup
+    Prolog[0]               = /etc/slurm/prolog.sh
+    PrologEpilogTimeout     = 65534
+    PrologFlags             = Alloc,Contain
+    PropagatePrioProcess    = 0
+    PropagateResourceLimits = ALL
+    PropagateResourceLimitsExcept = (null)
+    RebootProgram           = (null)
+    ReconfigFlags           = (null)
+    RequeueExit             = (null)
+    RequeueExitHold         = (null)
+    ResumeFailProgram       = (null)
+    ResumeProgram           = (null)
+    ResumeRate              = 300 nodes/min
+    ResumeTimeout           = 60 sec
+    ResvEpilog              = (null)
+    ResvOverRun             = 0 min
+    ResvProlog              = (null)
+    ReturnToService         = 2
+    SchedulerParameters     = (null)
+    SchedulerTimeSlice      = 30 sec
+    SchedulerType           = sched/backfill
+    ScronParameters         = (null)
+    SelectType              = select/cons_tres
+    SelectTypeParameters    = CR_CORE_MEMORY
+    SlurmUser               = slurm(64030)
+    SlurmctldAddr           = (null)
+    SlurmctldDebug          = info
+    SlurmctldHost[0]        = head1(192.0.2.1)
+    SlurmctldLogFile        = /var/log/slurm/ctld.log
+    SlurmctldPort           = 6817
+    SlurmctldSyslogDebug    = (null)
+    SlurmctldPrimaryOffProg = (null)
+    SlurmctldPrimaryOnProg  = (null)
+    SlurmctldTimeout        = 120 sec
+    SlurmctldParameters     = (null)
+    SlurmdDebug             = info
+    SlurmdLogFile           = /var/log/slurm/slurmd-%n.log
+    SlurmdParameters        = (null)
+    SlurmdPidFile           = /run/slurmd-%n.pid
+    SlurmdPort              = 6818
+    SlurmdSpoolDir          = /var/spool/slurm/spool/%n
+    SlurmdSyslogDebug       = (null)
+    SlurmdTimeout           = 300 sec
+    SlurmdUser              = root(0)
+    SlurmSchedLogFile       = (null)
+    SlurmSchedLogLevel      = 0
+    SlurmctldPidFile        = /run/ctld.pid
+    SLURM_CONF              = /etc/slurm/slurm.conf
+    SLURM_VERSION           = 25.11.8
+    SrunEpilog              = (null)
+    SrunPortRange           = 0-0
+    SrunProlog              = (null)
+    StateSaveLocation       = /var/spool/slurm/state
+    SuspendExcNodes         = (null)
+    SuspendExcParts         = (null)
+    SuspendExcStates        = (null)
+    SuspendProgram          = (null)
+    SuspendRate             = 60 nodes/min
+    SuspendTime             = INFINITE
+    SuspendTimeout          = 30 sec
+    SwitchParameters        = (null)
+    SwitchType              = (null)
+    TaskEpilog              = (null)
+    TaskPlugin              = (null)
+    TaskPluginParam         = (null type)
+    TaskProlog              = (null)
+    TCPTimeout              = 2 sec
+    TLSParameters           = (null)
+    TLSType                 = tls/none
+    TmpFS                   = /tmp
+    TopologyParam           = (null)
+    TopologyPlugin          = topology/flat
+    TrackWCKey              = no
+    TreeWidth               = 16
+    UsePam                  = no
+    UnkillableStepProgram   = (null)
+    UnkillableStepTimeout   = 60 sec
+    UrlParserType           = url_parser/libhttp_parser
+    VSizeFactor             = 0 percent
+    WaitTime                = 0 sec
+    X11Parameters           = (null)
+
+    Cgroup Support Configuration:
+    AllowedRAMSpace         = 100.0%
+    AllowedSwapSpace        = 0.0%
+    CgroupMountpoint        = /sys/fs/cgroup
+    CgroupPlugin            = autodetect
+    CgroupSlice             = (null)
+    ConstrainCores          = no
+    ConstrainDevices        = no
+    ConstrainRAMSpace       = yes
+    ConstrainSwapSpace      = no
+    EnableControllers       = no
+    EnableExtraControllers  = (null)
+    IgnoreSystemd           = yes
+    IgnoreSystemdOnFailure  = yes
+    MaxRAMPercent           = 100.0%
+    MaxSwapPercent          = 100.0%
+    MemorySwappiness        = (null)
+    MinRAMSpace             = 30MB
+    SystemdTimeout          = 1000 ms
+
+    Slurmctld(primary) at head1 is UP
+  partitions: |
+    PartitionName=batch AllowGroups=members AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=YES QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=node[01-03] PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=3 TotalNodes=3 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=3,mem=12000M,node=3,billing=3
+    PartitionName=alpha AllowGroups=alpha,root AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=YES MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fat01,node[01-02] PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=3 TotalNodes=3 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=3,mem=12000M,node=3,billing=3
+    PartitionName=byaccount AllowGroups=ALL AllowAccounts=chem AllowQos=normal,high AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fat01 PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=1 TotalNodes=1 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=1,mem=4000M,node=1,billing=1
+    PartitionName=deny AllowGroups=ALL DenyAccounts=phys DenyQos=high AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=node03 PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=1 TotalNodes=1 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=1,mem=4000M,node=1,billing=1
+    PartitionName=old AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=node01 PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=DOWN TotalCPUs=1 TotalNodes=1 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=1,mem=4000M,node=1,billing=1
+    PartitionName=rootish AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=head1 Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED NodeSets=ALL Nodes=fat01,node[01-03] PriorityJobFactor=1 PriorityTier=1 RootOnly=YES ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=4 TotalNodes=4 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=4,mem=16000M,node=4,billing=4
+    PartitionName=nonodes AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=(null) PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=INACTIVE TotalCPUs=0 TotalNodes=0 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=(null)
+  groups: |
+    PartitionName=batch AllowGroups=members AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=YES QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=node[01-03] PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=3 TotalNodes=3 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=3,mem=12000M,node=3,billing=3
+    PartitionName=alpha AllowGroups=alpha,root AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=YES MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fat01,node[01-02] PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=3 TotalNodes=3 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=3,mem=12000M,node=3,billing=3
+    PartitionName=byaccount AllowGroups=ALL AllowAccounts=chem AllowQos=normal,high AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=fat01 PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=1 TotalNodes=1 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=1,mem=4000M,node=1,billing=1
+    PartitionName=deny AllowGroups=ALL DenyAccounts=phys DenyQos=high AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=node03 PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=1 TotalNodes=1 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=1,mem=4000M,node=1,billing=1
+    PartitionName=old AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=node01 PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=DOWN TotalCPUs=1 TotalNodes=1 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=1,mem=4000M,node=1,billing=1
+    PartitionName=rootish AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=head1 Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED NodeSets=ALL Nodes=fat01,node[01-03] PriorityJobFactor=1 PriorityTier=1 RootOnly=YES ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=UP TotalCPUs=4 TotalNodes=4 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=cpu=4,mem=16000M,node=4,billing=4
+    PartitionName=nonodes AllowGroups=ALL AllowAccounts=ALL AllowQos=ALL AllocNodes=ALL Default=NO QoS=N/A DefaultTime=NONE DisableRootJobs=NO ExclusiveUser=NO ExclusiveTopo=NO GraceTime=0 Hidden=NO MaxNodes=UNLIMITED MaxTime=UNLIMITED MinNodes=0 LLN=NO MaxCPUsPerNode=UNLIMITED MaxCPUsPerSocket=UNLIMITED Nodes=(null) PriorityJobFactor=1 PriorityTier=1 RootOnly=NO ReqResv=NO OverSubscribe=NO OverTimeLimit=NONE PreemptMode=OFF State=INACTIVE TotalCPUs=0 TotalNodes=0 SelectTypeParameters=NONE JobDefaults=(null) DefMemPerNode=UNLIMITED MaxMemPerNode=UNLIMITED TRES=(null)
+  nodes: |
+    NodeName=fat01 Arch=x86_64 CoresPerSocket=1  CPUAlloc=0 CPUEfctv=1 CPUTot=1 CPULoad=1.11 AvailableFeatures=(null) ActiveFeatures=(null) Gres=(null) NodeAddr=fat01 NodeHostName=fat01 Version=25.11.8 OS=Linux 6.8.0-90-generic #1 SMP PREEMPT_DYNAMIC @0  RealMemory=4000 AllocMem=0 FreeMem=13531 Sockets=1 Boards=1 State=IDLE ThreadsPerCore=1 TmpDisk=0 Weight=1 Owner=N/A MCS_label=N/A Partitions=alpha,byaccount,rootish  BootTime=2026-12-25T18:31:33 SlurmdStartTime=2026-12-25T18:44:43 LastBusyTime=2026-12-25T18:44:43 ResumeAfterTime=None CfgTRES=cpu=1,mem=4000M,billing=1 AllocTRES= CurrentWatts=0 AveWatts=0
+    NodeName=node01 Arch=x86_64 CoresPerSocket=1  CPUAlloc=0 CPUEfctv=1 CPUTot=1 CPULoad=1.12 AvailableFeatures=(null) ActiveFeatures=(null) Gres=(null) NodeAddr=node01 NodeHostName=node01 Version=25.11.8 OS=Linux 6.8.0-90-generic #1 SMP PREEMPT_DYNAMIC @0  RealMemory=4000 AllocMem=0 FreeMem=13551 Sockets=1 Boards=1 State=IDLE ThreadsPerCore=1 TmpDisk=0 Weight=1 Owner=N/A MCS_label=N/A Partitions=batch,alpha,old,rootish  BootTime=2026-12-25T18:31:32 SlurmdStartTime=2026-12-25T18:44:42 LastBusyTime=2026-12-25T18:44:37 ResumeAfterTime=None CfgTRES=cpu=1,mem=4000M,billing=1 AllocTRES= CurrentWatts=0 AveWatts=0
+    NodeName=node02 Arch=x86_64 CoresPerSocket=1  CPUAlloc=0 CPUEfctv=1 CPUTot=1 CPULoad=1.12 AvailableFeatures=(null) ActiveFeatures=(null) Gres=(null) NodeAddr=node02 NodeHostName=node02 Version=25.11.8 OS=Linux 6.8.0-90-generic #1 SMP PREEMPT_DYNAMIC @0  RealMemory=4000 AllocMem=0 FreeMem=13549 Sockets=1 Boards=1 State=IDLE ThreadsPerCore=1 TmpDisk=0 Weight=1 Owner=N/A MCS_label=N/A Partitions=batch,alpha,rootish  BootTime=2026-12-25T18:31:33 SlurmdStartTime=2026-12-25T18:44:42 LastBusyTime=2026-12-25T18:44:42 ResumeAfterTime=None CfgTRES=cpu=1,mem=4000M,billing=1 AllocTRES= CurrentWatts=0 AveWatts=0
+    NodeName=node03 Arch=x86_64 CoresPerSocket=1  CPUAlloc=0 CPUEfctv=1 CPUTot=1 CPULoad=1.11 AvailableFeatures=(null) ActiveFeatures=(null) Gres=(null) NodeAddr=node03 NodeHostName=node03 Version=25.11.8 OS=Linux 6.8.0-90-generic #1 SMP PREEMPT_DYNAMIC @0  RealMemory=4000 AllocMem=0 FreeMem=13530 Sockets=1 Boards=1 State=IDLE ThreadsPerCore=1 TmpDisk=0 Weight=1 Owner=N/A MCS_label=N/A Partitions=batch,deny,rootish  BootTime=2026-12-25T18:31:33 SlurmdStartTime=2026-12-25T18:44:43 LastBusyTime=2026-12-25T18:44:43 ResumeAfterTime=None CfgTRES=cpu=1,mem=4000M,billing=1 AllocTRES= CurrentWatts=0 AveWatts=0
+  accounts: |
+    root:x:0:0:root:/root:/bin/bash
+    munge:x:113:113::/nonexistent:/usr/sbin/nologin
+    slurm:x:64030:64030::/nonexistent:/usr/sbin/nologin
+    mara:x:2001:2001::/tmp:/bin/bash
+    jonas:x:2002:2002::/tmp:/bin/bash
+    dana:x:2003:2003::/tmp:/bin/bash
+    pavel:x:2004:3002::/tmp:/bin/bash
+    guest:x:2005:2005::/tmp:/bin/bash
+    scan:x:2006:2006::/tmp:/bin/bash
+  members:
+    alpha: |
+      alpha:x:3001:mara,dana
+    members: |
+      members:x:3002:mara,jonas
+    root: |
+      root:x:0:
+  users: |
+    User|Admin|Coord Accounts
+    dana|Operator|
+    jonas|None|
+    mara|None|chem,chem-sub
+    oldboy|None|
+    pavel|None|
+    root|Administrator|
+  associations: |
+    Cluster|Account|ParentName|User|Partition|QOS
+    farm|root||||normal
+    farm|root||root||normal
+    farm|chem|root|||normal
+    farm|chem||dana||normal
+    farm|chem||mara||normal
+    farm|chem||oldboy||normal
+    farm|chem-sub|chem|||normal
+    farm|chem-sub||jonas||normal
+    farm|phys|root|||normal
+    farm|phys||jonas|batch|normal
+    farm|phys||pavel||normal
+  dbd: |
+    Configuration data as of 2026-12-25T18:44:48
+    AccountingStorageBackupHost  = (null)
+    AccountingStorageHost  = head1
+    AccountingStorageParameters = (null)
+    AccountingStoragePass  = (null)
+    AccountingStoragePort  = 6819
+    AccountingStorageType  = accounting_storage/slurmdbd
+    AuthType               = auth/munge
+    MessageTimeout         = 10 sec
+    PluginDir              = /usr/lib/x86_64-linux-gnu/slurm-wlm
+    PrivateData            = jobs,usage
+    SlurmUserId            = slurm(64030)
+    SLURM_CONF             = /etc/slurm/slurm.conf
+    SLURM_VERSION          = 25.11.8
+    TCPTimeout             = 2 sec
+    TrackWCKey             = No
+
+    SlurmDBD configuration:
+    AllowNoDefAcct         = no
+    ArchiveDir             = /tmp
+    ArchiveEvents          = no
+    ArchiveJobs            = no
+    ArchiveResvs           = no
+    ArchiveScript          = (null)
+    ArchiveSteps           = no
+    ArchiveSuspend         = no
+    ArchiveTXN             = no
+    ArchiveUsage           = no
+    AuthAltTypes           = (null)
+    AuthAltParameters      = (null)
+    AuthInfo               = (null)
+    AuthType               = auth/munge
+    BOOT_TIME              = 2026-12-25T18:42:52
+    CommitDelay            = 0
+    CommunicationParameters = NoInAddrAny
+    DbdAddr                = head1
+    DbdBackupHost          = (null)
+    DbdHost                = head1
+    DbdPort                = 6819
+    DebugFlags             = (null)
+    DebugLevel             = info
+    DebugLevelSyslog       = (null)
+    DefaultQOS             = (null)
+    DisableCoordDBD        = no
+    DisableArchiveCommands = no
+    HashPlugin             = hash/k12
+    LogFile                = /var/log/slurm/dbd.log
+    MaxPurgeLimit          = 50000
+    MaxQueryTimeRange      = UNLIMITED
+    MessageTimeout         = 10 secs
+    Parameters             = (null)
+    PidFile                = /run/dbd.pid
+    PluginDir              = /usr/lib/x86_64-linux-gnu/slurm-wlm
+    PrivateData            = jobs,usage
+    PurgeEventAfter        = NONE
+    PurgeJobAfter          = NONE
+    PurgeResvAfter         = NONE
+    PurgeStepAfter         = NONE
+    PurgeSuspendAfter      = NONE
+    PurgeTXNAfter          = NONE
+    PurgeUsageAfter        = NONE
+    SLURMDBD_CONF          = /etc/slurm/slurmdbd.conf
+    SLURMDBD_VERSION       = 25.11.8
+    SlurmUser              = slurm(64030)
+    StorageBackupHost      = (null)
+    StorageHost            = 192.0.2.5
+    StorageLoc             = slurm_acct
+    StorageParameters      = (null)
+    StoragePassScript      = (null)
+    StoragePort            = 3306
+    StorageType            = accounting_storage/mysql
+    StorageUser            = slurm
+    TCPTimeout             = 2 secs
+    TLSParameters          = (null)
+    TLSType                = tls/none
+    TrackWCKey             = no
+    TrackSlurmctldDown     = no
+  rest: |
+    nobody                           slurmrestd -a rest_auth/jwt 192.0.2.1:6820
+  stats:
+    /: |
+      755 0 0 d /
+    /etc: |
+      755 0 0 d /etc
+    /etc/slurm: |
+      755 0 0 d /etc/slurm
+    /etc/slurm/slurm.conf: |
+      644 0 0 f /etc/slurm/slurm.conf
+    /etc/slurm/prolog.sh: |
+      755 0 0 f /etc/slurm/prolog.sh
+    /etc/slurm/epilog.d: |
+      755 0 0 d /etc/slurm/epilog.d
+    /etc/slurm/slurmdbd.conf: |
+      600 64030 64030 f /etc/slurm/slurmdbd.conf
+    /etc/munge: |
+      700 113 113 d /etc/munge
+    /etc/munge/munge.key: |
+      600 113 113 f /etc/munge/munge.key
+    /usr: |
+      755 0 0 d /usr
+    /usr/lib: |
+      755 0 0 d /usr/lib
+    /usr/lib/x86_64-linux-gnu: |
+      755 0 0 d /usr/lib/x86_64-linux-gnu
+    /usr/lib/x86_64-linux-gnu/slurm-wlm: |
+      755 0 0 d /usr/lib/x86_64-linux-gnu/slurm-wlm
+    /etc/slurm/plugstack.conf: ~
+  inside:
+    /etc/slurm/epilog.d: |
+      755 0 0 d /etc/slurm/epilog.d
+      755 0 0 f /etc/slurm/epilog.d/10-clean.sh

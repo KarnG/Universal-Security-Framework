@@ -1,0 +1,210 @@
+# A Slurm cluster, asked on a login node or on the controller. A job runs as the person who sent it, on computers where that person
+# may not sign in. So who may send jobs is a way to files. No job is listed or sent: names of jobs belong to their owners.
+adapter: slurm
+title: Slurm
+for: [slurm]
+over: ssh
+sign_in: [key]
+pages: none
+calm: {per_second: 10, seconds: 60}
+account: an ordinary account whose key may run the lines marked `root` through sudo, and nothing else. Where slurmdbd hides people from each other (PrivateData) it has to be an Operator of the accounting, or part of the answer stays open. scontrol and sacctmgr have to be found in /usr/bin; links are enough
+
+values:
+  group: {of: group, first: A-Za-z_, chars: A-Za-z0-9_.@-, most: 64}
+  file:  {of: path, first: /, chars: A-Za-z0-9_./@-, most: 300}
+
+ask:
+  me:           {ask: id -un, as: words}
+  config:       {ask: scontrol show config, as: settings}
+  files:        {ask: scontrol show config, as: files}
+  partitions:   {ask: scontrol --all --oneliner show partition, as: objects}
+  groups:       {ask: scontrol --all --oneliner show partition, as: allowed_groups}
+  nodes:        {ask: scontrol --all --oneliner show node, as: objects}
+  accounts:     {ask: getent passwd, as: passwd}
+  members:      {ask: getent group <group>, as: group, each: groups, most: 500, none_if: 2}
+  users:        {ask: "sacctmgr -P show user withcoord format=user,adminlevel,coordinators", as: bars, none_if: You are not running a supported accounting_storage plugin}
+  associations: {ask: "sacctmgr -P show associations format=cluster,account,parentname,user,partition,qos", as: bars, none_if: You are not running a supported accounting_storage plugin}
+  dbd:          {ask: sacctmgr -P show configuration, as: dbd, none_if: You are not running a supported accounting_storage plugin}
+  rest:         {ask: "ps -C slurmrestd -o user:32=,args=", as: running, none_if: 1}
+  stats:        {ask: "find -L <file> -maxdepth 0 -printf '%m %U %G %y %p\\n'", as: stat, root: true, each: files, most: 200, none_if: No such file or directory}
+  inside:       {ask: "find -L <file> -maxdepth 1 -printf '%m %U %G %y %p\\n'", as: stat, root: true, each: files, where: pattern, most: 50, none_if: No such file or directory}
+
+facts:
+  job:                 {each: partitions, from: [config, nodes, associations, users, members, accounts, dbd, me]}
+  job.administrators:  {each: config, from: [nodes, users]}
+  runs:                {each: config, from: [nodes, users, me]}
+  admin:               {each: config}
+  admin.accounting:    {each: config, from: [users, dbd, me]}
+
+ways:
+  job: [config, partitions, nodes]
+
+checks:
+  SLURM-AUTH:
+    each: config
+    object: AuthType
+    class: scheduler.no_authentication
+    weight: critical
+    says: the parts of Slurm believe every computer that says who it is, so anybody on the network starts programs as anybody
+    want: AuthType auth/munge or auth/slurm, and the matching CredType
+    fix: Set AuthType=auth/munge and CredType=cred/munge in slurm.conf, give every node the same munge key, then restart all daemons.
+    breaks: The whole cluster stands still while its daemons restart, and nodes without the key stay out.
+    confirm: scontrol show config | grep -E 'AuthType|CredType|AuthAltTypes'
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["= auth/munge", "= auth/none"]}
+    also:
+      - {what: tokens as a second way, change: {config: ["AuthAltTypes            = (null)", "AuthAltTypes            = auth/jwt"]}, want: pass}
+      - {what: a kind that nobody knows, change: {config: ["= auth/munge", "= auth/home-made"]}, want: not proved}
+  SLURM-USER-ROOT:
+    each: config
+    object: SlurmUser
+    class: scheduler.runs_as_root
+    weight: high
+    says: the controller of the cluster runs as root, so a fault in it gives root on the controller
+    want: an account of its own
+    fix: Make an account such as slurm with the same number on all nodes, give it the StateSaveLocation, set SlurmUser, then restart slurmctld and slurmdbd.
+    breaks: The controller and the accounting have to restart together. Scripts that slurmctld starts lose the rights of root.
+    confirm: scontrol show config | grep SlurmUser
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["slurm(64030)", "root(0)"]}
+  SLURM-KEY:
+    each: files
+    from: [stats]
+    object: "{path}"
+    class: scheduler.key_readable
+    weight: critical
+    says: other people can read the key by which the cluster knows its users, so they can be anybody in it, or the password of its accounting
+    want: only the owner may read and write
+    fix: "Take the rights away (chmod 600 FILE), then make a new key on all nodes, because the old one may be known (mungekey --create, or a new slurm.key)."
+    breaks: All daemons need the new key at the same time. Jobs that wait stay, programs that ask Slurm fail meanwhile.
+    confirm: ls -lL FILE
+    tried: {on: Slurm 25.11.8 and munge 0.5.15, grade: real, date: 2026-12-25}
+    broken_by: {stats: ["600 113 113 f /etc/munge/munge.key", "644 113 113 f /etc/munge/munge.key"]}
+    also:
+      - {what: the password of the database can be read by a group, change: {stats: ["600 64030 64030 f /etc/slurm/slurmdbd.conf", "640 64030 64030 f /etc/slurm/slurmdbd.conf"]}, want: fail}
+  SLURM-WRITABLE:
+    each: files
+    from: [stats, inside, config]
+    object: "{path}"
+    class: scheduler.writable
+    weight: critical
+    says: others can change a file that Slurm reads or starts as root, as its own account or as every user, or a folder above it
+    want: only root or SlurmUser owns and writes it
+    fix: "Give the file and its folders back to root: chown root FILE, chmod go-w FILE."
+    breaks: Whoever changes these files today needs another way, such as the configuration server.
+    confirm: namei -l FILE
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {stats: ["755 0 0 f /etc/slurm/prolog.sh", "775 0 100 f /etc/slurm/prolog.sh"]}
+    also:
+      - {what: a folder of an ordinary account, change: {stats: ["755 0 0 d /etc/slurm\n", "755 2001 0 d /etc/slurm\n"]}, want: fail}
+      - {what: one of several scripts in a folder, change: {inside: ["755 0 0 f /etc/slurm/epilog.d/10-clean.sh", "757 0 0 f /etc/slurm/epilog.d/10-clean.sh"]}, want: fail}
+      - {what: a script that is not on this computer, change: {stats: ["755 0 0 f /etc/slurm/prolog.sh", ""]}, want: not proved}
+  SLURM-REST-ROOT:
+    each: rest
+    from: [config]
+    object: slurmrestd
+    class: scheduler.rest_as_root
+    weight: critical
+    says: the web interface of Slurm runs as root or as SlurmUser, so whoever reaches it starts programs as anybody
+    want: an account of its own without any right
+    fix: Run slurmrestd as an account that nothing else uses, and take SLURMRESTD_SECURITY=disable_user_check out of its unit.
+    breaks: Programs that use the web interface without a token of their own.
+    confirm: ps -C slurmrestd -o user,args
+    empty: na
+    tried: {on: Slurm 23.11.4, grade: real, date: 2026-12-25}
+    broken_by: {rest: ["nobody ", "root "]}
+    also:
+      - {what: it runs as SlurmUser, change: {rest: ["nobody ", "slurm "]}, want: fail}
+      - {what: it does not run here, change: {rest: ["nobody                           slurmrestd -a rest_auth/jwt 192.0.2.1:6820", ""]}, want: does not apply}
+  SLURM-VERSION:
+    each: config
+    object: Slurm
+    class: scheduler.old_release
+    weight: high
+    says: this release has known faults. People who may send jobs can crash nodes and get around checks, and an Operator can make himself Administrator
+    want: 26.05.4, 25.11.8, 25.05.9, or a later one
+    fix: Update slurmdbd first, then slurmctld, then the nodes. When your distribution repairs old numbers itself, compare with its own notice.
+    breaks: The accounting and the controller are away for some minutes. Jobs that run go on when the step is at most three releases (two before 24.11).
+    confirm: scontrol show config | grep SLURM_VERSION
+    refs: [https://lists.schedmd.com/mailman3/hyperkitty/list/slurm-users@lists.schedmd.com/thread/3YAYJNR6YFN6NLR3S5GVOI6BOTMEZUG5/]
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["= 25.11.8", "= 25.11.7"]}
+    also:
+      - {what: a release that nobody repairs any more, change: {config: ["= 25.11.8", "= 23.11.4"]}, want: fail}
+      - {what: a later release, change: {config: ["= 25.11.8", "= 26.11.0"]}, want: pass}
+  SLURM-ACCOUNTS-IGNORED:
+    each: partitions
+    from: [config]
+    object: "{PartitionName}"
+    class: scheduler.limit_without_effect
+    weight: high
+    says: the partition is meant for some accounts, but Slurm does not check who belongs to an account, so everybody may name one of them
+    want: AccountingStorageEnforce with associations
+    fix: Give everybody who may use the cluster an entry with sacctmgr, then set AccountingStorageEnforce=associations,limits,qos and restart slurmctld.
+    breaks: People without an entry can no longer send jobs.
+    confirm: scontrol show config | grep AccountingStorageEnforce
+    may_miss: [partitions.AllowAccounts, partitions.AllowQos, partitions.DenyAccounts, partitions.DenyQos]
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["= associations,limits,qos", "= none"]}
+  SLURM-EVERYBODY:
+    each: partitions
+    from: [config]
+    object: "{PartitionName}"
+    class: scheduler.everybody
+    weight: medium
+    says: every account of the directory may start programs on these computers, also people who may not sign in there
+    want: AllowGroups on the partition, or AccountingStorageEnforce with associations
+    fix: Name the groups in AllowGroups of the partition, then run scontrol reconfigure.
+    breaks: Jobs of everybody else in this partition.
+    confirm: scontrol --all show partition NAME
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["= associations,limits,qos", "= none"]}
+  SLURM-PRIVATE-JOBS:
+    each: config
+    object: PrivateData of slurmctld
+    class: scheduler.jobs_visible
+    weight: medium
+    says: everybody sees the jobs of the others, with their names, folders and commands, which tell about projects
+    want: PrivateData with jobs
+    fix: Set PrivateData=jobs,usage,reservations in slurm.conf, then run scontrol reconfigure.
+    breaks: People no longer see how long the queue in front of them is. Tools that count all jobs need an Operator account.
+    confirm: scontrol show config | grep PrivateData
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["= jobs,usage", "= usage"]}
+  SLURM-PRIVATE-HISTORY:
+    each: dbd
+    object: PrivateData of slurmdbd
+    class: scheduler.history_visible
+    weight: medium
+    says: everybody can read the old jobs of the others in the accounting, although it has a setting of its own for that
+    want: PrivateData with jobs in slurmdbd.conf too
+    fix: Set PrivateData=jobs,usage in slurmdbd.conf, then restart slurmdbd.
+    breaks: Reports about other people need an Operator or a coordinator.
+    confirm: sacctmgr show configuration | grep PrivateData
+    empty: na
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {dbd: ["PrivateData            = jobs,usage", "PrivateData            = none"]}
+  SLURM-ADOPT:
+    each: config
+    object: PrologFlags
+    class: scheduler.login_beside_jobs
+    weight: medium
+    says: the cluster is not prepared to tie an SSH login on a compute node to a job, so people may be on nodes where they have no job
+    want: PrologFlags with Contain, ProctrackType proctrack/cgroup, and on every node a line with pam_slurm_adopt.so in /etc/pam.d/sshd
+    fix: Set both, restart the daemons, then add the line for sshd on the nodes. This check sees the first half only.
+    breaks: People can no longer sign in to nodes without a job there. Administrators need an exception.
+    confirm: scontrol show config | grep -E 'PrologFlags|ProctrackType'; grep slurm /etc/pam.d/sshd
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["proctrack/cgroup", "proctrack/linuxproc"]}
+  SLURM-STORED-SECRETS:
+    each: config
+    object: AccountingStoreFlags
+    class: scheduler.stored_environment
+    weight: low
+    says: the accounting keeps the script or all variables of every job, and passwords and tokens stand there often
+    want: AccountingStoreFlags without job_env and job_script
+    fix: Take both out of AccountingStoreFlags and restart slurmctld. What is stored already goes away with the old jobs (PurgeJobAfter in slurmdbd.conf).
+    breaks: sacct can no longer show the script of an old job.
+    confirm: scontrol show config | grep AccountingStoreFlags
+    tried: {on: Slurm 25.11.8, grade: real, date: 2026-12-25}
+    broken_by: {config: ["AccountingStoreFlags    = (null)", "AccountingStoreFlags    = job_comment,job_env"]}

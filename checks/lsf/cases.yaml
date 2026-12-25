@@ -1,0 +1,134 @@
+# A healthy cluster in the form of IBM's documents for LSF 10.1, with invented names. Nothing here came from a running LSF.
+target: {name: login1}
+healthy:
+  identity: |
+    IBM Spectrum LSF Standard 10.1.0.15, Aug 22 2025
+    Copyright International Business Machines Corp. 1992, 2016.
+    US Government Users Restricted Rights - Use, duplication or disclosure restricted by GSA ADP Schedule Contract with IBM Corp.
+
+    My cluster name is farm
+    My master name is head1
+  config: |
+    MBD configuration at Fri Dec 25 10:27:52 2026
+
+        LSB_SHAREDIR=/opt/lsf/work
+        LSF_CONFDIR=/opt/lsf/conf
+        LSB_CONFDIR=/opt/lsf/conf/lsbatch
+        LSF_LOG_MASK=LOG_WARNING
+        LSF_SERVERDIR=/opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc
+        LSF_AUTH=eauth
+        LSF_RSH=ssh
+        LSF_DISABLE_LSRUN=Y
+        LSF_STRICT_CHECKING=ENHANCED
+  files: |
+    MBD configuration at Fri Dec 25 10:27:52 2026
+
+        LSB_SHAREDIR=/opt/lsf/work
+        LSF_CONFDIR=/opt/lsf/conf
+        LSB_CONFDIR=/opt/lsf/conf/lsbatch
+        LSF_LOG_MASK=LOG_WARNING
+        LSF_SERVERDIR=/opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc
+        LSF_AUTH=eauth
+        LSF_RSH=ssh
+        LSF_DISABLE_LSRUN=Y
+        LSF_STRICT_CHECKING=ENHANCED
+  queues: |
+
+    QUEUE: normal
+      -- For normal low priority jobs, running only if hosts are lightly loaded.  This is the default queue.
+
+    PARAMETERS/STATISTICS
+    PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV PJOBS
+     30    0  Open:Active       -    -    -    -     0     0     0     0     0    0     0
+    Interval for a host to accept two jobs is 0 seconds
+
+    SCHEDULING PARAMETERS
+               r15s   r1m  r15m   ut      pg    io   ls    it    tmp    swp    mem
+     loadSched   -     -     -     -       -     -    -     -     -      -      -
+     loadStop    -     -     -     -       -     -    -     -     -      -      -
+
+    USERS: chem/ jonas
+    HOSTS:  nodes/ fat01+2
+    ADMINISTRATORS:  dana
+    PRE_EXEC:  /opt/lsf/scripts/check.sh > /tmp/check.log 2>&1
+
+    -------------------------------------------------------------------------------
+
+    QUEUE: old
+      -- No description provided.
+
+    PARAMETERS/STATISTICS
+    PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV PJOBS
+     10    0  Closed:Inact      -    -    -    -     0     0     0     0     0    0     0
+
+    USERS: all
+    HOSTS:  all
+  scripts: |
+
+    QUEUE: normal
+      -- For normal low priority jobs, running only if hosts are lightly loaded.  This is the default queue.
+
+    PARAMETERS/STATISTICS
+    PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV PJOBS
+     30    0  Open:Active       -    -    -    -     0     0     0     0     0    0     0
+    Interval for a host to accept two jobs is 0 seconds
+
+    SCHEDULING PARAMETERS
+               r15s   r1m  r15m   ut      pg    io   ls    it    tmp    swp    mem
+     loadSched   -     -     -     -       -     -    -     -     -      -      -
+     loadStop    -     -     -     -       -     -    -     -     -      -      -
+
+    USERS: chem/ jonas
+    HOSTS:  nodes/ fat01+2
+    ADMINISTRATORS:  dana
+    PRE_EXEC:  /opt/lsf/scripts/check.sh > /tmp/check.log 2>&1
+
+    -------------------------------------------------------------------------------
+
+    QUEUE: old
+      -- No description provided.
+
+    PARAMETERS/STATISTICS
+    PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV PJOBS
+     10    0  Closed:Inact      -    -    -    -     0     0     0     0     0    0     0
+
+    USERS: all
+    HOSTS:  all
+  hosts: |
+    fat01
+    node01
+    node02
+  user_groups: |
+    GROUP_NAME    USERS
+    chem          mara oldboy
+  host_groups: |
+    GROUP_NAME    HOSTS
+    nodes         node01 node02
+  accounts: |
+    root:x:0:0:root:/root:/bin/bash
+    lsfadmin:x:2100:2100::/home/lsfadmin:/bin/bash
+    mara:x:2001:2001::/home/mara:/bin/bash
+    jonas:x:2002:2002::/home/jonas:/bin/bash
+    dana:x:2003:2003::/home/dana:/bin/bash
+    guest:x:2005:2005::/home/guest:/bin/bash
+  cluster_file:
+    /opt/lsf/conf: |
+      Administrators = lsfadmin
+      LSF_HOST_ADDR_RANGE = 10.20.*.*
+  params:
+    /opt/lsf/conf: "SECURE_JOB_INFO_LEVEL = 4"
+  sudoers: "LSF_EAUTH_KEY="
+  sudoers_file: "600 root 0 f /etc/lsf.sudoers"
+  stats:
+    /: "755 root 0 d /"
+    /opt: "755 root 0 d /opt"
+    /opt/lsf: "755 root 0 d /opt/lsf\n"
+    /opt/lsf/work: "755 lsfadmin 2100 d /opt/lsf/work"
+    /opt/lsf/conf: "755 lsfadmin 2100 d /opt/lsf/conf"
+    /opt/lsf/conf/lsf.conf: "644 lsfadmin 2100 f /opt/lsf/conf/lsf.conf"
+    /opt/lsf/conf/lsbatch: "755 lsfadmin 2100 d /opt/lsf/conf/lsbatch"
+    /opt/lsf/10.1: "755 root 0 d /opt/lsf/10.1"
+    /opt/lsf/10.1/linux3.10-glibc2.17-x86_64: "755 root 0 d /opt/lsf/10.1/linux3.10-glibc2.17-x86_64"
+    /opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc: "755 root 0 d /opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc"
+  script_stats:
+    /opt/lsf/scripts/check.sh: "755 root 0 f /opt/lsf/scripts/check.sh"
