@@ -37,30 +37,16 @@ def _is(value) -> bool:
 # ---- tables
 
 
-def doors(protocols, see) -> list[dict]:
-    """The services that the controller offers. The standard leaves out what a controller does not have; IPMI alone is asked for anyway."""
-    out = []
-    for name in ("IPMI", "Telnet", "HTTP", "VirtualMedia"):
-        found = protocols[name] if name == "IPMI" else protocols.maybe(name)
-        if found is not None:
-            out.append({"manager": protocols["asked_for.id"], "name": name, "on": _is(found["ProtocolEnabled"]), "port": found.maybe("Port")})
-    return out
-
-
-def _mapped(name: str, given) -> dict | None:
-    if not _is(given["ServiceEnabled"]):
-        return None
-    return {"name": name, "addresses": [address for address in given["ServiceAddresses"] if address], "ldap": name in DIRECTORIES.values(),
-            "base": next(iter(given.maybe("LDAPService.SearchSettings.BaseDistinguishedNames") or ()), "") or "",
-            "roles": [{"group": pair.maybe("RemoteGroup") or "", "user": pair.maybe("RemoteUser") or "", "role": pair["LocalRole"]} for pair in given.maybe("RemoteRoleMapping") or () if pair.maybe("RemoteGroup") or pair.maybe("RemoteUser")]}
+def _sources(service, see) -> list[tuple[str, bool, object]]:
+    """Where the controller asks for accounts that it does not have itself: name, whether it is an LDAP directory, and what is set. The
+    standard leaves out a kind that the controller does not know."""
+    found = [(title, True, given) for field, title in DIRECTORIES.items() if (given := service.maybe(field)) is not None]
+    found += [(f"{one['AccountProviderType']} {one['Id']}", False, one) for one in see.all("provider")]
+    return [one for one in found if _is(one[2]["ServiceEnabled"])]
 
 
 def directories(service, see) -> list[dict]:
-    """Where the controller asks for accounts that it does not have itself."""
-    out = [_mapped(title, service[field]) for field, title in DIRECTORIES.items() if service.maybe(field) is not None]
-    for provider in see.all("provider"):
-        out.append(_mapped(f"{provider['AccountProviderType']} {provider['Id']}", provider))
-    return [row for row in out if row]
+    return [{"name": name, "ldap": ldap, "addresses": [address for address in given["ServiceAddresses"] if address]} for name, ldap, given in _sources(service, see)]
 
 
 def _power(role: str, see) -> str:
@@ -82,14 +68,14 @@ def rulers(service, see) -> list[dict]:
     for account in see.all("account"):
         if account["UserName"] and _is(account["Enabled"]) and (how := _power(account["RoleId"], see)):
             out.append({"who": account["UserName"], "kind": "account", "local": True, "how": f"role {account['RoleId']}: {how}"})
-    for source in see.all("directories"):
-        for pair in source["roles"]:
-            how = _power(pair["role"], see)
-            who, kind = (_named(pair["group"]), "group") if pair["group"] else (_named(pair["user"]), "account")
-            if not how:
+    for name, _, given in _sources(service, see):
+        for pair in given["RemoteRoleMapping"]:
+            group, user = pair.maybe("RemoteGroup"), pair.maybe("RemoteUser")
+            if not (group or user) or not (how := _power(pair["LocalRole"], see)):
                 continue
-            everybody = kind == "group" and ("*" in who or is_everybody(who) or who.lower() == "everybody")
-            out.append({"who": who, "kind": "everyone" if everybody else kind, "local": False, "how": f"role {pair['role']} by {source['name']}: {how}"})
+            who = _named(group or user)
+            everybody = bool(group) and ("*" in who or is_everybody(who) or who.lower() == "everybody")
+            out.append({"who": who, "kind": "everyone" if everybody else "group" if group else "account", "local": False, "how": f"role {pair['LocalRole']} by {name}: {how}"})
     return out
 
 
@@ -98,9 +84,9 @@ def rulers(service, see) -> list[dict]:
 
 def fact_host(root, see) -> dict:
     names = {protocols.maybe(field) for protocols in see.some("protocols") for field in ("HostName", "FQDN")}
-    sources = see.all("directories")
-    asks = {directory(source["base"]) for source in sources if source["base"]}
-    return {"host": see.one("target")["name"], "names": sorted(name for name in names if name), "addresses": [], "own_accounts_only": not sources, **({"asks": sorted(asks)} if asks else {})}
+    service = see.one("service")
+    bases = [base for name, ldap, given in _sources(service, see) if ldap for base in given.maybe("LDAPService.SearchSettings.BaseDistinguishedNames") or () if base]
+    return {"host": see.one("target")["name"], "names": sorted(name for name in names if name), "addresses": [], "own_accounts_only": not _sources(service, see), **({"asks": sorted({directory(base) for base in bases})} if bases else {})}
 
 
 def fact_account(account, see) -> dict | None:
@@ -125,7 +111,7 @@ def fact_runs(root, see) -> list[dict]:
         if names:
             out.append({**here, "hosts": names})
         else:
-            out.append({**here, "gap": f"the controller does not know the name of the computer {system['Id']}. Write the controller next to its computer in targets.yaml"})
+            out.append({**here, "gap": f"the controller does not say the name or an address of the computer {system['Id']}, so it is not known whose disks its administrators reach"})
     return out
 
 
@@ -156,26 +142,27 @@ def rf_guessing(service, see) -> Judged:
     return Judged(0 < most <= 20, f"locks after {most} wrong passwords" if most > 0 else "never locks")
 
 
-def _door(door, name: str) -> Judged | None:
-    if door["name"] != name:
-        return None
-    return Judged(not door["on"], (f"on, port {door.maybe('port')}" if door.maybe("port") else "on") if door["on"] else "off")
+def _switch(protocols, name: str) -> Judged | None:
+    """The standard leaves out what a controller does not have."""
+    found = protocols.maybe(name)
+    return None if found is None else Judged(not _is(found["ProtocolEnabled"]), "on" if found["ProtocolEnabled"] else "off")
 
 
-def rf_ipmi(door, see) -> Judged | None:
-    return _door(door, "IPMI")
+def rf_ipmi(protocols, see) -> Judged:
+    on = _is(protocols["IPMI"]["ProtocolEnabled"])      # nearly every controller has it, so silence is no answer
+    return Judged(not on, "on" if on else "off")
 
 
-def rf_telnet(door, see) -> Judged | None:
-    return _door(door, "Telnet")
+def rf_telnet(protocols, see) -> Judged | None:
+    return _switch(protocols, "Telnet")
 
 
-def rf_http(door, see) -> Judged | None:
-    return _door(door, "HTTP")
+def rf_http(protocols, see) -> Judged | None:
+    return _switch(protocols, "HTTP")
 
 
-def rf_remote_disc(door, see) -> Judged | None:
-    return _door(door, "VirtualMedia")
+def rf_remote_disc(protocols, see) -> Judged | None:
+    return _switch(protocols, "VirtualMedia")
 
 
 def rf_snmp(protocols, see) -> Judged | None:

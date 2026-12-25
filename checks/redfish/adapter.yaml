@@ -44,12 +44,11 @@ ask:
   card:         {ask: "/redfish/v1/Systems/<system_of>/EthernetInterfaces/<item>", each: cards, most: 1000}
 
 tables:
-  doors:       {each: protocols}
   directories: {each: service, from: [provider]}
-  rulers:      {each: service, from: [account, role, directories]}
+  rulers:      {each: service, from: [account, role, provider]}
 
 facts:
-  host:    {each: root, from: [protocols, directories]}
+  host:    {each: root, from: [service, protocols, provider]}
   account: {each: account}
   admin:   {each: rulers}
   runs:    {each: root, from: [system, card]}
@@ -97,9 +96,8 @@ checks:
     tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
     broken_by: {service: ['"AccountLockoutThreshold": 5', '"AccountLockoutThreshold": 0']}
   RF-IPMI:
-    each: doors
-    may_miss: [protocols.Telnet, protocols.SNMP, protocols.HTTP, protocols.KVMIP, protocols.VirtualMedia]
-    object: "{manager}/ipmi"
+    each: protocols
+    object: "{asked_for.id}/ipmi"
     class: management.ipmi
     weight: high
     says: IPMI over the network is on. Its protocol hands a digest of any account's password to whoever asks, before a login, and the digest can be guessed at home (CVE-2013-4786). No update repairs that
@@ -110,9 +108,10 @@ checks:
     tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
     broken_by: {protocols: ['"IPMI": {"ProtocolEnabled": false', '"IPMI": {"ProtocolEnabled": true']}
   RF-TELNET:
-    each: doors
+    each: protocols
     empty: na
-    object: "{manager}/telnet"
+    may_miss: [protocols.Telnet]
+    object: "{asked_for.id}/telnet"
     class: transport.plain
     weight: high
     says: Telnet is on, so passwords of administrators cross the network readable
@@ -123,9 +122,10 @@ checks:
     tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
     broken_by: {protocols: ['"Telnet": {"ProtocolEnabled": false', '"Telnet": {"ProtocolEnabled": true']}
   RF-HTTP:
-    each: doors
+    each: protocols
     empty: na
-    object: "{manager}/http"
+    may_miss: [protocols.HTTP]
+    object: "{asked_for.id}/http"
     class: transport.plain
     weight: low
     says: the controller also answers without TLS. Many only send the browser on to HTTPS, but whoever stands in between can keep it from getting there
@@ -152,10 +152,11 @@ checks:
     also:
       - {what: SNMP is off altogether, change: {protocols: ['"SNMP": {"ProtocolEnabled": true, "EnableSNMPv1": false, "EnableSNMPv2c": false', '"SNMP": {"ProtocolEnabled": false, "EnableSNMPv1": true, "EnableSNMPv2c": true']}, want: pass}
   RF-REMOTE-DISC:
-    each: doors
+    each: protocols
     empty: na
+    may_miss: [protocols.VirtualMedia]
     depth: standard
-    object: "{manager}/virtual-media"
+    object: "{asked_for.id}/virtual-media"
     class: management.virtual_media
     weight: low
     says: whoever signs in may start the computer from a disc of their own and read its disks
@@ -180,11 +181,12 @@ checks:
     tried: {on: DMTF's mock-up public-rackmount1 and the source of OpenBMC, grade: example, date: 2026-12-25}
     broken_by: {service: ['"ldaps://dir1.corp.example:636"', '"ldap://dir1.corp.example:389"']}
     also:
-      - {what: a directory that is not in use, change: {service: ['"LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": true, "ServiceAddresses": ["ldaps://dir1.corp.example:636"]', '"LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": false, "ServiceAddresses": ["ldap://dir1.corp.example:389"]']}, want: does not apply}
+      - {what: a directory that is not in use, change: {service: ['"LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": true, "ServiceAddresses": ["ldaps://dir1.corp.example:636"]', '"LDAP": {"AccountProviderType": "LDAPService", "ServiceEnabled": false, "ServiceAddresses": ["ldap://dir1.corp.example:389"]']}, want: pass}
       - {what: an address that does not say how, change: {service: ['"ldaps://dir1.corp.example:636"', '"dir1.corp.example"']}, want: not proved}
   RF-DIRECTORY-EVERYBODY:
     each: rulers
     empty: na
+    may_miss: [service.LDAP, service.ActiveDirectory, role.OemPrivileges, service.LDAP.RemoteRoleMapping.RemoteGroup, service.LDAP.RemoteRoleMapping.RemoteUser, provider.RemoteRoleMapping.RemoteGroup, provider.RemoteRoleMapping.RemoteUser]
     object: "{who}"
     class: admin.everybody
     weight: critical

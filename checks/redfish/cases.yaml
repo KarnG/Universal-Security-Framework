@@ -40,13 +40,13 @@ healthy:
     BMC: |
       {"Name": "Certificate Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Managers/BMC/NetworkProtocol/HTTPS/Certificates/1"}]}
   certificate:
-    "BMC 1": |
+    "1": |
       {"@odata.type": "#Certificate.v1_8_1.Certificate", "Id": "1", "Name": "HTTPS Certificate", "CertificateType": "PEM", "Issuer": {"CommonName": "Lab Authority"}, "Subject": {"CommonName": "bmc7.corp.example"}, "ValidNotBefore": "2026-09-07T13:22:05Z", "ValidNotAfter": "2027-09-07T13:22:05Z", "KeyUsage": ["KeyEncipherment", "ServerAuthentication"]}
   logs:
     BMC: |
       {"Name": "Log Service Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Managers/BMC/LogServices/Log"}]}
   log:
-    "BMC Log": |
+    Log: |
       {"@odata.type": "#LogService.v1_6_0.LogService", "Id": "Log", "Name": "System Log Service", "MaxNumberOfRecords": 1000, "OverWritePolicy": "WrapsWhenFull", "ServiceEnabled": true, "Status": {"State": "Enabled", "Health": "OK"}, "Entries": {"@odata.id": "/redfish/v1/Managers/BMC/LogServices/Log/Entries"}}
   systems: |
     {"Name": "Computer System Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Systems/437XR1138R2"}]}
@@ -60,5 +60,5 @@ healthy:
     437XR1138R2: |
       {"Name": "Ethernet Interface Collection", "Members@odata.count": 1, "Members": [{"@odata.id": "/redfish/v1/Systems/437XR1138R2/EthernetInterfaces/12446A3B0411"}]}
   card:
-    "437XR1138R2 12446A3B0411": |
+    12446A3B0411: |
       {"@odata.type": "#EthernetInterface.v1_11_0.EthernetInterface", "Id": "12446A3B0411", "MACAddress": "12:44:6A:3B:04:11", "HostName": "files1", "FQDN": "files1.corp.example", "IPv4Addresses": [{"Address": "10.20.0.31", "SubnetMask": "255.255.255.0", "AddressOrigin": "Static", "Gateway": "10.20.0.1"}], "IPv6Addresses": [{"Address": "fe80::1ec1:deff:fe6f:1e24", "PrefixLength": 64, "AddressOrigin": "Static", "AddressState": "Preferred"}]}
