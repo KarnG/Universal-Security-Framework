@@ -106,6 +106,7 @@ checks:
     confirm: sshd -T -C user=root,host=probe,addr=192.0.2.1
     tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
     broken_by: {sshd: ["permitrootlogin without-password", "permitrootlogin yes"]}
+    never_pass: why                 # optional. The check can prove the fault only; without the fault it is not proved and asks the owner
     also:                           # further pairs, each differs from the healthy example in one place
       - {what: a match block, change: {sshd: ["...", "..."]}, want: fail}
 ```

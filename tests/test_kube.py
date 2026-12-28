@@ -105,6 +105,53 @@ def test_a_folder_of_the_node_may_be_a_mounted_one():
     assert names(office(pod, also=mounted)["people"]) == ["jonas"]
 
 
+CSI = '"csi":{"driver":"nfs.csi.k8s.io","volumeHandle":"nas1#projects/beta#","volumeAttributes":{"server":"nas1","share":"/projects/beta"}}'
+
+
+def _nodes(change: dict) -> list[dict]:
+    facts, _ = facts_of("kubernetes", change, {"name": "kube1"})
+    return [row for row in facts["runs"] if "beta" in row["system"] and row["hosts"]]
+
+
+@pytest.mark.parametrize("path,level,sure", [("/", "baseline", True), ("/etc/", "baseline", True), ("/", "restricted", False), ("/mnt/data", "restricted", None), ("/var/lib/rancher/k3s/storage/pvc-39526677-db52-4a30-9f14-f2ec1cc73bd3_beta_files", "restricted", None)])
+def test_who_starts_pods_gets_the_node_through_a_claim(path, level, sure):
+    """`baseline` stops a pod that names a folder of the node itself. It lets a claim through, whatever lies behind it."""
+    rows = [row for row in _nodes({"bindings": [STARTS], "volumes": [(CSI, f'"hostPath":{{"path":"{path}","type":""}}')], "namespaces": [(BETA, BETA.replace("baseline", level))]}) if "over NFS" not in row.get("gap", "")]
+    assert [("gap" not in row) for row in rows] == ([] if sure is None else [sure]), rows
+
+
+def test_a_program_in_a_running_pod_gets_the_node_through_a_claim():
+    change = {"bindings": [LOOKS], "roles": [EXEC], "volumes": [(CSI, '"hostPath":{"path":"/","type":""}')], "pods": [('"image":"registry.example/report:1.0"', '"image":"registry.example/report:1.0","securityContext":{"runAsUser":0}')]}
+    assert [(row["hosts"], "gap" in row) for row in _nodes(change)] == [(["node2"], False)]
+    assert _nodes({**change, "volumes": [(CSI, '"local":{"path":"/mnt/disks/ssd1"}')]}) == []
+
+
+def _judged(check: str, change: dict, spaces: str = "") -> str:
+    from usvaf import cases
+
+    adapter = load(CHECKS / "kubernetes")
+    texts = adapter.cases["healthy"]
+    for question, pair in change.items():
+        texts = cases.changed(texts, {question: pair})
+    if spaces:
+        texts = {name: raw.replace('"namespace":"beta"', f'"namespace":"{spaces}"').replace('"name":"beta"', f'"name":"{spaces}"') for name, raw in texts.items()}
+    functions = functions_of(adapter.source)
+    return cases.verdict(adapter, functions, check, cases.answers_of(adapter, functions, texts))
+
+
+STRONG = ('"name":"report","image"', '"name":"report","securityContext":{"privileged":true},"image"')
+OPENSHIFT = ('"name":"apps"', '"name":"config.openshift.io"')
+
+
+@pytest.mark.parametrize("space,more,want", [("cattle-mine", {}, "fail"), ("cattle-monitoring-system", {}, "pass"), ("openshift-mine", {}, "fail"), ("openshift-ingress", {"groups": OPENSHIFT}, "pass")])
+def test_a_name_that_only_begins_like_a_part_of_the_cluster_is_none(space, more, want):
+    assert _judged("K8S-POD-ROOT", {"pods": STRONG, **more}, space) == want
+
+
+def test_a_file_with_keys_that_nobody_can_read_is_a_question():
+    assert _judged("K8S-SECRETS-PLAIN", {}) == "not proved"
+
+
 def test_a_volume_that_does_not_say_where_it_lies_is_a_question():
     """Many makers of storage only write a number of their own. Nobody may take that for nothing."""
     maker = [('"csi":{"driver":"nfs.csi.k8s.io","volumeHandle":"nas1#projects/beta#","volumeAttributes":{"server":"nas1","share":"/projects/beta"}}', '"csi":{"driver":"csi.trident.netapp.io","volumeHandle":"pvc-1","volumeAttributes":{"protocol":"file"}}')]

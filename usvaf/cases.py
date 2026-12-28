@@ -110,7 +110,10 @@ def problems(adapter: Adapter, functions: dict) -> tuple[int, list[str]]:
         read: set[tuple[str, str, int, str, bool]] = set()
         got = verdict(adapter, functions, check, healthy, lambda *a: read.add(a))
         tried += 1
-        if got != PASS and not (got == NOT_APPLICABLE and item.get("empty") == "na"):
+        if item.get("never_pass"):      # it proves the fault only. What it can not see is a question to the owner
+            if got != NOT_PROVED:
+                wrong.append(f"{check}: may never pass, and the healthy example gives '{got}'")
+        elif got != PASS and not (got == NOT_APPLICABLE and item.get("empty") == "na"):
             wrong.append(f"{check}: the healthy example gives '{got}'")
         try:
             look("its planted fault", answers_of(adapter, functions, changed(adapter.cases["healthy"], item["broken_by"])), {FAIL})

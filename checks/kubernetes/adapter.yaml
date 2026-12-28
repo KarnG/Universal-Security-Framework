@@ -61,8 +61,8 @@ tables:
   api_servers: {each: pods}
   starts:      {each: version, from: [api_servers]}
   grants:      {each: version, from: [cluster_roles, roles, cluster_bindings, bindings]}
-  people:      {each: version, from: [grants, namespaces, pods, nodes, api_servers]}
-  workloads:   {each: version, from: [pods]}
+  people:      {each: version, from: [grants, namespaces, pods, nodes, api_servers, groups]}
+  workloads:   {each: version, from: [pods, volumes]}
   dashboards:  {each: workloads}
   carried:     {each: accounts, from: [pods, version, grants, namespaces]}
 
@@ -202,6 +202,7 @@ checks:
       - {what: only administrators start pods there, change: {namespaces: ['"pod-security.kubernetes.io/enforce":"baseline"', '"pod-security.kubernetes.io/enforce":"privileged"']}, want: pass}
   K8S-POD-ROOT:
     each: workloads
+    from: [groups]
     object: "{namespace}/{workload}"
     class: kubernetes.pod_root
     weight: high
@@ -215,8 +216,13 @@ checks:
     also:
       - {what: a folder of the node, change: {pods: ['"name":"files","persistentVolumeClaim":{"claimName":"files"}', '"name":"files","hostPath":{"path":"/srv","type":""}']}, want: fail}
       - {what: the processes of the node, change: {pods: ['"serviceAccountName":"report"', '"serviceAccountName":"report","hostPID":true']}, want: fail}
+      - {what: a claim for a volume that is the whole disk of the node, change: {volumes: ['"csi":{"driver":"nfs.csi.k8s.io","volumeHandle":"nas1#projects/beta#","volumeAttributes":{"server":"nas1","share":"/projects/beta"}}', '"hostPath":{"path":"/","type":""}']}, want: fail}
+      - {what: a claim for a folder that was made for it, change: {volumes: ['"csi":{"driver":"nfs.csi.k8s.io","volumeHandle":"nas1#projects/beta#","volumeAttributes":{"server":"nas1","share":"/projects/beta"}}', '"hostPath":{"path":"/var/lib/rancher/k3s/storage/pvc-39526677-db52-4a30-9f14-f2ec1cc73bd3_beta_files","type":"DirectoryOrCreate"}']}, want: pass}
+      - {what: a claim for a disk that is kept for data, change: {volumes: ['"csi":{"driver":"nfs.csi.k8s.io","volumeHandle":"nas1#projects/beta#","volumeAttributes":{"server":"nas1","share":"/projects/beta"}}', '"local":{"path":"/mnt/disks/ssd1"}']}, want: pass}
+      - {what: a Windows program that is a process of the node, change: {pods: ['"runAsUser":2001', '"windowsOptions":{"hostProcess":true},"runAsUser":2001']}, want: fail}
   K8S-TOKEN-UNUSED:
     each: carried
+    from: [groups]
     depth: standard
     empty: na
     object: "{namespace}/{name}"
@@ -263,6 +269,11 @@ checks:
       - {what: rules for outgoing connections only, change: {policies: ['"policyTypes":["Ingress"]', '"policyTypes":["Egress"]']}, want: fail}
       - {what: a rule for other pods, change: {policies: ['"podSelector":{}', '"podSelector":{"matchLabels":{"app":"other"}}']}, want: fail}
       - {what: a rule by an expression that fits all, change: {policies: ['"podSelector":{}', '"podSelector":{"matchExpressions":[{"key":"app","operator":"In","values":["web","report"]}]}']}, want: pass}
+      - {what: a rule that lets everybody in, change: {policies: ['"podSelector":{}', '"podSelector":{},"ingress":[{}]']}, want: fail}
+      - {what: a rule for the pods of all namespaces, change: {policies: ['"podSelector":{}', '"podSelector":{},"ingress":[{"from":[{"namespaceSelector":{}}]}]']}, want: fail}
+      - {what: a rule for all addresses, change: {policies: ['"podSelector":{}', '"podSelector":{},"ingress":[{"from":[{"ipBlock":{"cidr":"0.0.0.0/0"}}],"ports":[{"protocol":"TCP"}]}]']}, want: fail}
+      - {what: one port for everybody, change: {policies: ['"podSelector":{}', '"podSelector":{},"ingress":[{"ports":[{"protocol":"TCP","port":443}]}]']}, want: pass}
+      - {what: the pods of the same namespace, change: {policies: ['"podSelector":{}', '"podSelector":{},"ingress":[{"from":[{"podSelector":{}}]}]']}, want: pass}
       - {what: another product may have rules, change: {policies: ['"policyTypes":["Ingress"]', '"policyTypes":["Egress"]'], groups: ['"name":"apps"', '"name":"cilium.io"']}, want: not proved}
   K8S-OLD:
     each: version
@@ -314,12 +325,13 @@ checks:
     class: kubernetes.secrets_plain
     weight: medium
     says: whoever gets a copy of the database of the cluster, or of its backup, reads all passwords and keys in it
-    want: a file that says how secrets are encrypted
+    want: a file that says how secrets are encrypted, with a provider other than identity in the first place
     fix: Write an EncryptionConfiguration, name it with --encryption-provider-config on every control plane, then write all secrets again.
     breaks: Without the key file no backup of the cluster can be used, so keep a copy of it in another place.
     confirm: kubectl get pods -n kube-system -l component=kube-apiserver -o yaml
     tried: {on: Kubernetes 1.38.0, grade: real, date: 2026-12-25}
     broken_by: {pods: [',"--encryption-provider-config=/etc/kubernetes/enc/enc.yaml"', '']}
+    never_pass: the API does not show the file
     also:
       - {what: a server that nobody can look into, change: {pods: ['"kube-apiserver"', '"kube-other"']}, want: not proved}
   K8S-WEBHOOK-OPEN:
