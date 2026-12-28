@@ -27,6 +27,8 @@ approval + target ──> engine ──> gateway ──> target          the onl
 |---|---|
 | `usvaf/truth.py` | strict rows, one judged row, the verdict, the key of a finding, closed list of problem classes |
 | `usvaf/manifest.py` | loads and checks `adapter.yaml`: values, questions, tables, checks |
+| `usvaf/masking.py` | hides passwords in the text of commands; the judge uses it on everything that it says |
+| `usvaf/sudo.py` | what a command of a sudo rule is worth: root, every file, harmless, or a question |
 | `usvaf/readers.py` | raw answer to rows: `text`, `lines`, `keys`, `table`, `json`, `ldif` ... |
 | `usvaf/judging.py` | what runs in the judge process, and the side that talks to it |
 | `usvaf/cases.py` | derives test cases from one healthy example, self-test at every start |

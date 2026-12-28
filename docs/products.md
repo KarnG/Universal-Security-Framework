@@ -7,7 +7,7 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 
 `usvaf admin questions NAME` shows every line that is asked of a product.
 
-## Always on: 33 products, 434 checks
+## Always on: 33 products, 435 checks
 
 | Product | Name | Asked by | Class of the target | Checks | Real | Example |
 |---|---|---|---|---|---|---|
@@ -24,7 +24,7 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 | [Juniper Junos](#junos) | `junos` | a file that you collect | `junos`, `juniper` | 11 | 0 | 11 |
 | [Kubernetes](#kubernetes) | `kubernetes` | HTTPS | `kubernetes`, `k8s`, `k3s`, `rke2`, `rancher`, `openshift`, `okd`, `eks`, `aks`, `gke` | 17 | 17 | 0 |
 | [KVM with libvirt](#libvirt) | `libvirt` | SSH | `libvirt`, `kvm` | 5 | 5 | 0 |
-| [LDAP directory](#ldap) | `ldap` | LDAP | `ldap`, `openldap`, `389ds`, `oud`, `freeipa` | 9 | 9 | 0 |
+| [LDAP directory](#ldap) | `ldap` | LDAP | `ldap`, `openldap`, `389ds`, `oud`, `freeipa` | 10 | 10 | 0 |
 | [Linux](#linux) | `linux` | SSH | `linux`, `rhel`, `sles`, `ubuntu`, `debian` | 14 | 14 | 0 |
 | [Management controller (Redfish)](#redfish) | `redfish` | HTTPS | `redfish`, `bmc`, `idrac`, `ilo`, `openbmc` | 13 | 0 | 13 |
 | [MySQL and MariaDB](#mysql) | `mysql` | SSH | `mysql`, `mariadb` | 13 | 13 | 0 |

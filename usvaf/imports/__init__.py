@@ -19,6 +19,7 @@ from .. import policy
 from ..config import Config
 from ..evidence import OLD, open_file
 from ..judging import alone
+from ..masking import masked
 from ..truth import TO_CONFIRM, finding_key
 from ..util import UsvafError, iso, now, parse_time, plain, write_private
 
@@ -120,7 +121,7 @@ def _finding(one: dict) -> dict:
     if one["weight"] not in WEIGHTS:
         raise ValueError
     same = [[cls, plain(thing, 300)] for cls, thing in one["same"][:5] if CLASS.fullmatch(cls)]
-    return {**{key: plain(one[key], most) for key, most in (("id", 200), ("title", 300), ("object", 300), ("seen", 400), ("fix", 600), ("look", 300))}, "weight": one["weight"], "same": same}
+    return {**{key: plain(masked(str(one[key])), most) for key, most in (("id", 200), ("title", 300), ("object", 300), ("seen", 400), ("fix", 600), ("look", 300))}, "weight": one["weight"], "same": same}
 
 
 def _address(text: Any) -> str:

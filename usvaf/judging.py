@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .manifest import BUILT_IN, PLACES, PORTS, Adapter, Question, build, dig, fact_function, function_of
+from .masking import everywhere, masked
 from .readers import READERS, Odd, from_json
 from .truth import Judged, NotProved, Opinion, Row, See, Table
 from .util import Denied, UsvafError, plain
@@ -144,12 +145,12 @@ class Bench:
                     continue
                 if not isinstance(judged, Judged) or not isinstance(judged.good, bool):
                     raise TypeError("no opinion")
-                out.append(Opinion(thing, judged.good, plain(judged.seen, 400)))
+                out.append(Opinion(thing, judged.good, plain(masked(str(judged.seen)), 400)))
             except Exception as error:  # noqa: BLE001 - a check that stumbles has proven nothing
-                out.append(Opinion(thing, None, why=_why(name, error, number)))
+                out.append(Opinion(thing, None, why=masked(_why(name, error, number))))
         shown = item.get("empty")
         shown = isinstance(shown, dict) and bool(self.tables[shown["pass_if"]].rows) and not self.tables[shown["pass_if"]].gaps
-        return {"opinions": [[o.object, o.good, o.seen, o.why] for o in out], "gaps": [plain(gap, 300) for gap in table.gaps], "shown": shown}
+        return {"opinions": [[o.object, o.good, o.seen, o.why] for o in out], "gaps": [plain(masked(gap), 300) for gap in table.gaps], "shown": shown}
 
     def _facts(self, see: See) -> tuple[list, dict]:
         out, at = [], str(self.target.get("name", ""))
@@ -161,15 +162,15 @@ class Bench:
             gaps = list(source.gaps)
             for number, row in enumerate(source.rows):
                 try:
-                    out += [[table, {"at": at, **own, **made}] for made in _many(self.functions[fact_function(name)](row, see))]
+                    out += [[table, {"at": at, **own, **everywhere(made)}] for made in _many(self.functions[fact_function(name)](row, see))]
                 except Exception as error:  # noqa: BLE001
                     gaps.append(_why(name, error, number))
             # a computer is named in the gap, so that `reach` knows whom it is about
-            out += [[table, {**own, "at": at, "host": at, "system": at, "gap": plain(gap, 300)}] for gap in gaps]
+            out += [[table, {**own, "at": at, "host": at, "system": at, "gap": plain(masked(gap), 300)}] for gap in gaps]
         ways = {}
         for way, needs in self.adapter.ways.items():
             why = [self.tables[q].gaps[0] for q in needs if q not in self.left_out and self.tables[q].gaps] + [f"{q}: not asked" for q in needs if q in self.left_out]
-            ways[way] = plain(why[0], 300) if why else ""
+            ways[way] = plain(masked(why[0]), 300) if why else ""
         return out, ways
 
 
@@ -202,7 +203,7 @@ def _object(pattern: str, row: Row) -> str:
         before, _, rest = rest.partition("{")
         path, _, rest = rest.partition("}")
         value = Row(row._data, "").maybe(path)
-        out += before + ("?" if value is None or isinstance(value, (Row, list)) else plain(value, 200))
+        out += before + ("?" if value is None or isinstance(value, (Row, list)) else plain(masked(str(value)), 200))
     return out + rest
 
 
