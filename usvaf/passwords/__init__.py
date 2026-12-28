@@ -134,6 +134,14 @@ def allowed(config: Config, target: Target, attended: bool) -> Approval:
     return approval
 
 
+def _same(one: str, other: str) -> bool:
+    """One address can be written in many ways: 192.0.2.5 and ::ffff:192.0.2.5 are one computer."""
+    try:
+        return policy.inner(one) == policy.inner(other)
+    except ValueError:
+        return one == other
+
+
 class Ledger:
     """Counts the tries in the signed log and writes the next one there, before it is made."""
 
@@ -144,7 +152,7 @@ class Ledger:
         """Writes the try down and returns "", or returns which cap forbids it. Raises when the log cannot be read or written: then there is no try."""
         moment = now()
         rows = [row for row in self.log.since(moment - DAY) if row["event"] == EVENT]
-        here = [row for row in rows if row["target"] == target.name or row["address"] == address]
+        here = [row for row in rows if row["target"] == target.name or _same(row["address"], address)]
         name = account.lower()
         if sum(row["detail"]["account"].lower() == name for row in here) >= PER_ACCOUNT:
             return f"{PER_ACCOUNT} passwords were tried for {account} within 24 hours, more are never tried"
@@ -194,6 +202,7 @@ def _account(config: Config, target: Target, address: str, places: list[ways.Spo
             spot = _ready(address, target, places, pair, row)
             if row["state"] == ACCEPTED or not spot:
                 return ""
+            approval = allowed(config, target, attended)       # the look before took time, and somebody may have ended it meanwhile
             if why := ledger.take(target, address, approval, pair.account, spot, product.name):
                 row["state"], row["note"] = LEFT if not row["tried"] else UNCLEAR, why
                 return ""

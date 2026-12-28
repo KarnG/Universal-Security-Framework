@@ -105,7 +105,8 @@ def network(where: str, value: Any) -> Any:
 def _host(where: str, value: Any) -> str:
     text = str(value)
     try:
-        return str(ipaddress.ip_address(text))
+        ip = ipaddress.ip_address(text)
+        return str(getattr(ip, "ipv4_mapped", None) or ip)         # ::ffff:192.0.2.5 is 192.0.2.5
     except ValueError:
         if HOST.fullmatch(text) and not re.fullmatch(r"[\d.]+", text):
             return text.lower()
@@ -173,6 +174,7 @@ class Config:
     data: dict
     accepted: tuple[dict, ...]
     sets: tuple[str, ...] = ()
+    mark: tuple | None = None       # the state of approvals.yaml when it was read. When it changes, policy.py reads it again
 
 
 def folder(given: str | None = None) -> Path:
@@ -253,7 +255,12 @@ def _data(place: Path) -> dict:
         return {}
     rows = [str]
     one = lambda where, row: fields(where, row, {"id": NAME, "places": rows, "may": rows}, {"title": str, "owner": str, "seen": _options})  # noqa: E731
-    got = fields("data.yaml", load_yaml(place / "data.yaml") or {}, {}, {"data": [one], "administrators": rows, "none_here": rows})
+    said = lambda where, row: fields(where, row, {"question": str, "answer": bool, "by": str, "on": dt.datetime}, {})  # noqa: E731
+    got = fields("data.yaml", load_yaml(place / "data.yaml") or {}, {}, {"data": [one], "administrators": rows, "none_here": rows, "answers": [said]})
+    _once([row["id"] for row in got.get("data", ())], "data.yaml")
+    _once([row["question"] for row in got.get("answers", ())], "data.yaml")
+    if any(row["on"] > now() + dt.timedelta(days=1) for row in got.get("answers", ())):
+        raise Wrong("data.yaml", "an answer has a date in the future")
     return got
 
 
@@ -272,12 +279,27 @@ def _once(names: list[str], what: str) -> None:
         raise Wrong(what, f"{sorted(twice)[0]} stands there twice")
 
 
+def mark_of(place: Path) -> tuple:
+    try:
+        look = os.stat(place / "approvals.yaml")
+    except FileNotFoundError:
+        return ()
+    except OSError as error:
+        raise UsvafError("configuration", f"approvals.yaml: {type(error).__name__}") from None
+    return look.st_ino, look.st_mtime_ns, look.st_size
+
+
+def approvals_of(place: Path) -> tuple[Approval, ...]:
+    approvals = _entries(place, "approvals.yaml", "approvals", _approval)
+    _once([approval.id for approval in approvals], "approvals.yaml")
+    return tuple(approvals)
+
+
 def load(place: Path) -> Config:
     guard(place)
-    targets = _entries(place, "targets.yaml", "targets", _target)
-    approvals = _entries(place, "approvals.yaml", "approvals", _approval)
+    targets, mark = _entries(place, "targets.yaml", "targets", _target), mark_of(place)
+    approvals = approvals_of(place)
     _once([target.name for target in targets], "targets.yaml")
-    _once([approval.id for approval in approvals], "approvals.yaml")
     known = {target.name: target for target in targets}
     for target in targets:
         if target.via and (target.via not in known or known[target.via].via):
@@ -287,7 +309,7 @@ def load(place: Path) -> Config:
             raise Wrong("approvals.yaml", f"{approval.id} names {sorted(unknown)[0]}, which is not in targets.yaml")
     sets = _entries(place, "sets.yaml", "sets", _set)
     _once(sets, "sets.yaml")
-    return Config(place, known, tuple(approvals), _data(place), tuple(_entries(place, "accepted.yaml", "accepted", _risk)), tuple(sets))
+    return Config(place, known, approvals, _data(place), tuple(_entries(place, "accepted.yaml", "accepted", _risk)), tuple(sets), mark)
 
 
 def due(accepted: dict, moment: dt.datetime | None = None) -> bool:

@@ -4,14 +4,15 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from usvaf.reach.names import GIVEN, Question
+from usvaf.reach.names import GIVEN, Question, key_of
 from usvaf.reach.rights import READ
 from usvaf.reach.sources import KIND_WAY, Sources
 from usvaf.reach.tables import Row, Tables, declared, tidy
 from usvaf.reach.targets import Targets, under
-from usvaf.reach.walk import Walk
+from usvaf.reach.walk import Said, Walk
 
 GOOD_FOR = timedelta(days=7)
+ANSWER_HOLDS = timedelta(days=366)      # then the owner is asked again
 MOST_SHOWN, MOST_QUESTIONS, MOST_TRIED, LONGEST_PLAN, MOST_LOOSE = 12, 40, 400, 30, 50
 OF_THE_DATA = {"nfs", "smb", "snapshot", "copy", "storage_admin"}        # asked about the data's own servers, not about any computer
 BROUGHT_BY = {"nfs": {"export", "mount"}, "smb": {"share"}, "snapshot": {"volume", "copy"}, "copy": {"copy"}, "backup": {"copy", "runs"}, "storage_admin": {"admin", "runs"}, "client_root": {"becomes", "admin"},
@@ -43,6 +44,7 @@ class _Answer:
     def __init__(self, facts: dict[str, list[dict]], wanted: dict, moment: datetime):
         self.tables, self.moment = Tables(facts), moment
         self.data = [self._entry(d) for d in wanted.get("data") or ()]
+        self.answers = [{**row, "over": moment - row["on"] > ANSWER_HOLDS} for row in wanted.get("answers") or ()]
         self.none_here = frozenset(wanted.get("none_here") or ())
         for word in self.none_here - set(declared()["ways"]):
             self.tables.loose["unknown words"].add(f"none_here: {str(word)[:60]}")
@@ -153,7 +155,16 @@ class _Answer:
         ghosts = self.names.all & ~self.names.real
         used, perhaps = self.sources.logins.in_use()
         awake = self.names.awake
-        return Walk(steps, (awake & used, awake & perhaps | ghosts), [f"data:{d['id']}" for d in self.data], frozenset(silent - spoken), awake & ~used)
+        return Walk(steps, (awake & used, awake & perhaps | ghosts), [f"data:{d['id']}" for d in self.data], frozenset(silent - spoken), self._said(), awake & ~used)
+
+    def _said(self) -> Said:
+        texts = {word: frozenset(row["question"] for row in self.answers if row["answer"] is word and not row["over"]) for word in (True, False)}
+        return Said(texts[True] - texts[False], texts[False] - texts[True])
+
+    def _answered(self) -> list[dict]:
+        """The owner's answers, those too that changed nothing here: a question that nobody asks any more, or an answer that is too old."""
+        return [{"key": key_of(row["question"]), "question": row["question"], "answer": "yes" if row["answer"] else "no", "by": row["by"], "on": row["on"].date().isoformat(),
+                 "counts": not row["over"] and row["question"] in self.walk.came_up, "over": row["over"]} for row in self.answers]
 
     def result(self) -> dict:
         self.first = self.walk.first()
@@ -166,7 +177,7 @@ class _Answer:
         repairs = self._repairs()
         self._loose()
         return {"data": [self._one(d, repairs) for d in self.data], "repairs": [r for r, _ in repairs], "plan": self._plan([r for r, _ in repairs]),
-                "assumed": self._assumed(), "loose_ends": self._loose_ends()}
+                "answered": self._answered(), "assumed": self._assumed(), "loose_ends": self._loose_ends()}
 
     def _ways(self, order: dict, name: str, people: int) -> list[tuple[int, tuple[int, ...]]]:
         """Shortest ways, those of most people first. The same steps are told once."""
@@ -220,7 +231,7 @@ class _Answer:
             more = self._settled[question].get(f"data:{name}", 0) & ~self.reached[name][0] & self.maybe[name]
             told.append((more.bit_count(), who.bit_count(), question))
         told += [((self.maybe[name] & self.reached[name][0]).bit_count(),) * 2 + (q,) for q in self.who_is_listed[name] if self.maybe[name] & self.reached[name][0]]
-        return [{"question": q.text, "at": q.at, "settles": n} for n, _, q in sorted(told, key=lambda t: (-t[0], -t[1], t[2]))]
+        return [{"key": key_of(q.text), "question": q.text, "at": q.at, "settles": n, "plain": q.plain} for n, _, q in sorted(told, key=lambda t: (-t[0], -t[1], t[2]))]
 
     # ---- repairs ----
 

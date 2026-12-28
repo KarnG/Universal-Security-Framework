@@ -187,7 +187,7 @@ class Run:
         self._judge(target, adapter, part, outside.raw_answers(adapter, found), set())
 
     def _over(self, approval: Approval) -> Callable[[], bool]:
-        return lambda: policy.stopped(self.config) or now() >= approval.ends
+        return lambda: not policy.holds(self.config, approval)
 
     def _places(self, seen: Seen, adapter: Adapter, part: Part) -> None:
         """Goes into places that let everybody in, when the owner allowed that. A closed door stays closed."""

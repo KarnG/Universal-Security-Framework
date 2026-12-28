@@ -111,7 +111,8 @@ class Exports:
 
     def _pattern(self, client: str, server: str) -> tuple[int, int, list[Question], Question | None]:
         c, low = self.computers, client.lower()
-        unknown = Question(f"Do unknown computers get an address in {client}?", client, "client_root")
+        where = "get into your network" if low in EVERY_CLIENT else f"get an address in {client}"
+        unknown = Question(f"Can somebody connect an own computer and {where}? An NFS export trusts every computer {'that gets there' if low in EVERY_CLIENT else 'with such an address'}.", client, "client_root", True)
         if low in EVERY_CLIENT:
             return self._bits(c.order), 0, [], unknown
         try:
@@ -279,7 +280,7 @@ class Logins:
         if host in self.key_holes or (not rows and not self.keys_read(host)):
             open_, more = [*open_, Question(f"Which keys open accounts on {host}?", host, "sudo_keys")], self.names.all
         elif host in self.homes_from_afar:
-            open_, more = [*open_, Question(f"Can people put a key into their home before they sign in on {host}? The homes come from a server.", host, "sudo_keys")], self.names.all
+            open_, more = [*open_, Question(f"Can people put a key into their home before they sign in on {host}? The homes come from a server.", host, "sudo_keys", True)], self.names.all
         return Some(free & self.names.real, free | more, tuple(open_))
 
     def _users(self, host: str, patterns: list[str], look: Look) -> Some:

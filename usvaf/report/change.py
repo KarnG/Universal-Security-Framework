@@ -46,9 +46,13 @@ class Looked:
             return "the system was not part of that run"
         if there and here["at"] != there["at"]:
             return f"the name leads to another address now ({plain(here['at'], 100)}), so it can be another computer"
-        if DEPTHS.index(self.result["depth"]) < DEPTHS.index(other.result["depth"]):
-            return f"that run looked less deep ({self.result['depth']} instead of {other.result['depth']})"
+        mine, theirs = self.depth(name), other.depth(name)
+        if DEPTHS.index(mine) < DEPTHS.index(theirs):
+            return f"that run looked less deep ({mine} instead of {theirs})"
         return ""
+
+    def depth(self, name: str) -> str:
+        return self.targets.get(name, {}).get("depth") or self.result["depth"]
 
     def _over(self, target: str, adapter: str) -> str:
         return self.parts.get((target, adapter), {}).get("over", "")
@@ -102,6 +106,27 @@ def _sources(finding: dict) -> list[tuple[str, str]]:
     return [(finding["adapter"], finding["check"]), *(tuple(text.split(" ", 1)) for text in finding["also"] if " " in text)]
 
 
+def last_of_each(older: list[dict], new: dict) -> dict | None:
+    """One older result put together: each system of the new run as the last run saw it that asked the same of it. Oldest run first.
+
+    Runs are often about different systems. Compared with the run before alone, everything on the others would look new. None: nothing to compare with."""
+    chosen: dict[str, dict] = {}
+    for target in new["targets"]:
+        runs = [run for run in older if any(t["name"] == target["name"] for t in run["targets"])]
+        asked = {part["adapter"] for part in target["parts"] if part["state"] == "assessed"}
+        same = [run for run in runs if run["depth"] == new["depth"]]
+        whole = [run for run in same if asked <= {part["adapter"] for t in run["targets"] if t["name"] == target["name"] for part in t["parts"] if part["state"] == "assessed"}]
+        if found := whole or same or runs:
+            chosen[target["name"]] = found[-1]
+    if not chosen:
+        return None
+    names = {target["name"] for target in new["targets"]}
+    share = [(len(names & {t["name"] for t in run["targets"]}), run["depth"] == new["depth"], number) for number, run in enumerate(older)]
+    newest = max(chosen.values(), key=lambda run: run["began"])
+    return {**newest, "depth": new["depth"], "targets": [{**target, "depth": run["depth"], "run": run["run"]} for name, run in chosen.items() for target in run["targets"] if target["name"] == name],
+            "findings": [finding for name, run in chosen.items() for finding in run["findings"] if finding["target"] == name], "whole": older[max(share)[2]]}
+
+
 def compare(old: dict, new: dict) -> dict:
     """The older run first. Everything in here is text and numbers, ready for JSON."""
     if old["run"] == new["run"]:
@@ -123,7 +148,8 @@ def compare(old: dict, new: dict) -> dict:
     out["no_longer_proven"] = _lost(before, after)
     out["not_assessed"] = [name for name, target in after.targets.items() if not target["assessed"]]
     out["left_out"], out["added"] = sorted(set(before.targets) - set(after.targets)), sorted(set(after.targets) - set(before.targets))
-    out["reach"] = _reach(before, after)
+    out["since"] = {target["name"]: target["run"] for target in old["targets"] if "run" in target}
+    out["reach"] = _reach(Looked(old["whole"]) if "whole" in old else before, after)
     return out
 
 
@@ -224,7 +250,9 @@ HOW = {"should not": "should not", "administrator": "as an administrator", "allo
 
 
 def headline(changed: dict) -> str:
-    return (f"Compared with the run {changed['old']['run']}: {len(changed['opened'])} new, {len(changed['repaired'])} repaired, {len(changed['open'])} still there, "
+    runs = sorted(set(changed.get("since", {}).values()))
+    with_ = f"the last run of each system ({len(runs)} runs, the newest is {runs[-1]})" if len(runs) > 1 else f"the run {changed['old']['run']}"
+    return (f"Compared with {with_}: {len(changed['opened'])} new, {len(changed['repaired'])} repaired, {len(changed['open'])} still there, "
             f"{len(changed['unknown'])} unclear.")
 
 
@@ -241,6 +269,8 @@ def words(changed: dict, most: int = 20) -> list[str]:
     out = [headline(changed)]
     if changed["not_assessed"]:
         out.append(f"NOT ASSESSED now: {', '.join(changed['not_assessed'][:most])}. Nothing about them counts as repaired.")
+    if changed["added"]:
+        out.append(f"No older run to compare with: {', '.join(changed['added'][:most])}.")
     if changed["left_out"]:
         out.append(f"Not part of the newer run: {', '.join(changed['left_out'][:most])}. Nothing about them counts as repaired.")
     for data in changed["reach"]:

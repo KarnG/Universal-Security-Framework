@@ -157,8 +157,8 @@ class Sources:
         self.repairs.setdefault(key, {"text": text, "breaks": breaks, "system": system})
         return key
 
-    def ask(self, text: str, at: str, way: str = "") -> Gate:
-        return doubt(self.names, Question(text, at, way))
+    def ask(self, text: str, at: str, way: str = "", plain: bool = False) -> Gate:
+        return doubt(self.names, Question(text, at, way, plain))
 
     def people(self, realm: str, who: str, kind: str, repair: str = "", asleep: bool = False) -> Gate:
         """Everybody whom a row means, as long as the account is in use. sudo does not ask whether an account was switched off."""
@@ -414,7 +414,7 @@ class Sources:
                 continue
             for host in sorted({self.computers.find(r["at"]) for r in self.rows["account"] if self.names.realm(r["realm"]) == realm and r["at"]} & set(self.computers.order)):
                 self.give((f"root:{host}",), self._anybody(realm), "account_change", f"changes accounts of {realm} on its server", None,
-                          self.ask(f"Can root on {host} change accounts of {realm}?", host, "account_change"))
+                          self.ask(f"Can root on {host} change accounts of {realm}?", host, "account_change", True))
 
     # ---- keys and other secrets, services without a login ----
 

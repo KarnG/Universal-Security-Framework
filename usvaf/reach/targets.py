@@ -184,7 +184,7 @@ class Targets:
         volume = self._volume(place)
         seen = self.volumes[volume].get("snapshots_visible") if volume else None
         if seen is None:
-            return (self.s.ask(f"Can everybody see the snapshots of {volume or place}?", place.partition(":")[0], "snapshot"),)
+            return (self.s.ask(f"Can everybody see the snapshots of {volume or place}?", place.partition(":")[0], "snapshot", True),)
         key = self.s.repair(f"snapshots:{volume}", f"Hide the snapshots of {volume}, or delete those with the old rights", "People can no longer get an old file back by themselves.", volume.partition(":")[0])
         return (switch(key, Some(self.s.names.real, self.s.names.all) if seen else Some(0, 0)),)
 

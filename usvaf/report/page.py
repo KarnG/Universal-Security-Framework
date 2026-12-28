@@ -9,7 +9,7 @@ from ..leaks import homes
 from ..util import plain
 from .change import headline, people_lines
 from .standards import belongs
-from .words import counted, data_line, groups, not_assessed
+from .words import counted, data_line, groups, how_to_answer, not_assessed
 
 MOST_BOXES = 1000        # imports can bring tens of thousands, and no browser shows that many. The worst come first
 MOST_ROWS = 200
@@ -128,14 +128,21 @@ def _reach(result: dict) -> str:
         out.append(f"<div class='box {kind}'><h3>{t(data['title'])}</h3><p>{t(data_line(data))}</p>")
         if data["people"]:
             out.append(f"<p><b>Who:</b> {_some(data['people'])}</p>")
+        if data["possible"]:
+            out.append(f"<p><b>Perhaps:</b> {_some(data['possible'])}</p>")
+        if data.get("if_given"):
+            out.append(f"<p class=soft>Locked accounts, which nobody can sign in with today. They could reach it too, if somebody gives them a password or key: {_some(data['if_given'])}</p>")
         for number, way in enumerate(data["ways"]):
             out.append(f"<details{'' if number else ' open'}><summary>{t(counted(len(way['people']), 'person', 'people'))}: {t(', '.join(way['people'][:4]))}{' ...' if len(way['people']) > 4 else ''}, in {counted(len(way['steps']), 'step')}</summary><ol>"
                        + "".join(f"<li>{t(step['text'])}<br><span class=soft>seen: <code>{t(step['seen'], 400)}</code>{' at ' + t(step['at']) if step['at'] else ''}{', asked: <code>' + t(step['asked'], 300) + '</code>' if step['asked'] else ''}</span></li>" for step in way["steps"]) + "</ol></details>")
         if data["questions"]:
-            out.append("<details><summary>Answers that are missing</summary><ul>" + "".join(f"<li>{t(q['question'])}</li>" for q in data["questions"][:15]) + "</ul></details>")
+            out.append("<details><summary>Answers that are missing</summary><ul>" + "".join(f"<li>{t(q['question'])}<span class=soft>{t(how_to_answer(q))}</span></li>" for q in data["questions"][:15]) + "</ul></details>")
         if data["administrators"]:
             out.append(f"<p class=soft>Administrators who can reach it too: {_some(data['administrators'])}</p>")
         out.append("</div>")
+    if reach.get("answered"):
+        out.append("<div class=box><h3>Answered by you</h3><ul>" + "".join(f"<li>{t(row['question'])} <b>{t(row['answer'])}</b> <span class=soft>answered by {t(row['by'])} on {t(row['on'])}{'' if row['counts'] else ', older than a year, so it does not count any more' if row['over'] else ', nothing in this run asks for it'}</span></li>" for row in reach["answered"])
+                   + "</ul><p class=soft>We take these answers as they are. Nobody checked them.</p></div>")
     if reach["plan"]:
         out.append("<div class=box><h3>Repairs that close the ways, best first</h3><ol>" + "".join(f"<li>{t(r['text'])} <span class=soft>({counted(r['left'], 'person', 'people')} left after it)</span></li>" for r in reach["plan"]) + "</ol></div>")
     return "".join(out)

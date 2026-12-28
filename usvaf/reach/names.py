@@ -5,6 +5,7 @@ and who may be in there because something was not read.
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 from collections import defaultdict
 from collections.abc import Iterable
@@ -23,6 +24,7 @@ class Question(NamedTuple):
     text: str
     at: str
     way: str = ""
+    plain: bool = False         # the owner can answer it with yes or no, and yes lets people through
 
 
 class Look(NamedTuple):
@@ -50,6 +52,11 @@ class Person:
 NOW = Look()
 GIVEN = "given:password"    # in `Look.off`: as if somebody gave a password or a key to the accounts that have none
 ANY = "any directory"      # where a system looks up a name when nobody read which directory it asks
+
+
+def key_of(question: str) -> str:
+    """A short name for a question, to answer it with. The same question has the same one in every run."""
+    return hashlib.sha256(question.encode("utf-8", "replace")).hexdigest()[:8]
 
 
 def leave(group: Group) -> str:
@@ -559,7 +566,7 @@ class Names:
             sure, perhaps = self.uses(host)
             known = [self._join(b for n, b in self.account[d].items() if n not in own) & ~self.asleep[d] for d in sure]
             more = [self._join(b for n, b in self.account[d].items() if n not in own) for d in perhaps]
-            open_ = [Question(f"Does {host} know the accounts of {d}?", host) for d in perhaps]
+            open_ = [Question(f"Does {host} know the accounts of {d}?", host, "", True) for d in perhaps]
             more += [self._strangers.get(r, 0) for r in self.order(f"host:{host}")] + [self._numbers]
             if f"host:{host}" in self._strangers:
                 open_.append(Question(f"Which accounts exist only on {host}?", host))

@@ -27,19 +27,30 @@ class Step:
     some: int | None = None     # accounts that a person may borrow here: one of them must pass every gate
 
 
-def crosses(step: Step, look: Look, guess: bool, known: frozenset = frozenset(), quiet: frozenset = frozenset()) -> int:
+@dataclass(frozen=True)
+class Said:
+    """What the owner answered. `yes` lets through who was only possible, `no` closes this way."""
+    yes: frozenset = frozenset()
+    no: frozenset = frozenset()
+
+
+def crosses(step: Step, look: Look, guess: bool, known: frozenset = frozenset(), quiet: frozenset = frozenset(), said: Said = Said()) -> int:
     """The people who may take this step, if they have what it needs. Questions of a `quiet` kind were never asked:
     the answer says so in one place, and nobody becomes "possible" through them."""
     out = -1 if step.some is None else step.some
     for gate in step.gates:
         part = gate.under(look)
-        heard = guess and not (part.open and all(q.way in quiet for q in part.open))
-        out &= part.maybe if heard or (known and part.open and known.issuperset(part.open)) else part.sure
+        open_ = [q for q in part.open if q.text not in said.no]
+        if part.open and not open_:
+            out &= part.sure
+            continue
+        heard = guess and not (open_ and all(q.way in quiet for q in open_))
+        out &= part.maybe if heard or (open_ and all(q in known or q.text in said.yes for q in open_)) else part.sure
     return out if step.some is None else -1 if out else 0
 
 
-def doubts(step: Step) -> set[Question]:
-    return {q for gate in step.gates if gate.now.maybe & ~gate.now.sure for q in gate.now.open}
+def doubts(step: Step, said: Said = Said()) -> set[Question]:
+    return {q for gate in step.gates if gate.now.maybe & ~gate.now.sure for q in gate.now.open if q.text not in said.yes and q.text not in said.no}
 
 
 @dataclass
@@ -49,10 +60,12 @@ class Walk:
     start: tuple[int, int]
     goals: list[str]
     quiet: frozenset = frozenset()
+    said: Said = Said()
     locked: int = 0             # accounts without a password and without a key: they only start when somebody gives them one
     have: tuple[dict[str, int], dict[str, int]] = field(init=False)
 
     def __post_init__(self) -> None:
+        self.came_up = {q.text for step in self.steps for q in doubts(step)}
         self._index()
         whole = self._forward(NOW, True)
         wider = self._forward(Look(off=frozenset({GIVEN})), True) if GIVEN in self.by_repair else whole      # what only locked accounts would use has to stay
@@ -65,14 +78,14 @@ class Walk:
         self.gave: dict[str, list[int]] = defaultdict(list)
         self.by_repair: dict[str, list[int]] = defaultdict(list)
         self.by_question: dict[Question, list[int]] = defaultdict(list)
-        self.wide = [(crosses(s, NOW, False), crosses(s, NOW, True, quiet=self.quiet)) for s in self.steps]
+        self.wide = [(crosses(s, NOW, False, said=self.said), crosses(s, NOW, True, quiet=self.quiet, said=self.said)) for s in self.steps]
         for i, step in enumerate(self.steps):
             self.gave[step.gives].append(i)
             for need in set(step.needs):
                 self.uses[need].append(i)
             for repair in {r for g in step.gates for r in g.repairs}:
                 self.by_repair[repair].append(i)
-            for question in doubts(step):
+            for question in doubts(step, self.said):
                 self.by_question[question].append(i)
 
     def _useful(self, whole: dict[str, int]) -> list[Step]:
@@ -90,7 +103,7 @@ class Walk:
     def _forward(self, look: Look, guess: bool, only: set[str] | None = None, known: frozenset = frozenset()) -> dict[str, int]:
         """state -> all who can get there, each alone. With `only`, the other states keep what they have today."""
         special = {i for r in look.off for i in self.by_repair.get(r, ())} | {i for q in known for i in self.by_question.get(q, ())}
-        wide = {i: crosses(self.steps[i], look, guess, known, self.quiet) for i in special}
+        wide = {i: crosses(self.steps[i], look, guess, known, self.quiet, self.said) for i in special}
         if only is None:
             have, todo = {EVERYBODY: self.start[guess] | (self.locked if GIVEN in look.off else 0)}, [EVERYBODY]
         else:
@@ -143,7 +156,7 @@ class Walk:
         """state -> (step, people who get there with it first). Round by round, so the first way is a shortest one."""
         look = Look(off=frozenset(repairs))
         touched = {i for r in look.off for i in self.by_repair.get(r, ())}
-        wide = [crosses(self.steps[i], look, False) if i in touched else self.wide[i][0] for i in range(len(self.steps))]
+        wide = [crosses(self.steps[i], look, False, said=self.said) if i in touched else self.wide[i][0] for i in range(len(self.steps))]
         have, order, news = {EVERYBODY: self.start[0]}, defaultdict(list), [EVERYBODY]
         while news:
             more: dict[str, int] = {}
@@ -182,7 +195,7 @@ class Walk:
                     who &= self.have[1].get(need, 0)
                 if not who:
                     continue
-                for question in doubts(step):
+                for question in doubts(step, self.said):
                     found[question] |= who
                 new = [n for n in step.needs if n not in seen]
                 seen.update(new)
