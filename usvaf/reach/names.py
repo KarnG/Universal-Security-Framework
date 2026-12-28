@@ -324,6 +324,7 @@ class Names:
         self._cache: dict = {}
         self._accounts()
         self.realms = {r for r in self.account}
+        self.cut = {self.realm(r["realm"]) for r in tables.gaps["account"] if r.get("realm") and not r.get("name")}        # lists of accounts that ended too early
         self.dirs = sorted({self.realm(r["realm"]) for t in ("account", "group", "member") for r in (*tables.rows[t], *tables.gaps[t])
                             if r.get("realm") and not r["realm"].startswith("host:")})
         self._groups()
@@ -392,6 +393,10 @@ class Names:
     def stranger(self, realm: str) -> int:
         """Stands for the accounts of a list that was not read, or not read to its end."""
         return self.ghost(realm, "", f"accounts of {realm} that were not read")
+
+    def strangers(self, realm: str) -> int:
+        """The accounts that a computer or directory may know beyond those that were read."""
+        return self._join(self._strangers.get(r, 0) for r in self.order(realm))
 
     def ghost(self, realm: str, name: str, label: str = "", uid: int | None = None) -> int:
         key = ("ghost", realm, name, uid)
@@ -495,7 +500,9 @@ class Names:
         for r in self.order(realm):
             if name in self.account.get(r, ()):
                 return self.account[r][name]
-        return self.ghost(realm, name, uid=0 if name == "root" else None) if not self.sealed else 0
+        uid = 0 if name == "root" else None
+        realm = next((r for r in self.order(realm) if r in self.cut and name != "root"), realm)        # most likely it is one of those missing in this list, and the same everywhere
+        return self.ghost(realm, name, uid=uid) if not self.sealed else self._cache.get(("ghost", realm, name, uid), 0)
 
     @property
     def all(self) -> int:
@@ -516,6 +523,7 @@ class Names:
         self._strangers = {k[1]: b for k, b in ghosts.items() if k[3] is None}
         self._numbers = self._join(b for k, b in ghosts.items() if k[3] is not None)
         self.ghosts = sum(1 << i for i, p in enumerate(self.people) if p.ghost)
+        self.no_primary |= self._join(b for k, b in self._cache.items() if k[0] == "ghost" and k[1] in self.cut and k[3] is None)      # they have some first group
         self.real = self.all & ~self.ghosts
         self.no_number = sum(1 << i for i, p in enumerate(self.people) if p.uid is None)
         self.awake = sum(1 << i for i, p in enumerate(self.people) if not p.asleep and not p.ghost and not (p.uid == 0 and p.name == "root"))
@@ -636,7 +644,7 @@ class Names:
             if not parts:
                 open_.append(Question(f"Who is in the group with the number {gid}? No group with this number was read.", realm))
             sure = first | self._join(p.sure for p in parts)
-            maybe = self.all if open_ else sure | self._join(p.maybe for p in parts) | self.no_primary
+            maybe = self.all if open_ else sure | self._join(p.maybe for p in parts) | self.no_primary | (self.ghosts if str(gid) in changed else 0)
             if self.no_primary & ~sure and not open_:
                 open_.append(Question("Which first group do accounts have whose group number was not read?", realm))
             self._cache[key] = Some(sure & self.real, maybe, tuple(open_))

@@ -290,7 +290,7 @@ class Logins:
         for pattern in patterns:
             name, at, origin = pattern.partition("@")
             bits = self._like(host, name)
-            maybe |= bits
+            maybe |= bits | (self.names.strangers(f"host:{host}") if {"*", "?"} & set(name) else 0)        # a pattern may fit a name that was not read
             if at:
                 open_.append(Question(f"Who signs in on {host} from {origin[:60]}?", host))
             else:

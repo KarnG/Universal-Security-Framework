@@ -37,6 +37,29 @@ def test_accounts_of_which_nobody_knows_whether_they_are_locked(seed):
         assert said["questions"] or not said["possible"], "somebody is possible, and nobody says why"
 
 
+@pytest.mark.parametrize("seed", [251, 553, 718, 944, 1118, 1157, 1164, 1343, 1577, 1624, *range(40)])
+def test_a_list_of_accounts_that_ends_too_early_never_ends_in_nobody(seed):
+    """Whoever is missing in the list may have any first group, may fit a pattern of sshd, and may be named elsewhere, by an administration page for example."""
+    world = company.some_world(seed)
+    truth, facts = company.truth(world), company.facts(world)
+    for row in facts["account"]:
+        if not row["realm"].startswith("dir:"):
+            continue
+        gap = {"realm": row["realm"], "at": "practice", "asked": "a question", "gap": "The answer ended too early."}
+        told = answer({**facts, "account": [gap if one is row else one for one in facts["account"]]}, company.wanted(world), MOMENT)
+        for data, said in zip(world.data, told["data"], strict=True):
+            assert said["verdict"] != "none found" or said["asked"] < 14 or said["unread"] or not truth[data["id"]] - company.on_list(world, data), row["name"]
+
+
+@pytest.mark.parametrize("seed", range(150))
+def test_something_that_nobody_could_read(seed):
+    world = company.some_world(seed)
+    truth = company.truth(world)
+    facts, gone = company.take_away(company.facts(world), random.Random(seed))
+    for data, said in zip(world.data, answer(facts, company.wanted(world), MOMENT)["data"], strict=True):
+        assert said["verdict"] != "none found" or said["asked"] < 14 or said["unread"] or not truth[data["id"]] - company.on_list(world, data), gone
+
+
 def test_the_invented_companies_have_locked_accounts_that_matter():
     worlds = [company.some_world(seed) for seed in range(60)]
     assert sum(any(company.if_given(w).values()) for w in worlds) > 10 and sum(company.truth(w) != company.truth(replace(w, locked=set())) for w in worlds) > 10
