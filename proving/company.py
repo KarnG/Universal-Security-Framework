@@ -75,6 +75,7 @@ class World:
     accounts: dict[str, tuple[int, int]] = field(default_factory=dict)       # directory: name -> uid, gid
     disabled: set[str] = field(default_factory=set)
     noshell: set[str] = field(default_factory=set)
+    locked: set[tuple[str, str]] = field(default_factory=set)                # accounts that no password opens: computer ("" for the directory), name
     groups: dict[str, tuple[int, list[str], list[str]]] = field(default_factory=dict)      # name -> gid, people, inner groups
     hosts: dict[str, Host] = field(default_factory=dict)
     windows: dict[str, WindowsServer] = field(default_factory=dict)
@@ -101,14 +102,14 @@ def facts(w: World) -> dict[str, list[dict]]:
     f: dict[str, list[dict]] = {name: [] for name in ("host account group member netgroup ssh_rule gate key_login becomes job volume export mount rights share copy secret open admin "
                                                       "runs may_change asked access").split()}
     for name, (uid, gid) in w.accounts.items():
-        f["account"].append({"realm": DIRECTORY, "name": name, "uid": uid, "gid": gid, "sid": f"S-1-5-21-7-{uid}", "active": name not in w.disabled, "person": True, "shell": name not in w.noshell})
+        f["account"].append({"realm": DIRECTORY, "name": name, "uid": uid, "gid": gid, "sid": f"S-1-5-21-7-{uid}", "active": name not in w.disabled, "person": True, "shell": name not in w.noshell, **_password(w, "", name)})
     for name, (gid, people, inner) in w.groups.items():
         f["group"].append({"realm": DIRECTORY, "name": name, "gid": gid, "sid": f"S-1-5-21-8-{gid}"})
         f["member"] += [{"realm": DIRECTORY, "group": name, "who": p, "kind": "account"} for p in people] + [{"realm": DIRECTORY, "group": name, "who": g, "kind": "group"} for g in inner]
     for name, (hosts, inner) in w.netgroups.items():
         f["netgroup"] += [{"realm": DIRECTORY, "netgroup": name, "host": h} for h in hosts] + [{"realm": DIRECTORY, "netgroup": name, "inner": n} for n in inner]
     for h in w.hosts.values():
-        _host_facts(f, h)
+        _host_facts(f, h, w)
     f["job"] = [{"scheduler": s, "queue": q, "who": who, "groups": groups, "everyone": everyone, "hosts": hosts} for s, q, who, groups, everyone, hosts in w.queues]
     f["volume"] += [{"place": p, "export": e, "snapshots_visible": s, "encrypted": c} for p, (e, s, c) in w.volumes.items()]
     f["export"] = [{"server": s, "export": e, "order": i + 1, "clients": r.clients, "read": r.read, "write": [], "root": r.root} for (s, e), rules in w.exports.items() for i, r in enumerate(rules)]
@@ -143,10 +144,14 @@ def _windows_facts(f: dict, one: WindowsServer) -> None:
     f["access"] += [{"place": p, "order": i, "allow": e.allow, "sid": e.sid, "read": e.read, "write": False, "enter": e.read, "files": e.files, "inherited": e.inherited} for p, rows in one.folders.items() for i, e in enumerate(rows, 1)]
 
 
-def _host_facts(f: dict, h: Host) -> None:
+def _password(w: World, home: str, name: str) -> dict:
+    return {"password": "no"} if (home, name) in w.locked else {}
+
+
+def _host_facts(f: dict, h: Host, w: World) -> None:
     realm = f"host:{h.name}"
     f["host"].append({"host": h.name, "names": [f"{h.name}.corp.example"], "addresses": [h.address], "serves_files": h.server})
-    f["account"] += [{"realm": realm, "name": n, "uid": uid, "gid": gid, "person": n != "root", "shell": True} for n, (uid, gid) in h.local.items()]
+    f["account"] += [{"realm": realm, "name": n, "uid": uid, "gid": gid, "person": n != "root", "shell": True, **_password(w, h.name, n)} for n, (uid, gid) in h.local.items()]
     f["group"] += [{"realm": realm, "name": n, "gid": gid} for n, (gid, _) in h.groups.items()]
     f["member"] += [{"realm": realm, "group": n, "who": p, "kind": "account"} for n, (_, people) in h.groups.items() for p in people]
     f["ssh_rule"].append({"host": h.name, "password": h.password, "key": h.key, "root": h.root, **{k: h.lists.get(k) for k in ("allow_users", "deny_users", "allow_groups", "deny_groups")}})
@@ -166,6 +171,11 @@ def _there(w: World, way: str) -> bool:
 
 def wanted(w: World) -> dict:
     return {"data": w.data, "administrators": w.administrators, "none_here": []}
+
+
+def forget_locks(f: dict[str, list[dict]], r: random.Random) -> dict[str, list[dict]]:
+    """The same company, but of some accounts nobody could read whether they are locked."""
+    return {**f, "account": [{**row, "password": "unknown"} if r.random() < 0.4 else row for row in f["account"]]}
 
 
 GONE_QUIETLY = ["rights", "ssh_rule", "volume", "export", "host"]      # tables where the other facts show that a row is missing
@@ -217,7 +227,7 @@ class Play:
         for kind in ("password", "home", "key", "rules", "root", "disk", "holds", "session", "file", "edit"):
             self.has.setdefault(kind, set())
         self.has["session"] = set()
-        self.has["password"].add((home, person))
+        self.has["password"] |= {(realm, name) for realm, name in entries(w, person, home) if (realm, name) not in w.locked and (realm or self.alive(name))}
         self.has["own"] = {(home, person)}
 
     def get(self, kind: str, thing) -> None:
@@ -302,8 +312,8 @@ class Play:
 
     def sign_in(self) -> None:
         for h in self.w.hosts.values():
-            for realm, name in list(self.has["password"]):
-                if self.same(h, realm, name) and self.lets_in(h, name, "password"):
+            for name in {name for _, name in self.has["password"]}:
+                if self.knows(h, name) and self.lets_in(h, name, "password"):
                     self.enter(h, name, True)
             for realm, name in list(self.has["home"]):
                 if self.same(h, realm, name) and self.lets_in(h, name, "key"):
@@ -311,7 +321,11 @@ class Play:
             for account, print_, origin, command in h.keys:
                 mine = self.same(h, *next(iter(self.has["own"]))) and account == self.person
                 if (print_ in self.has["key"] or mine) and not command and self.entry(h, account) and self.lets_in(h, account, "key") and self.near(origin):
-                    self.enter(h, account, mine)
+                    self.enter(h, account, self.knows(h, account))
+
+    def knows(self, h: Host, name: str) -> bool:
+        """A password that this person knows and that this computer accepts for the name: from its own files, or from the directory."""
+        return any((realm, name) in self.has["password"] and self.same(h, realm, name) for realm in (h.name, ""))
 
     def near(self, origin: list[str] | None) -> bool:
         """from="..." in authorized_keys: is there a shell on a computer with such an address?"""
@@ -334,7 +348,7 @@ class Play:
                 if to == "root":
                     self.get("root", h.name)
                 elif self.entry(h, to):
-                    self.enter(h, to, (self.entry(h, to)[2], to) in self.has["password"])
+                    self.enter(h, to, self.knows(h, to))
 
     def submit(self) -> None:
         for scheduler, _, who, groups, everyone, hosts in self.w.queues:
@@ -344,7 +358,7 @@ class Play:
                 for h in (self.w.hosts[x] for x in hosts):
                     if not self.awake(h, name) or not (everyone or name in who or self.group_names(h, name) & set(groups)):
                         continue
-                    password = any(n == name and self.same(h, r, n) for r, n in self.has["password"])
+                    password = self.knows(h, name)
                     if password or as_anybody or any(s.name == name and s.host in cluster and self.entry(h, name)[0] == s.uid for s in self.has["session"]):
                         self.enter(h, name, password)
 
@@ -523,7 +537,7 @@ class Play:
             entries = [(who, kind, allow) for s, n, p, who, kind, allow in self.w.shares if (s, n, p) == (server, share, top)]
             for realm, name in self.has["password"]:
                 h = self.w.hosts[server]
-                if not self.awake(h, name) or not self.same(h, realm, name):
+                if not self.awake(h, name) or realm not in ("", server) or not self.same(h, realm, name):
                     continue
                 hits = [allow for who, kind, allow in entries if kind == "everyone" or (who == name if kind == "account" else who in self.group_names(h, name))]
                 if hits and all(hits) and any(self.walks(p, self.entry(h, name)[0], self.gids(h, name), last if p[-1] == place else 1) for p in self.paths(top, place, source)):
@@ -537,7 +551,8 @@ class Play:
             if print_:
                 self.get("key", print_)
             if opens and opens.startswith("account:"):
-                self.get("password", ("", opens[8:]))
+                if ("", opens[8:]) not in self.w.locked:      # a password that was written down before the account was locked
+                    self.get("password", ("", opens[8:]))
             elif opens:
                 self.get("rules", opens[7:])
 
@@ -603,14 +618,44 @@ def _edited(w: World, person: str, joined: frozenset, number: tuple | None) -> W
     return replace(w, groups=groups, accounts={**w.accounts, person: number or w.accounts[person]})
 
 
-def truth(w: World) -> dict[str, set[str]]:
+def truth(w: World, only: str = "") -> dict[str, set[str]]:
     """data -> everybody who can reach it, by the names that the answer uses."""
     out: dict[str, set[str]] = {d["id"]: set() for d in w.data}
     for label, name, home in people(w):
+        if only and label != only or not begins(w, name, home):
+            continue
         plays = play(w, name, home)
         for d in w.data:
             if any(p.reads(place) for p in plays for place in d["places"]):
                 out[d["id"]].add(label)
+    return out
+
+
+def entries(w: World, name: str, home: str) -> list[tuple[str, str]]:
+    """Every list that holds this account: the same name with the same number."""
+    uid = w.hosts[home].local[name][0] if home else w.accounts.get(name, (None,))[0]
+    return [(h.name, name) for h in w.hosts.values() if name in h.local and h.local[name][0] == uid] + ([("", name)] if name in w.accounts and w.accounts[name][0] == uid else [])
+
+
+def begins(w: World, name: str, home: str) -> bool:
+    """Does anybody use this account at all? With a password that opens it somewhere, or with a key."""
+    mine = entries(w, name, home)
+    with_password = any(e not in w.locked and (e[0] or name not in w.disabled) for e in mine)
+    p = Play(w, "", "")
+    return with_password or any(account == name and not command and p.same(h, home, name) for h in w.hosts.values() for account, _, _, command in h.keys)
+
+
+def if_given(w: World) -> dict[str, set[str]]:
+    """data -> the locked accounts that could reach it, if somebody gave this one account a password and a key."""
+    out: dict[str, set[str]] = {d["id"]: set() for d in w.data}
+    now, nobody = truth(w), Play(w, "", "")
+    for label, name, home in people(w):
+        mine = {e for e in entries(w, name, home) if e in w.locked}
+        if mine:
+            shut = [n for n, h in w.hosts.items() if nobody.same(h, home, name) and not any(e not in w.locked and (e[0] == n or not e[0] and name not in w.disabled) for e in entries(w, name, home))]
+            hosts = {n: replace(h, keys=[*h.keys, (name, f"SHA256:new {name}", None, None)]) if n in shut else h for n, h in w.hosts.items()}
+            for d, who in truth(replace(w, locked=w.locked - mine, hosts=hosts), label).items():
+                out[d] |= who - now[d]
     return out
 
 
@@ -663,9 +708,16 @@ def some_world(seed: int) -> World:
     _some_storage(r, w)
     _some_systems(r, w)
     _some_windows(random.Random(seed + 1_000_000), w)
+    _some_locks(random.Random(seed + 2_000_000), w)
     for d in w.data:
         d["may"] = [f"group:{r.choice(GROUPS)}"] + ([f"account:{r.choice(list(w.accounts))}"] if r.random() < 0.5 else [])
     return w
+
+
+def _some_locks(r: random.Random, w: World) -> None:
+    """In two of three companies some accounts are locked: in the directory, in the files of a computer, or in both."""
+    if r.random() < 0.67:
+        w.locked = {("", n) for n in w.accounts if r.random() < 0.25} | {(h.name, n) for h in w.hosts.values() for n in h.local if n != "root" and r.random() < 0.5}
 
 
 def _some_host(r: random.Random, w: World, name: str, i: int) -> Host:

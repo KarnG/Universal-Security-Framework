@@ -21,6 +21,9 @@ ask:
   accounts:  {ask: getent passwd, as: passwd}
   groups:    {ask: getent group, as: group}
   passwords: {ask: passwd -S -a, as: words, root: true}
+  password:  {ask: "passwd -S <user>", as: words, root: true, each: accounts, where: login, most: 300}      # Red Hat's passwd does not know -a
+  pam:       {ask: "grep -rhsE '^[[:space:]]*-?auth[[:space:]]' /etc/pam.d", as: lines}
+  company:   {ask: "find /etc -maxdepth 3 -path /etc/krb5.keytab -o -path '/etc/sssd/*.conf'", as: lines, root: true}
   sshd:      {ask: sshd -T, as: keys, root: true}
   matches:   {ask: "grep -rhiEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*match[[:space:]]' /etc/ssh", as: match_lines, root: true, none_if: 1}
   sshd_user: {ask: "sshd -T -C user=<user>,host=probe.invalid,addr=192.0.2.1", as: keys, root: true, each: accounts, where: login, most: 300}
@@ -37,11 +40,11 @@ ask:
 
 facts:
   host:           {each: name, from: [addresses, exports, lookup]}
-  account:        {each: accounts, from: [passwords, keys, keys2]}
+  account:        {each: accounts, from: [passwords, password, pam, company, keys, keys2]}
   group:          {each: groups}
   member:         {each: groups}
-  ssh_rule:       {each: sshd, from: [matches, lookup]}
-  ssh_rule.user:  {each: sshd_user, from: [matches]}
+  ssh_rule:       {each: sshd, from: [matches, lookup, company]}
+  ssh_rule.user:  {each: sshd_user, from: [matches, company]}
   key_login:      {each: keys, from: [sshd]}
   key_login.two:  {each: keys2, from: [sshd]}
   becomes:        {each: sudoers, from: [name, addresses, groups, lookup]}

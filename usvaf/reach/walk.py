@@ -8,7 +8,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from usvaf.reach.names import NOW, Look, Question
+from usvaf.reach.names import GIVEN, NOW, Look, Question
 from usvaf.reach.rights import Gate
 from usvaf.reach.tables import Row
 
@@ -49,12 +49,14 @@ class Walk:
     start: tuple[int, int]
     goals: list[str]
     quiet: frozenset = frozenset()
+    locked: int = 0             # accounts without a password and without a key: they only start when somebody gives them one
     have: tuple[dict[str, int], dict[str, int]] = field(init=False)
 
     def __post_init__(self) -> None:
         self._index()
         whole = self._forward(NOW, True)
-        self.steps = self._useful(whole)
+        wider = self._forward(Look(off=frozenset({GIVEN})), True) if GIVEN in self.by_repair else whole      # what only locked accounts would use has to stay
+        self.steps = self._useful(wider)
         self._index()
         self.have = self._forward(NOW, False), {s: b for s, b in whole.items() if s in self.gave or s == EVERYBODY}
 
@@ -75,10 +77,10 @@ class Walk:
 
     def _useful(self, whole: dict[str, int]) -> list[Step]:
         """Leave out what nobody can use and what leads to no goal. It changes no answer and saves time."""
-        wanted, todo, keep = set(self.goals), list(self.goals), set()
+        wanted, todo, keep, given = set(self.goals), list(self.goals), set(), set(self.by_repair.get(GIVEN, ()))
         while todo:
             for i in self.gave.get(todo.pop(), ()):
-                if all(whole.get(n) for n in self.steps[i].needs) and self.wide[i][1]:
+                if all(whole.get(n) for n in self.steps[i].needs) and (self.wide[i][1] or i in given):
                     keep.add(i)
                     new = [n for n in self.steps[i].needs if n not in wanted]
                     wanted.update(new)
@@ -90,7 +92,7 @@ class Walk:
         special = {i for r in look.off for i in self.by_repair.get(r, ())} | {i for q in known for i in self.by_question.get(q, ())}
         wide = {i: crosses(self.steps[i], look, guess, known, self.quiet) for i in special}
         if only is None:
-            have, todo = {EVERYBODY: self.start[guess]}, [EVERYBODY]
+            have, todo = {EVERYBODY: self.start[guess] | (self.locked if GIVEN in look.off else 0)}, [EVERYBODY]
         else:
             have = {s: b for s, b in self.have[guess].items() if s not in only}
             todo = [s for s in {n for state in only for i in self.gave[state] for n in self.steps[i].needs} if s in have]
@@ -128,6 +130,10 @@ class Walk:
         """Who gets where after these repairs. Only what lies behind them is walked again."""
         off = frozenset(repairs)
         return self._forward(Look(off=off), guess, self._behind(i for r in off for i in self.by_repair.get(r, ())))
+
+    def if_given(self) -> dict[str, int]:
+        """Who gets where when somebody gives a password or a key to the accounts that have none."""
+        return self._forward(Look(off=frozenset({GIVEN})), False)
 
     def if_bad(self, question: Question) -> dict[str, int]:
         """Who gets where when the answer to one open question is a bad one."""

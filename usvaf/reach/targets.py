@@ -440,14 +440,14 @@ class Targets:
                 rows = [*rows, *(row for (name, below), more in lists.items() for row in more if name == share and not row["allow"] and row.get("over") and below != top and under(spot.place, below))]
                 entry = self._entry(server, share, rows)
                 self.join.offer(Offer("", (entry, *gates, *spot.gates), spot.goal, spot.way or "smb", f"opens {spot.place} through the {'rights on the bucket' if rows[0].get('over') else 'share'} {share} of {server}", facts,
-                                      password=True, numbers=self._all(numbers, (entry, *spot.gates)) if numbers else None))
+                                      password=True, own=f"host:{server}", numbers=self._all(numbers, (entry, *spot.gates)) if numbers else None))
         for row in self.s.gaps["share"]:
             place = self.s.computers.place(row["place"]) if row.get("place") else ""
             if self.s.computers.find(row.get("server") or server) != server or place and not self._chain(spot, place):
                 continue
             whose = (self.s.people(self.s._realm("share", row), row["who"], row["kind"]),) if row.get("who") and row.get("kind") else ()       # a gap that names somebody says nothing about the others
             what = f"the {'bucket' if row.get('over') else 'share'} {row['share']}" if row.get("share") else f"the shares of {server}"
-            self.join.offer(Offer("", (*whose, self.s.ask(f"Who may open {what}? {row['gap']}", server, "smb")), spot.goal, "smb", f"opens {what}", (row,), password=bool(whose)))
+            self.join.offer(Offer("", (*whose, self.s.ask(f"Who may open {what}? {row['gap']}", server, "smb")), spot.goal, "smb", f"opens {what}", (row,), password=bool(whose), own=f"host:{server}" if whose else ""))
 
     def _entry(self, server: str, share: str, rows: list[Row]) -> Gate:
         """An entry that denies wins over every entry that allows."""

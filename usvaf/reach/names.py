@@ -48,6 +48,7 @@ class Person:
 
 
 NOW = Look()
+GIVEN = "given:password"    # in `Look.off`: as if somebody gave a password or a key to the accounts that have none
 ANY = "any directory"      # where a system looks up a name when nobody read which directory it asks
 
 
@@ -303,6 +304,7 @@ class Names:
         self.no_primary = 0
         self.asleep: dict[str, int] = defaultdict(int)                    # realm -> accounts that are switched off there
         self.no_shell: dict[str, int] = defaultdict(int)
+        self.password: dict[str, dict[str, int]] = {word: defaultdict(int) for word in ("yes", "no", "unknown")}      # what is known about it -> realm -> accounts
         self.sid: dict[str, tuple[str, str, str]] = {}                    # sid -> kind, realm, name
         self.builtin: dict[tuple[str, str], str] = {}                     # realm, sid -> the name of a group that every Windows has
         self.gids: dict[Group, set[int]] = defaultdict(set)
@@ -354,6 +356,8 @@ class Names:
             person.asleep &= asleep
             self.asleep[realm] |= bit if asleep else 0
             self.no_shell[realm] |= bit if row.get("shell") is False else 0
+            word = str(row.get("password") or "yes").lower()
+            self.password[word if word in self.password else "unknown"][realm] |= 0 if row.get("active") is False else bit
             self.account[realm][name] = self.account[realm].get(name, 0) | bit
             if row.get("gid") is not None:
                 self.primary[realm, row["gid"]] |= bit
@@ -566,6 +570,19 @@ class Names:
     def without_shell(self, host: str) -> int:
         own = f"host:{host}"
         return self.no_shell[own] | self._join(self.no_shell[d] for d in self.order(own)[1:]) & ~self.local(host)
+
+    def with_password(self, realm: str) -> Some:
+        """Everybody, but without the accounts of this realm that no password opens. One place that takes the password of an account is enough."""
+        key = ("password", realm)
+        if key not in self._cache:
+            perhaps = self.uses(realm[5:])[1] if realm.startswith("host:") else ()          # directories of which nobody knows whether this computer asks them
+            yes, no, unknown = (self._join(self.password[word][r] for r in self.order(realm) if r not in perhaps) for word in ("yes", "no", "unknown"))
+            unknown = (unknown | no & self._join(self.password[word][r] for r in perhaps for word in ("yes", "unknown"))) & ~yes
+            shut = no & ~yes & ~unknown
+            some = self.list(unknown)
+            open_ = (Question(f"Can these accounts of {realm.partition(':')[2] or realm} sign in with a password, or are they locked? It was not read: {', '.join(some[:5])}{' ...' if len(some) > 5 else ''}", realm.partition(":")[2] or realm),) if some else ()
+            self._cache[key] = Some(self.real & ~shut & ~unknown, self.all & ~shut, open_)
+        return self._cache[key]
 
     def in_use(self, realm: str) -> int:
         """Accounts that a service can let in which asks this realm, or any directory."""

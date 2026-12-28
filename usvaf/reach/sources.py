@@ -243,7 +243,7 @@ class Sources:
             gives: str | Hat = f"root:{host}"
             if row["as"] not in ROOT:
                 gives = self._session(self.names.who(f"host:{host}", row["as"]), host)
-            self.join.offer(Offer(host, (who,), gives, "sudo_keys", f"becomes {row['as']} on {host} through the rule \"{row['rule'][:80]}\"", (row,), password=row["password"]))
+            self.join.offer(Offer(host, (who,), gives, "sudo_keys", f"becomes {row['as']} on {host} through the rule \"{row['rule'][:80]}\"", (row,), password=row["password"], own=f"host:{host}" if row["password"] else ""))
         for row in self.gaps["becomes"]:
             for host in [self.computers.find(row["host"])] if row.get("host") else self.computers.order:
                 self._perhaps_root(host, row["gap"])
@@ -286,7 +286,7 @@ class Sources:
             key = self.repair(f"admin:{system}:{row['kind']}:{row['who']}", f"Take the {row['kind']} {row['who']} off the administrators of {system}", f"{row['who']} can no longer look after {system}.", system)
             second = {True: switch("", Some(0, 0)), False: None}.get(row.get("second_factor"), self.ask(f"Does {system} ask administrators for a second factor?", system, way))
             who = self.people(self._realm("admin", row), row["who"], row["kind"], key)
-            self.join.offer(Offer("", (who,), f"ctl:{system}", way, f"administers {system} ({row['how'][:80]})", (row,), password=True, second=second))
+            self.join.offer(Offer("", (who,), f"ctl:{system}", way, f"administers {system} ({row['how'][:80]})", (row,), password=True, own=self._realm("admin", row), second=second))
         for row in self.gaps["admin"]:
             if row.get("system"):
                 system = self.computers.find(row["system"])
@@ -365,7 +365,7 @@ class Sources:
 
         def give(gives: str | Hat, *more: Gate) -> None:
             only_mine = mine and gives in ("number:own", f"join:{realm}/*")
-            self.join.offer(Offer("", (who, *more), gives, "account_change", text, (row,), password=True, mine=only_mine))
+            self.join.offer(Offer("", (who, *more), gives, "account_change", text, (row,), password=True, own=realm, mine=only_mine))
         whom = 0 if name in ("*", "self") else self.names.who(realm, name)
         if what == "group":
             self._regroup(realm, name, give)
@@ -469,7 +469,7 @@ class Sources:
             self.give((f"file:{place}",), f"key:{row['fingerprint']}", "sudo_keys", say, row, gate)
         opens = row.get("opens") or ""
         if opens.startswith("account:"):
-            self.give((f"file:{place}",), Hat(f"password of {opens[8:]}", self._opened(opens), "password"), "sudo_keys", say, row, gate)
+            self.give((f"file:{place}",), Hat(f"password of {opens[8:]}", self._opened(opens), "password", "", self._still_opens(opens)), "sudo_keys", say, row, gate)
         elif opens.startswith("system:"):
             self.give((f"file:{place}",), f"ctl:{self.computers.find(opens[7:])}", "sudo_keys", say, row, gate)
         elif not row.get("fingerprint"):
@@ -478,6 +478,11 @@ class Sources:
     def _opened(self, opens: str) -> int:
         name, _, host = opens.partition(":")[2].partition(" at ")
         return self.names.who(f"host:{self.computers.find(host)}" if host else ANY, name)
+
+    def _still_opens(self, opens: str) -> tuple[Gate, ...]:
+        """A password that somebody wrote down opens nothing once the account is locked."""
+        host = opens.partition(" at ")[2]
+        return (Gate(lambda look: self.names.with_password(f"host:{self.computers.find(host)}" if host else ANY)),) if self.logins.locked else ()
 
     def _open(self) -> None:
         for row in self.rows["open"]:

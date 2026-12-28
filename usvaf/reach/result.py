@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from usvaf.reach.names import Question
+from usvaf.reach.names import GIVEN, Question
 from usvaf.reach.rights import READ
 from usvaf.reach.sources import KIND_WAY, Sources
 from usvaf.reach.tables import Row, Tables, declared, tidy
@@ -151,13 +151,17 @@ class _Answer:
         silent = {way for way in declared()["ways"] if all(kinds[way] != "asked" for kinds in self.kinds.values())}
         spoken = {w for (w, _), state in self.sources.asked.items() if state == "asked"} - self.none_here
         ghosts = self.names.all & ~self.names.real
-        return Walk(steps, (self.names.awake, self.names.awake | ghosts), [f"data:{d['id']}" for d in self.data], frozenset(silent - spoken))
+        used, perhaps = self.sources.logins.in_use()
+        awake = self.names.awake
+        return Walk(steps, (awake & used, awake & perhaps | ghosts), [f"data:{d['id']}" for d in self.data], frozenset(silent - spoken), awake & ~used)
 
     def result(self) -> dict:
         self.first = self.walk.first()
         self.reached = {d["id"]: (self.walk.have[0].get(f"data:{d['id']}", 0), self.walk.have[1].get(f"data:{d['id']}", 0)) for d in self.data}
         self.outside = {n: sure & ~self.excused[n] for n, (sure, _) in self.reached.items()}
         self.maybe = {n: maybe & ~self.outside[n] & ~self.allowed[n] & ~self.admins for n, (_, maybe) in self.reached.items()}
+        given = self.walk.if_given() if self.names.password["no"] else {}
+        self.locked = {n: given.get(f"data:{n}", 0) & ~sure & ~self.excused[n] & ~self.maybe[n] & ~self.allowed[n] & ~self.admins for n, (sure, _) in self.reached.items()}
         self.ways = {d["id"]: self._ways(self.first, d["id"], self.outside[d["id"]]) for d in self.data}
         repairs = self._repairs()
         self._loose()
@@ -176,10 +180,14 @@ class _Answer:
         sure, maybe = self.reached[name]
         allowed, outside, possible = self.allowed[name], self.outside[name], self.maybe[name]
         open_ = self.walk.open_questions(f"data:{name}", possible) if possible else {}
+        for realm, bits in self.names.password["unknown"].items() if possible else ():
+            open_ |= {q: bits & possible for q in self.names.with_password(realm).open if bits & possible and q not in open_}
+        if possible and not open_ and not self.who_is_listed[name]:        # accounts of a list that nobody has read, and nothing else is in doubt
+            open_ = {Question(f"Who has these accounts: {', '.join(self.names.list(possible)[:3])}? They were not read.", ""): possible}
         kinds = self.kinds[name] | {q.way: "not asked" for q in open_ if q.way and self.kinds[name][q.way] == "asked"}
         seen = data["seen"]
         return {"id": name, "title": data["title"], "owner": data["owner"], "verdict": "open" if outside else "possible" if possible else "none found",
-                "people": self.names.list(outside), "possible": self.names.list(possible),
+                "people": self.names.list(outside), "possible": self.names.list(possible), "if_given": self.names.list(self.locked[name]),
                 "ways": [self._way(name, who, steps, repairs) for who, steps in self.ways[name][:MOST_SHOWN]],
                 "unread": [place for place in data["places"] if self._unread(place)],
                 "kinds": kinds, "asked": sum(state != "not asked" for state in kinds.values()), "questions": self._questions(name, open_),

@@ -27,6 +27,18 @@ healthy:
     root L 2026-12-19 0 99999 7 -1
     mara L 2026-12-25 0 99999 7 -1
     jonas P 2026-12-25 0 99999 7 -1
+  password:
+    root: "root L 2026-12-19 0 99999 7 -1"
+    mara: "mara L 2026-12-25 0 99999 7 -1"
+    jonas: "jonas P 2026-12-25 0 99999 7 -1"
+  pam: |
+    auth	required			pam_permit.so
+    auth	[success=1 default=ignore]	pam_unix.so nullok
+    auth	requisite			pam_deny.so
+    auth       optional   pam_faildelay.so  delay=3000000
+    auth       requisite  pam_nologin.so
+    auth       sufficient pam_rootok.so
+  company: ""
   sshd: |
     port 22
     permitrootlogin without-password

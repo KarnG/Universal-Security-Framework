@@ -186,6 +186,9 @@ def _own_only(see) -> bool:
     return all(set(re.sub(r"\[[^]]*\]", " ", lookup[what]).split()) <= {"files", "compat", "systemd", "db", "altfiles"} for what in ("passwd", "group"))
 
 
+USUAL_KEYS = {".ssh/authorized_keys", ".ssh/authorized_keys2", "%h/.ssh/authorized_keys", "%h/.ssh/authorized_keys2"}
+
+
 def fact_host(row, see) -> dict:
     addresses = [part["local"] for card in see.some("addresses") for part in card["addr_info"] if part["scope"] == "global"]
     name = row["w0"]
@@ -205,9 +208,45 @@ def _unused(name: str, see) -> bool:
         return False
 
 
+# PAM modules that ask nobody outside this computer
+OWN_MODULES = {f"pam_{name}.so" for name in "unix permit deny nologin env rootok faildelay faillock tally tally2 shells listfile group wheel securetty succeed_if usertype localuser cap access time limits "
+               "sepermit selinux loginuid lastlog mail motd umask pwquality warn debug issue gnome_keyring kwallet5 ecryptfs".split()}
+
+
+def _asks_outside(see) -> bool:
+    """Whether a sign-in may ask a service of the company, which then knows a password for an account that is locked here."""
+    try:
+        modules = {word.rsplit("/", 1)[-1] for row in see.all("pam") for word in row["line"].partition("#")[0].split() if word.endswith(".so")}
+        if not modules & {"pam_unix.so"}:
+            return True
+        strange = modules - OWN_MODULES
+        return bool(strange - {"pam_sss.so"}) or bool(strange) and any(row["line"].startswith("/etc/sssd/") for row in see.all("company"))      # sssd without a file of settings knows nobody
+    except NotProved:
+        return True
+
+
+def _password(name: str, see) -> str:
+    """Does a password open this account? Locked here and nobody else to ask: no."""
+    try:
+        told = [words for words in see.all("passwords") if words["w0"] == name]
+    except NotProved:
+        try:
+            told = see.part("password", name, **{"asked_for.name": name})
+        except NotProved:
+            return "unknown"
+    if len(told) != 1 or told[0]["w1"] not in ("P", "PS", "NP", "L", "LK"):
+        return "unknown"
+    if told[0].maybe("w2") is None:      # without a date it stands in no list of passwords here. The directory has it, and there people have passwords
+        return "unknown" if _own_only(see) else "yes"
+    if told[0]["w1"] not in ("L", "LK"):
+        return "yes"
+    return "unknown" if _asks_outside(see) else "no"
+
+
 def fact_account(row, see) -> dict:
     person = row["login"] and (1000 <= row["uid"] < 60000 or row["uid"] > 65535)
-    return {"realm": _here(see), "name": row["name"], "uid": row["uid"], "gid": row["gid"], "person": person, "shell": row["login"], "active": None if person or not _unused(row["name"], see) else False}
+    return {"realm": _here(see), "name": row["name"], "uid": row["uid"], "gid": row["gid"], "person": person, "shell": row["login"], "active": None if person or not _unused(row["name"], see) else False,
+            "password": _password(row["name"], see)}
 
 
 def fact_group(row, see) -> dict:
@@ -235,6 +274,21 @@ def _passwords(row) -> bool:
     return any(way in (["any"], ["password"], ["keyboard-interactive"], ["keyboard-interactive:pam"]) for way in ways)
 
 
+def _elsewhere(row, see) -> str | None:
+    """Ways to sign in besides a password and the usual list of keys. Who can use them is written down somewhere else."""
+    out = [text for name, text in (("trustedusercakeys", "a certificate"), ("authorizedkeyscommand", "a command that hands over keys")) if (row.maybe(name) or "none") != "none"]
+    if set((row.maybe("authorizedkeysfile") or "").split()) - {*USUAL_KEYS, "none"}:
+        out.append("a list of keys in another place than usual")
+    if row.maybe("hostbasedauthentication") == "yes":
+        out.append("the word of another computer (HostbasedAuthentication)")
+    if row.maybe("gssapiauthentication") == "yes":
+        try:
+            out += ["a Kerberos ticket"] if any(found["line"] == "/etc/krb5.keytab" for found in see.all("company")) else []
+        except NotProved:
+            out.append("a Kerberos ticket")
+    return " or ".join(out) or None
+
+
 def _by_user_only(see) -> bool:
     """Whether every Match line looks at the name of the user alone. Whether one fits an address, nobody can say from here."""
     return all(re.fullmatch(r"\s*match\s+(user|group)\s+[^\s]+\s*", row["line"], re.I) for row in see.all("matches"))
@@ -247,7 +301,7 @@ def fact_ssh_rule(row, see) -> dict | None:
         if _by_user_only(see) and _own_only(see):
             return None
         return {"host": here, "gap": "sshd has rules for some addresses or people (Match), which were not followed to their end"}
-    return {"host": here, "password": _passwords(row), "key": row["pubkeyauthentication"] == "yes", "root": row["permitrootlogin"], **_lists(row)}
+    return {"host": here, "password": _passwords(row), "key": row["pubkeyauthentication"] == "yes", "root": row["permitrootlogin"], **_lists(row), "elsewhere": _elsewhere(row, see)}
 
 
 def fact_ssh_rule_user(row, see) -> dict | None:
@@ -256,12 +310,12 @@ def fact_ssh_rule_user(row, see) -> dict | None:
     name, lists = row["asked_for.name"], _lists(row)
     if lists["allow_users"] is not None and not any(fnmatch.fnmatchcase(name, p) for p in lists["allow_users"]):
         return None
-    return {"host": see.one("target")["name"], "password": _passwords(row), "key": row["pubkeyauthentication"] == "yes", "root": row["permitrootlogin"], **lists, "allow_users": [name]}
+    return {"host": see.one("target")["name"], "password": _passwords(row), "key": row["pubkeyauthentication"] == "yes", "root": row["permitrootlogin"], **lists, "allow_users": [name], "elsewhere": _elsewhere(row, see)}
 
 
 def fact_key_login(row, see) -> dict:
     sshd = see.one("sshd")
-    if set(sshd["authorizedkeysfile"].split()) - {".ssh/authorized_keys", ".ssh/authorized_keys2", "%h/.ssh/authorized_keys", "%h/.ssh/authorized_keys2"}:
+    if set(sshd["authorizedkeysfile"].split()) - USUAL_KEYS:
         raise NotProved("sshd looks for keys in another place than usual, and that was not read")
     for other in ("authorizedkeyscommand", "trustedusercakeys"):
         if (sshd.maybe(other) or "none") != "none":
