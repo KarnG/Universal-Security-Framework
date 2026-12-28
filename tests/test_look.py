@@ -133,7 +133,7 @@ def test_the_same_secret_is_known_again_but_only_in_one_run():
 def test_no_pattern_can_be_made_slow():
     """Everything a stranger writes into a file goes through these patterns."""
     patterns = {name: value for name, value in vars(look).items() if isinstance(value, re.Pattern)}
-    for group in (look.FORMATS, look.COMMANDS, look.SHAPES, look.DISGUISED, look.NATIONAL):
+    for group in (look.FORMATS, look.COMMANDS, look.SHAPES, look.DISGUISED, look.NATIONAL, [look.JUDGING]):
         patterns.update({f"{part}": part for entry in group for part in entry if isinstance(part, re.Pattern)})
     patterns.update({"words " + name: value for name, value in SCAN.words.items()})
     short = {"HOLDER", "WEAK", "ALGORITHM", "REFERENCE", "PHRASE", "CODE_WORD", "IDENTIFIER", "CRYPT", "HEX", "NOT_PAIR", "NO_VALUE", "AFTER", "PROSE", "PLAIN", "SHORT_OWNER", "HEAD_NO", "TAIL_NO", "MARK", "NAME", "THINGS", "FIRM", "SPOKEN_TO",

@@ -51,16 +51,32 @@ Results older than 90 days are deleted the next time the command runs.
 
 ## How much it finds
 
-Twice another model made invented files that the reader had not seen. Only the first try on such files is a fair test, because afterwards
+Three times another model made invented files that the reader had not seen. Only the first try on such files is a fair test, because afterwards
 the reader learned from what it had missed.
 
-| first try on unseen files | first set, 2,908 files | second set, 1,800 files, harder |
-|---|---|---|
-| files with a password or key found | 65 % together | 64 % |
-| files with pay or other personnel data found | | 37 % |
-| harmless files wrongly named | 5.7 % | 6.8 % |
+| first try on unseen files | first set, 2,908 files | second set, 1,800 files, harder | third set, 3,400 files, nine languages |
+|---|---|---|---|
+| files with a password or key found | 65 % together | 64 % | 87 % |
+| files with pay found | | 37 % together with other personnel data | 31 % |
+| appraisals found | | | 28 % |
+| harmless files wrongly named | 5.7 % | 6.8 % | 7.9 % |
 
-The reader has learned from both sets since then. On the second one it now finds 89 % and names 0.2 % wrongly, but it has seen those files, so this
-says only that the known gaps are closed. Until a third unseen set is measured, count on it to find about two of three files, and not all of them.
-Weak spots: free text without any telling word, scanned pages, pictures, encrypted files, languages other than English, German, French, Spanish and Japanese.
+For the third set the kinds of files were then split at random. The reader learned from one half; the texts of the other half were never opened, only counted.
+After learning from half of the kinds, on the other half:
+
+| the half that was only counted | before | after |
+|---|---|---|
+| files with a password or key found | 90 % | 93 % |
+| files with pay found | 36 % | 76 % |
+| appraisals found | 32 % | 90 % |
+| harmless files wrongly named | 9.0 % | 6.1 % |
+| harmless files marked "look" | 14.0 % | 15.7 % |
+
+On the half that it learned from it finds 97 to 99 % and names none wrongly, which says only that those gaps are closed. The other half is not a fresh set either:
+the same model wrote both, with the same invented names and often the same sentences about people, and the sums were counted several times during the work. **Expect less on real files**, above all for appraisals.
+
+What it still misses or gets wrong, by the count of the other half: notes about a pay negotiation and pay ranges with names (none of 16 found), chats about a colleague's work or pay,
+cost plans by person (only "look"), a password in program code or in a Kubernetes login file (5 of 13 found). It still takes every review of software (36 of 36) for an appraisal and every public
+OAuth client id (35 of 35) for a password. Data in files named fixture, sample, mock or dummy, and typical sample data in tests, is marked "look" at most, because a real password can lie there too.
+Other weak spots: free text without any telling word, scanned pages, pictures, encrypted files, languages other than English, German, French, Spanish, Italian, Dutch, Polish, Portuguese, Swedish and Japanese.
 **A file that is not listed is not proven clean.**
