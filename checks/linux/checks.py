@@ -12,7 +12,7 @@ import struct
 
 from usvaf import sudo
 from usvaf.readers import Odd, lines
-from usvaf.shared import some
+from usvaf.shared import is_wide, some
 from usvaf.truth import Judged, NotProved
 
 # ---- readers
@@ -181,9 +181,20 @@ def read_exports(raw: str) -> list[dict]:
         fits = re.fullmatch(r"(/\S*)\s+(\S+?)\(([^()]*)\)", row["line"].strip())
         if not fits:
             raise Odd("a line that is no export")
-        words = fits[3].split(",")
         path = re.sub(r"\\(\d{3})", lambda m: chr(int(m[1], 8)), fits[1])
-        out.append({"path": path, "client": fits[2], "options": words, "sec": next((w[4:] for w in words if w.startswith("sec=")), "sys").split(":")})
+        out.append({"path": path, "client": fits[2], "kinds": _kinds(fits[3].split(","))})
+    return out
+
+
+def _kinds(words: list[str]) -> list[dict]:
+    """A line may hold several `sec=`, each with its own rights behind it. What stands before the first one holds for all (tried with exportfs -s)."""
+    at = [number for number, word in enumerate(words) if word.startswith("sec=")]
+    parts = [(words[start][4:].split(":"), words[:at[0]] + words[start + 1:end]) for start, end in zip(at, [*at[1:], len(words)])] or [(["sys"], words)]
+    out = []
+    for names, own in parts:
+        says = lambda yes, no: next((word == yes for word in reversed(own) if word in (yes, no)), None)  # noqa: B023, E731
+        number = {name: next((int(word.partition("=")[2]) for word in reversed(own) if re.fullmatch(rf"{name}=\d+", word)), 65534) for name in ("anonuid", "anongid")}
+        out.append({"sec": names, "write": says("rw", "ro") is True, "root_kept": says("no_root_squash", "root_squash"), "all_one": says("all_squash", "no_all_squash") is True, **number})
     return out
 
 
@@ -518,15 +529,27 @@ def fact_volume(row, see) -> dict:
     return {"place": _place(see, row["path"]), "export": row["path"]}
 
 
-def fact_export(row, see) -> dict:
-    words, client = row["options"], row["client"]
-    if "all_squash" in words:
-        raise NotProved(f"{row['path']}: all_squash makes everybody one account, and this was not followed")
-    kinds = [s if s in ("sys", "krb5", "krb5i", "krb5p") else "sys" for s in row["sec"]]
-    number = next((int(w[8:]) for w in words if re.fullmatch(r"anonuid=\d+", w)), None)
+def fact_export(row, see) -> list[dict]:
+    client, kinds, out = row["client"], [kind for kind in row["kinds"] if not kind["all_one"]], []
+    here = {"server": see.one("target")["name"], "export": row["path"]}
+    names = {"read": [_security(one) for kind in kinds for one in kind["sec"]], "write": [_security(one) for kind in kinds if kind["write"] for one in kind["sec"]]}
     name = "@" + client[1:] if client.startswith("@") else "0.0.0.0/0" if client in ("*", "<world>") else client
-    return {"server": see.one("target")["name"], "export": row["path"], "order": _order(client), "clients": [name], "read": kinds, "write": kinds if "rw" in words else [], "root": "no_root_squash" in words,
-            **({"anonymous_uid": number} if number is not None else {})}
+    if kinds:
+        number = next((kind["anonuid"] for kind in kinds if kind["anonuid"] != 65534), None)
+        out.append({**here, "order": _order(client), "clients": [name], **names, "root": any(_root_there(kind) for kind in kinds), **({"anonymous_uid": number} if number is not None else {})})
+    if len(kinds) < len(row["kinds"]):
+        what = "root (anonuid=0)" if any(kind["all_one"] and kind["anonuid"] == 0 for kind in row["kinds"]) else "one account"
+        out.append({**here, "gap": f"{row['path']}: all_squash makes everybody on {name} {what}, and this was not followed"})
+    return out
+
+
+def _security(name: str) -> str:
+    return name if name in ("sys", "krb5", "krb5i", "krb5p") else "sys"
+
+
+def _root_there(kind) -> bool:
+    """Whether somebody on the client acts as root on the files: root is let through, or those who are not get the number 0."""
+    return kind["anonuid"] == 0 or (kind["root_kept"] is True and not kind["all_one"])
 
 
 def _order(client: str) -> int:
@@ -666,21 +689,25 @@ def lnx_key_weak(row, see) -> Judged:
 
 
 def lnx_export_root(row, see) -> Judged:
-    words = row["options"]
-    if not {"root_squash", "no_root_squash", "all_squash"} & set(words):
+    kinds = row["kinds"]
+    if any(kind.maybe("root_kept") is None and not kind["all_one"] for kind in kinds):
         raise NotProved("the line does not say what happens to root")
-    return Judged("no_root_squash" not in words, "no_root_squash" if "no_root_squash" in words else "root_squash")
+    if any(_root_there(kind) for kind in kinds):
+        return Judged(False, "anonuid=0" if any(kind["anonuid"] == 0 for kind in kinds) else "no_root_squash")
+    if any(kind["anongid"] == 0 for kind in kinds):
+        raise NotProved("anongid=0: which of these files may the group root read?")
+    return Judged(True, "root_squash")
 
 
 def lnx_export_everybody(row, see) -> Judged:
-    client, strong = row["client"], all(s.startswith("krb5") for s in row["sec"])
-    wide = client in ("*", "<world>")
+    client, ways = row["client"], [name for kind in row["kinds"] for name in kind["sec"]]
     if "/" in client and not client.startswith("@"):
         try:
-            wide = ipaddress.ip_network(client, strict=False).prefixlen == 0
+            ipaddress.ip_network(client, strict=False)
         except ValueError:
             raise NotProved("a network that we cannot read") from None
-    return Judged(not wide or strong, f"{client}, sec={':'.join(row['sec'])}")
+    wide = client == "<world>" or not client.strip("*?.") or is_wide(client)
+    return Judged(not wide or all(name.startswith("krb5") for name in ways), f"{client}, sec={':'.join(ways)}")
 
 
 def lnx_writable(row, see) -> Judged:

@@ -218,3 +218,37 @@ def test_files_that_sshd_includes():
 
 def test_keys_that_lie_elsewhere_for_some_people():
     assert all("gap" in row for row in facts("key_login", **block("Match User mara", "AuthorizedKeysFile /srv/keys/%u")))
+
+
+# ---- exports. The lines are those of `exportfs -s`, nfs-utils 2.6.4
+
+
+COMMON = "/srv/projects  %s(sync,wdelay,hide,no_subtree_check,%s)\n"
+
+
+@pytest.mark.parametrize("options, want", [
+    ("anonuid=0,anongid=0,sec=krb5:krb5i,rw,root_squash,no_all_squash", FAIL), ("fsid=9,anonuid=0,sec=krb5p,rw,no_root_squash,no_all_squash,sec=sys,ro,no_root_squash,all_squash", FAIL), ("anonuid=0,sec=sys,ro,root_squash,all_squash", FAIL),
+    ("sec=krb5p,rw,root_squash,no_all_squash,sec=sys,rw,no_root_squash,no_all_squash", FAIL), ("sec=sys,rw,no_root_squash,all_squash", PASS), ("anonuid=2001,sec=sys,rw,root_squash,all_squash", PASS),
+    ("anongid=0,sec=sys,rw,root_squash,no_all_squash", NOT_PROVED), ("sec=sys,rw", NOT_PROVED)])
+def test_who_is_root_on_an_export(options, want):
+    assert said("LNX-EXPORT-ROOT", exports=COMMON % ("10.77.0.0/24", options)) == want
+
+
+@pytest.mark.parametrize("client, want", [("*", FAIL), ("*.*", FAIL), ("0.0.0.0/1", FAIL), ("10.0.0.0/8", PASS), ("*.lab.example", PASS), ("@builders", PASS)])
+def test_everybody_by_the_weakest_kind_of_proof(client, want):
+    both = "sec=krb5p,rw,root_squash,no_all_squash,sec=sys,rw,root_squash,no_all_squash"
+    assert said("LNX-EXPORT-EVERYBODY", exports=COMMON % (client, both)) == want
+    assert said("LNX-EXPORT-EVERYBODY", exports=COMMON % (client, both.replace("sec=sys", "sec=krb5"))) == PASS
+
+
+def test_the_facts_of_an_export_with_several_kinds():
+    row, = facts("export", exports=COMMON % ("*", "sec=krb5p,rw,root_squash,no_all_squash,sec=sys,ro,no_root_squash,no_all_squash"))
+    assert (row["read"], row["write"], row["root"]) == (["krb5p", "sys"], ["krb5p"], True)
+    row, = facts("export", exports=COMMON % ("10.77.0.0/24", "anonuid=0,sec=sys,rw,root_squash,no_all_squash"))
+    assert row["root"] is True
+    row, gap = facts("export", exports=COMMON % ("*", "anonuid=0,sec=krb5p,rw,root_squash,no_all_squash,sec=sys,ro,root_squash,all_squash"))
+    assert row["read"] == ["krb5p"] and "anonuid=0" in gap["gap"]
+
+
+def test_an_export_that_makes_everybody_root_is_never_no_way():
+    assert reached(exports=COMMON % ("10.77.0.0/24", "anonuid=0,sec=sys,rw,root_squash,all_squash"))["verdict"] != "none found"

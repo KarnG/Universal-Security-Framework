@@ -216,14 +216,17 @@ checks:
     object: "{path} for {client}"
     class: files.export_root
     weight: high
-    says: root on these computers is root on the shared files too
-    want: root_squash
-    fix: Remove no_root_squash from the line in /etc/exports, then run exportfs -ra.
+    says: root on these computers, or everybody there, is root on the shared files too
+    want: root_squash, and no anonuid=0
+    fix: Remove no_root_squash and anonuid=0 from the line in /etc/exports, then run exportfs -ra.
     breaks: Backup and installation servers that read or write as root.
     confirm: exportfs -s
     empty: na
     tried: {on: nfs-utils 2.6.4, grade: real, date: 2026-12-25}
     broken_by: {exports: ["root_squash,no_all_squash", "no_root_squash,no_all_squash"]}
+    also:
+      - {what: everybody becomes root, change: {exports: ["sec=sys,rw,secure,root_squash,no_all_squash", "anonuid=0,sec=sys,rw,secure,root_squash,all_squash"]}, want: fail}
+      - {what: everybody becomes nobody, change: {exports: ["root_squash,no_all_squash", "no_root_squash,all_squash"]}, want: pass}
   LNX-EXPORT-EVERYBODY:
     each: exports
     object: "{path} for {client}"
@@ -239,6 +242,7 @@ checks:
     broken_by: {exports: ["10.77.0.0/24(", "*("]}
     also:
       - {what: everybody but only with Kerberos, change: {exports: ["10.77.0.0/24(sync,wdelay,hide,no_subtree_check,sec=sys,", "*(sync,wdelay,hide,no_subtree_check,sec=krb5p,"]}, want: pass}
+      - {what: Kerberos and beside it the word of the computer, change: {exports: ["10.77.0.0/24(sync,wdelay,hide,no_subtree_check,sec=sys,", "*(sync,wdelay,hide,no_subtree_check,sec=krb5p,rw,root_squash,no_all_squash,sec=sys,"]}, want: fail}
       - {what: a network that is the whole internet, change: {exports: ["10.77.0.0/24(", "0.0.0.0/0("]}, want: fail}
   LNX-WRITABLE:
     each: writable
