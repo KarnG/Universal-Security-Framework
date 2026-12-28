@@ -5,6 +5,7 @@ import os
 import subprocess
 
 import pytest
+import real
 import yaml
 from test_command import usvaf  # noqa: F401 - a fixture
 from test_compare import data, result, target
@@ -116,3 +117,15 @@ def test_what_is_sent_can_be_read_before(usvaf):  # noqa: F811
     said = usvaf("admin", "questions")[1]
     for word in ("getent passwd", "DBSIZE", "SessionService", "/manager/html"):
         assert word in said, word
+
+
+def test_a_wrong_address_is_named_and_nobody_is_sent_to_compare_a_key(usvaf, tmp_path):  # noqa: F811
+    """Nothing answers there. The advice to compare a host key would lead nowhere."""
+    subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(tmp_path / "key")], check=True)
+    port = real.free_port()
+    usvaf("target", "add", "slip", "127.37.0.9", "--class", "ubuntu", "--login", "check", "--port", f"ssh={port}")
+    usvaf("approve", "slip", "--network", "127.37.0.0/24", "--by", "Owner")
+    usvaf("credential", "add", "check", "--kind", "key", "--for", "slip", "--until", "2099-01-01", "--user", "x", "--key-file", tmp_path / "key")
+    code, said = usvaf("scan", "slip", "--depth", "fast", "--only", "services", "--only", "linux")
+    assert code == 4 and f"nothing answered at 127.37.0.9 port {port}: check the address" in said and "host key" not in said
+    assert f"no SSH server answered at 127.37.0.9 port {port}" in usvaf("doctor")[1]

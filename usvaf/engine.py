@@ -303,7 +303,7 @@ class Run:
             session = self.gateway.session(target, adapter, self.depth)
         except SignInFailed as error:
             port = port_of(target, adapter)
-            if error.code == "no_pin" and not target.via and seen.answers and port not in {row["port"] for row in seen.ports if row["state"] == "open"}:
+            if error.code == "no_pin" and not target.via and seen.answers and any(row["port"] == port and row["state"] != "open" for row in seen.answers["ports"]):
                 raise NotReached("not_reached", f"nothing answered at {target.at} port {port}: check the address, and that the port is open for this computer") from None
             raise
         with Judge(adapter) as judge, session:

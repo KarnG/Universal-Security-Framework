@@ -82,6 +82,8 @@ def test_without_root_the_answer_is_not_a_pass(box):
 def test_nobody_signs_in_before_the_key_was_compared(box):
     code, said = box("scan", "--only", "linux")
     assert code == 4 and "NOT ASSESSED" in said and "No check was made" in said
+    code, said = box("scan", "--depth", "fast", "--only", "services", "--only", "linux")          # the look at the ports finds the server, so the address is right
+    assert code == 4 and "is not known yet" in said and "usvaf doctor" in said and "nothing answered" not in said and "stumbled" not in said
 
 
 def test_a_scan_account_without_its_script_is_no_empty_server(usvaf, tmp_path):
