@@ -246,6 +246,7 @@ COMMANDS = [  # programs that take a password on the command line: word that mus
     ("tacplus", r"(?im)\btacplus-server\b[^\n]{0,80}?\b(?:secret|key)\s+[\"']([^\"'\s]{4,64})[\"']"), ("radius", r"(?im)\bradius-server\b[^\n]{0,80}?\b(?:secret|key)\s+[\"']([^\"'\s]{4,64})[\"']"),
     ("identify", r"(?im)\bNickServ\b:?\s+IDENTIFY\s+(?:\S+\s+)?(\S{4,64})[ \t]*$"), ("jdbc:oracle", r"(?i)jdbc:oracle:\w+:[\w$]{2,30}/([^\s/\"'@]{4,64})@"),
     ("<<<", r"\b(?:kinit|sudo|su|\w*passwd|cryptsetup|smbclient|gpg|openssl|mysql|mount)\b[^\n|;]{0,80}?<<<\s*[\"']?([^\s\"'$]{4,64})"), ("unprotect", r"(?i)\.(?:un)?protect\s*\(?\s*(?:password\s*:=\s*)?[\"']([^\"'\n]{4,64})[\"']"),
+    ("connect", r"\b\w*connect\w*\s*\(\s*[\w&.*>\-]+\s*,\s*\"[^\"\n]{0,80}\"\s*,\s*\"[^\"\n]{1,60}\"\s*,\s*\"([^\"\n]{4,64})\""),
     ("auth", r"(?i)\b(?:auth\s*=\s*\(|\w*basicauth\()\s*[\"'][\w.@\\\-]{1,40}[\"']\s*,\s*[\"']([^\"'\n]{4,64})[\"']\s*\)"),
     ("aws_secret_access_key", r"aws_secret_access_key\s+([A-Za-z0-9/+]{40})(?![A-Za-z0-9/+=])"),
     ("net user", r"(?i)\bnet\s+user\s+[\w.\-]+\s+(?!/)([^\s/]\S{3,63})"), ("open ", r"(?ms)\Aopen \S+\s+^user \S+ (\S{4,64})\s*$"),
@@ -1085,7 +1086,7 @@ Senhora Senhor Señor Señora Signor Signora Pan Pani Herr Frau Mr Mrs Ms Dr Pro
 Julio Agosto Septiembre Octubre Noviembre Diciembre Gennaio Maggio Giugno Luglio Settembre Ottobre Dicembre""".split())
 NAME_WORD = r"[A-ZÀ-ÝŁŚŻŹĆŃŐŰČŠŽ][a-zß-ÿąćęłńóśźżőűčšžěřů]+(?:['’\-][A-ZÀ-ÝŁŚŻŹĆ]?[a-zß-ÿąćęłńóśźżőűčšž]+)*"
 FULL_NAME = re.compile(r"(?<![\w@./\-])(" + NAME_WORD + r"),? (?:[A-Z]\. ?|van |de |der |von |da |di |del |la |le |ten |zu ){0,3}(" + NAME_WORD + r")(?![\w@/])")
-NOT_SUBJECT = re.compile(r"(?im)^[ \t>*\-|]*(?:reviewer|reviewed by|appraiser|assessed by|author|written by|approved by|by|from|cc|to|sent|manager|line manager|supervisor|vorgesetzte[rn]?|führungskraft|beurteiler(?:in)?|von|an|autor(?:in)?|chef|évaluateur|évaluatrice|de|à|responsable|evaluador[a]?|jefe|para|avaliador[a]?|gestor[a]?|"
+NOT_SUBJECT = re.compile(r"(?im)^[ \t>*\-|]*(?:reviewer|(?:reviewed|evaluated|tested|checked|rated|bewertet|geprüft|getestet|testé|évalué|evaluado|probado|avaliado|testado|valutato|provato|beoordeeld|getest|ocenił|sprawdził|testad|granskad) (?:by|von|par|por|da|door|av)|tester|appraiser|assessed by|author|written by|approved by|by|from|cc|to|sent|manager|line manager|supervisor|vorgesetzte[rn]?|führungskraft|beurteiler(?:in)?|von|an|autor(?:in)?|chef|évaluateur|évaluatrice|de|à|responsable|evaluador[a]?|jefe|para|avaliador[a]?|gestor[a]?|"
                          r"valutatore|valutatrice|da|a|oceniający|oceniająca|przełożon[ya]|od|do|beoordelaar|leidinggevende|van|aan|bedömare|från|till|signed|signature|unterschrift|contact|ansprechpartner(?:in)?)[ \t]*:[^\n]*$")
 WORKER = re.compile(r"(?im)^[ \t#*\-|]*(?:employee|staff member|team member|worker|associate|appraisee|reviewee|intern|trainee|apprentice|mitarbeiter(?:in)?|mitarbeiter/(?:in|-in)|arbeitnehmer(?:in)?|praktikant(?:in)?|collaborateur|collaboratrice|salariée?|employée?|stagiaire|emplead[oa]|trabajador[a]?|colaborador[a]?|funcionári[oa]|estagiári[oa]|"
                     r"dipendente|collaborator[e]|collaboratrice|lavoratore|lavoratrice|tirocinante|medewerker|werknemer|stagiair[e]?|pracownik|pracownica|stażysta|medarbetare|anställd|praktikant)(?: name)?[ \t]*[:|][ \t|*]*(?=[^\W\d_])")
@@ -1097,7 +1098,7 @@ FIGURE = re.compile(r"(?<![\w.,/:\-])(?:" + SUM + r"|\d{2,3} ?[kK])(?![\w/:]|[.,
 HOURLY = re.compile(r"(?i)\d{1,3}(?:[.,]\d{1,2})?\s?(?:" + CASH + r")?\s?(?:/|per |pro |par |por |a |all'|na |i )\s?(?:h|hr|hour|std|stunde|heure|hora|ora|uur|u|godz\w*|h|tim\w*)\b")
 PERIOD = re.compile(r"(?i)\b(?:per|a|each|every) (?:year|month|annum|hour)\b|\b(?:annually|monthly|yearly|p\.a\.)|\b(?:im|pro) (?:jahr|monat)\b|\bjährlich|\bmonatlich|\bpar (?:an|mois)\b|\bannuels?\b|\bmensuels?\b|\b(?:al|por) (?:año|mes)\b|\banuales\b|\bmensuales\b|\b(?:ao|por) (?:ano|mês)\b|\banua(?:l|is)\b|\bmensa(?:l|is)\b|\ball'anno\b|\bal mese\b|\bannu[ie]\b|"
                     r"\bper (?:jaar|maand)\b|\bjaarlijks|\bmaandelijks|\brocznie|\bmiesięcznie|\bper (?:år|månad)\b|\bom året\b|\bi månaden\b|\bårligen")
-PAID = re.compile(r"(?i)(?<![^\W_])(?:salar(?:y|ies|io|ios|iale|i)|salaires?|salári(?:o|os)|sueldos?|wages?|pay|payroll|payout|compensation|remunerat\w*|rémunérat\w*|remuneraci\w*|remuneraç\w*|retribuzion\w*|stipend\w*|bonus(?:es)?|commission|provision|allowances?|severance|stock units?|rsus?|stock options?|equity|"
+PAID = re.compile(r"(?i)(?<![^\W_])(?:salar(?:y|ies|io|ios|iale|i)|salaires?|salári(?:o|os)|sueldos?|wages?|pay|payroll|payout|auszahlung\w*|compensation|remunerat\w*|rémunérat\w*|remuneraci\w*|remuneraç\w*|retribuzion\w*|stipend\w*|\w{0,10}bonus\w*|commission|provision|allowances?|severance|stock units?|rsus?|stock options?|equity|"
                   r"\w{0,14}gehalt(?:s\w*)?|\w{0,14}gehälter|\w{0,14}lohn\w{0,14}|\w{0,14}löhne|vergütung\w*|abfindung\w*|\w{0,14}zulage\w*|\w{0,14}prämie\w*|paie|paye|primes?|indemnit\w*|nómina|prima|dietas|indemnizaci\w*|vencimentos?|ordenado|subsídio\w*|prémio|indenizaç\w*|paga|premio|indennità|liquidazione|"
                   r"\w{0,10}salaris(?:sen)?|\w{0,8}loon|retribuiç\w*|retribuci\w*|redditi|cola|cost of living|expat\w*|entsend\w*|\w{0,8}zuschuss|relocation|fte|\w{0,16}toeslag\w*|\w{0,14}vergoeding\w*|premie|wynagrodzeni\w*|pensj\w*|płac\w*|stawk\w*|premi[aęi]|dodat\w*|odpraw\w*|\w{0,8}lön(?:en|er|e\w*)?|\w{0,14}ersättning\w*|\w{0,14}tillägg\w*|avgångsvederlag|hourly|overtime|überstunden|raises?|gross|net|brutto|netto|bruto|neto|lordo|brut|hris|hr_pay|taxable|steuerpflichtig\w*|lohnsteuer\w*|imposable|loonheffing|(?:annual|yearly|staff|personnel|employee) costs?|jahreskosten|coûts? annuels?|costes? anual(?:es)?|custos? anua(?:l|is)|costi? annu[oi]|jaarkosten|koszty? roczn[ye]|årskostnad\w*)(?![^\W_])")
 RAISED = re.compile(r"(?i)(?<![^\W_])(?:rais(?:e|es|ed|ing)|increas(?:e|es|ed)|adjustments?|proposal|proposed|comp|erhöh\w*|vorschlag\w*|anpassung\w*|augment\w*|proposition\w*|aument\w*|subida\w*|propuest\w*|propost\w*|verhog\w*|voorstel\w*|podwyż\w*|propozycj\w*|höj\w*|förslag\w*|hike\w*|increment\w*)(?![^\W_])")
@@ -1111,6 +1112,9 @@ ASKING = re.compile(r"(?i)(?<![^\W_])(?:wants?|asks?(?: for)?|asked|(?:her|his|t
                     r"chiede|richiesta|offerta|attualmente|vraagt|wil|bod|huidig|oczekuje|oczekiwania(?: finansowe)?|propozycja|vill ha|begär|löneanspråk|bud|nuvarande)(?![^\W_])")
 HIRING = re.compile(r"(?i)(?<![^\W_])(?:applicants?|candidates?|bewerb\w+|kandidat\w*|candidat(?:e|ure|a|o|ura)?|aspirante|candidat[oa]s?|kandydat\w*|sollicita\w+|sökande|colloquio|talk with|negotiat\w+|verhandlung\w*|gehaltsgespräch|négociation|negociaci\w+|negociaç\w+|trattativa|onderhandeling\w*|negocjacj\w+|förhandling\w*|recruiting|interview)(?![^\W_])")
 EARNS = re.compile(r"(?i)\b(?:(?:what|how much)[^\n?]{0,40}\b(?:makes?|earns?|gets? paid|paid|salary)|verdien(?:st|t|en)|(?:gagnes?|touches?) (?:combien)?|combien[^\n?]{0,30}(?:gagne|touche)|(?:cuánto|cuanto)[^\n?]{0,30}(?:cobra|gana)|how much[^\n?]{0,30}\bget\b|quanto[^\n?]{0,30}(?:ganha|recebe|guadagn|prend)|hoeveel[^\n?]{0,30}verdien|ile[^\n?]{0,30}(?:zarabia|dosta)|(?:vad|hur mycket)[^\n?]{0,30}(?:tjänar|lön))\w*")
+GOOD_SIDES = re.compile(r"(?im)^[ \t#*\-]*(?:strengths?|strong points?|good|stärken|points? forts?|puntos? fuertes?|fortalezas|pontos? fortes?|punti? di forza|sterke? (?:punten|kanten)|mocne strony|styrkor)\b[^\n:]{0,20}(?::|$)")
+BAD_SIDES = re.compile(r"(?im)^[ \t#*\-]*(?:weak(?:nesses| points?)|areas? (?:for|of|to) \w+|to improve|schwächen|verbesserung\w*|entwicklungsfelder|points? (?:faibles?|à améliorer)|axes d'amélioration|(?:puntos?|áreas?) (?:débiles?|de mejora|a mejorar)|a mejorar|debilidades|(?:pontos?|áreas?) (?:fracos?|a melhorar|de melhoria)|a melhorar|(?:punti?|aree) (?:deboli?|di miglioramento)|da migliorare|(?:zwakke|verbeter)\w* ?(?:punten|kanten)?|(?:słabe strony|do poprawy|obszary do \w+)|svagheter|att (?:utveckla|förbättra))\b[^\n:]{0,20}(?::|$)")
+FIRST_NAME = re.compile(r"\b(?:with|about|on|for|mit|über|von|avec|sur|con|sobre|com|met|over|med|om) (" + NAME_WORD + r")\b(?!:)|(?:^|[.!?,;] |\b(?:that|dass|que|che|dat|że|att) )(" + NAME_WORD + r")(?:'s)? (?=" + PEOPLE_VERB[:-1] + r"|does|never|always|often|misses|keeps|works|macht|kommt|arbeitet|fait|hace|ha\b|heeft|werkt|jest|ma\b|är|har)\b)")
 PAY_ITSELF = re.compile(r"(?i)(?<![^\W_])(?:my raise|a raise|salary|pay rise|gehalt\w*|lohn|salaire|augmentation|sueldo|salario|salário|aumento|stipendio|salaris|opslag|pensj\w+|podwyżk\w+|lön|löneförhöjning)(?![^\W_])")
 TAX_PAPER = re.compile(r"(?i)(?<![^\W_])(?:lohnsteuerbescheinigung|lohnausweis|(?:wage and |income )?tax (?:statement|certificate)|annual (?:earnings|pay) statement|w-?2|p60|p45|form 16|certificazione unica|jaaropgaa?ve?|jaaropgaaf|pit-?(?:11|37|40)|certificado de (?:retenciones|rendimentos)|(?:déclaration|attestation) (?:fiscale|de revenus|de salaire)|declaração de rendimentos|kontrolluppgift|inkomstuppgift)(?![^\W_])")
 PAY_RANGE = re.compile(r"(?<![\w.,\-])\d{1,3}(?:[.,' ]?\d{3}|k)\s?(?:-|–|to|bis|à|a|tot|do|till)\s?\d{1,3}(?:[.,' ]?\d{3}|k)(?![\w.,\-]\d)")
@@ -1135,7 +1139,10 @@ JUDGING = [re.compile(p) for p in (
     r"delivered[^\n.]{0,40}(?:ahead of|on time|on schedule|late|under budget)|(?:ahead of|behind) schedule|f(?:ell|allen|alls) short|(?:excellent|outstanding|poor|weak|great|solid|disappointing) (?:work|job|results?|performance|year)|vor dem zeitplan|deutlich (?:nachgelassen|verbessert)|(?:hervorragend|ausgezeichnet|mangelhaft|schwach|stark)\w* (?:leistung|arbeit)|vollste[nr]? zufriedenheit|vollen zufriedenheit|jederzeit einwandfrei|"
     r"nettement (?:baissé|amélioré)|excellent travail|entière satisfaction|antes de (?:tiempo|plazo|lo previsto)|excelente trabaj?l?h?o|plena satisfa|antes do prazo|(?:baixou|melhorou|piorou|bajado|mejorado|empeorado) (?:claramente|muito|bastante|mucho)|in anticipo|(?:calata|migliorat\w|peggiorat\w) (?:nettamente|molto)|ottimo lavoro|piena soddisfazione|voor op schema|duidelijk (?:gedaald|verbeterd)|uitstekend werk|volle tevredenheid|"
     r"przed (?:terminem|czasem)|wyraźnie (?:spadła|popraw|pogorsz)|świetna praca|pełnego zadowolenia|före (?:tidplan|schema|utsatt)|(?:sjunkit|förbättrats|försämrats) tydligt|utmärkt (?:arbete|jobb)|full belåtenhet",
-    r"complaints? (?:by|from|about|against)|grievance|bullying|harass|shout(?:ing|ed|s)|aggressive|beschwerde (?:von|über|gegen)|mobbing|plainte (?:de|contre)|queja (?:de|contra)|queixa|reclamo (?:di|contro)|klacht (?:van|over)|skarga na|klagomål|unexcused|absent without|late for work|misconduct|insubordinat|your conduct|(?:his|her|their) (?:conduct|behaviou?r)\b|unentschuldigt|pflichtverletzung|fehlverhalten|absences? injustifiée|votre comportement|faltas? injustificad|su conducta|seu comportamento|assenz\w+ ingiustificat|suo comportamento|ongeoorloofd afwezig|uw gedrag|nieusprawiedliwion|pana zachowanie|ogiltig frånvaro|ditt uppträdande",
+    r"(?:meet|met|miss|reach|exceed|cumpri|cumpli|atteint|raggiun|gehaald|osiągn|nådde|erreicht|verfehlt)\w*[^\n.]{0,24}(?:goals?\b|targets?\b|objectives?|objetivos|objectifs|obiettivi|ziele?n?\b|doelen|doelstelling|cele\b|celów|målen?\b)",
+    r"(?:not |never |would |should )(?:be )?promoted?\b|promote (?:him|her|them)|does(?: not|n't) (?:answer|listen|cooperate)|befördern|promouvoir|ascender|promover|promuovere|bevorderen|awansować|befordra",
+    r"needs? more (?:experience|time|practice)|not (?:yet )?ready|(?:noch )?nicht (?:bereit|so weit)|mehr (?:erfahrung|übung)|pas (?:encore )?prête?|manque d'expérience|no está list[oa]|falta de (?:experiencia|experiência|iniciativa|motivación|motivação)|não está pront[oa]|non (?:è )?(?:ancora )?pront[oa]|nog niet (?:klaar|zover)|meer ervaring|nie jest (?:jeszcze )?gotow|więcej doświadczenia|inte (?:redo|mogen)|mer erfarenhet",
+    r"complaints? (?:by|from|about|against)|grievance|bullying|harass|shout(?:ing|ed|s)|aggressive|beschwerde (?:von|über|gegen)|mobbing|plainte (?:de|contre)|queja (?:de|contra)|queixa|reclamo (?:di|contro)|klacht (?:van|over)|skarga na|klagomål|(?:often|always|repeatedly|never|constantly|again) (?:too )?(?:late|absent|on time)|does(?: not|n't) (?:deliver|follow)|(?:has|needs) to change|(?:oft|ständig|immer|wieder|kommt) zu spät|souvent (?:en retard|absent)|llega tarde|a menudo tarde|atrasos (?:frequentes|constantes)|spesso (?:in ritardo|assente)|vaak te laat|często (?:się )?spóźni|(?:ofta|alltid) (?:sen\b|försenad)|kommer (?:ofta )?(?:för )?sent|unexcused|absent without|late for work|misconduct|insubordinat|your conduct|(?:his|her|their) (?:conduct|behaviou?r)\b|unentschuldigt|pflichtverletzung|fehlverhalten|absences? injustifiée|votre comportement|faltas? injustificad|su conducta|seu comportamento|assenz\w+ ingiustificat|suo comportamento|ongeoorloofd afwezig|uw gedrag|nieusprawiedliwion|pana zachowanie|ogiltig frånvaro|ditt uppträdande",
 )]
 ABOUT_WORK = re.compile(  # titles of papers that judge somebody
     r"(?<![^\W_])(?:exit (?:interview|talk)|austrittsgespräch|entretien de départ|entrevista de salida|(?:internship|probation|trainee) (?:evaluation|review|assessment|report)|probezeit\w*|période d'essai|periodo de prueba|periodo di prova|proeftijd\w*|okres próbny|provanställning|1:1|1on1|one[ \-]on[ \-]one|(?:written|formal|final|first) warning|abmahnung|avertissement|amonestación|advertência|ammonizione|lettera di richiamo|"
@@ -1161,17 +1168,21 @@ GRADED = re.compile(r"(?<![^\W_])(?:scores?|grades?|bewertung|omdöme|ocena|giud
 SEASON = re.compile(r"(?i)^(?:spring|summer|autumn|fall|winter|frühling|fruehling|frühjahr|sommer|herbst|printemps|été|ete|automne|hiver|primavera|verano|otoño|otono|invierno|verão|verao|outono|inverno|estate|autunno|lente|zomer|herfst|wiosna|lato|jesień|jesien|zima|vår|var|höst|host|vinter|january|february|march|april|may|june|july|"
                     r"august|september|october|november|december|januar|februar|märz|juni|juli|oktober|dezember|welcome|willkommen|bienvenue|bienvenido|benvenuto|welkom|company)[@#_\-.]?(?:19|20)?\d\d[!?*#$.+]{0,3}$")
 SYLLABLES = re.compile(r"^[a-z]{3,12}(?:[\-_.][a-z]{3,12}){1,5}[\-_.]?\d{1,4}[!?*#$]?$")
-SECRET_WORD = r"(?:pass ?wor[dt]|passwd|passphrase|passcode|pwd|pw|kennwort|passwort|mot de passe|mdp|contraseñ?n?a|clave|palavra[\- ]passe|senha|wachtwoord|hasło|lösenord|parola d'ordine|parola)"
+SECRET_WORD = r"(?:pass ?wor[dt]|passwd|passphrase|passcode|pwd|pw|kennwort|passwort|mot de passe|mdp|contraseñ?n?a|clave|palavra[\- ]passe|senha|wachtwoord|hasł[oa]|lösenord(?:et)?|parola d'ordine|parola)"
 ASKED_AND_TOLD = re.compile(r"(?im)(?<![^\W_])" + SECRET_WORD + r"\s?\?+\s{1,3}(\S{8,64})\s*$")
-TOLD = re.compile(r"(?i)(?<![^\W_])" + SECRET_WORD + r"(?![^\W_])[^\n:=]{0,48}?\s?(?:\b(?:is|ist|lautet|est|es|är|jest|now|still)\b|\bé\b|\bè\b|[:=]|->|→)[ \t]{1,3}[\"'`“„«]?([^\s\"'`”“»<>]{8,64})")
+TOLD = re.compile(r"(?i)(?<![^\W_])" + SECRET_WORD + r"(?![^\W_])[^\n:=]{0,48}?\s?(?:\b(?:is|ist|lautet|est|es|är|jest|now|still)\b|(?<=[ąćęłńóśźża-z] )to\b(?=[^\n]*(?:nie|proszę|hasł))|\bé\b|\bè\b|[:=]|->|→)[ \t]{1,3}[\"'`“„«]?([^\s\"'`”“»<>]{8,64})")
 LOGIN_THEN = re.compile(r"(?i)\b(?:log ?in|user(?:name)?|account|benutzer|anmeldung|konto|identifiant|utilisateur|connexion|accesso|utente|usuario|usuário|inloggen|gebruiker|użytkownik|logowanie|zaloguj|användare|logga in)\b[^\n]{1,48}?[ \t,;](?:" + SECRET_WORD + r")[ \t]+[\"'`]?([^\s\"'`<>]{6,64})")
 SERVICE = re.compile(r"(?i)(?<![^\W_])(?:router|switch|firewall|nas|vpn|s?ftp|ssh|server|printer|drucker|imprimante|impresora|stampante|wi-?fi|wlan|admin\w*|panel|portal|database|datenbank|db|erp|crm|mail\w*|webmail|backup|shop|webshop|website|cms|wiki|jira|gitlab|git|jenkins|camera|video|alarm|clock|time clock|intranet|root|account|domain|hosting|cloud|cluster|proxy|monitoring|phone|telefon\w*|scanner|bank\w*|paypal|amazon|google|github|office)(?![^\W_])")
 SERVICE_LINE = re.compile(r"(?m)^[ \t\-*•\d.)]{0,6}([^\W\d_][\w /&.\-]{1,40}?)(?:\s[\-–]\s\w{1,12})?\s*(?:\.{3,}|:|=|->|=>|→|\||\t| - | – )\s*(?:[\w.@\-]{2,40}\s*(?:/|\||,)\s*)?([^\s/|,()<>]{8,64})(?:\s+\([^)\n]{2,60}\)|\s+#[^\n]*)?[ \t]*$")
+HOST_LOGIN = re.compile(r"(?m)^[ \t]*(?=\S*[a-z])[\w.\-]{3,40}[ \t]+(?:root|admin\w*|administrator|sa|postgres|oracle|ubuntu|pi|service)[ \t]+(\S{8,64})[ \t]*$")
+THREE_LINES = re.compile(r"(?m)^([^\n]{3,60})\n[ \t]*[a-zA-Z][\w.\-@]{2,40}[ \t]*\n[ \t]*(\S{8,64})[ \t]*$")
+DOOR = r"(?:porta|drzwi\w*|sejf\w*|alarm\w*|dörr\w*|kassaskåp\w*|deur|kluis|cassaforte|cofre|caja fuerte|puerta|porte|coffre|tür|tresor|bram\w*|cancello|garage|portão|allarme|door|gate|safe)"
+DOOR_CODE = re.compile(r"(?i)\b(?:codice|kod|código|codigo|code|combinación|combinazione|kombination|pin(?:kod|code)?)\b[^\n\d]{0,24}\b" + DOOR + r"\b[^\n\d]{0,16}(?<!\d)(\d{4,8})(?!\d)|\b" + DOOR + r"\b[^\n\d]{0,16}\b(?:codice|kod|código|codigo|code|pin)\b[^\n\d]{0,10}(\d{4,8})(?!\d)")
 LOGIN_CARD = re.compile(r"(?m)^[ \t]*https?://[^\s]{4,200}[ \t]*\n[ \t]*[\w.+\-]+(?:@[\w.\-]+)?[ \t]*\n[ \t]*(\S{8,64})[ \t]*$")
 WIRELESS = re.compile(r"(?i)(?<![^\W_])(?:wi-?fi|wlan|ssid|wpa\d?|guest[ _\-]?(?:net\w*|wifi)?|gäste\w*|gast\w*|hotspot|wireless|réseau|invitad\w*|ospiti|gość|gości|gäst\w*)(?![^\W_])")
 WIRELESS_KEY = re.compile(r"(?im)^[^\n]{0,60}?(?:key|pass\w*|pw|psk|ask\w*|code|schlüssel|kennwort|clé|clave|chiave|chave|sleutel|klucz|nyckel)\b[^\n:=>→]{0,24}(?:->|=>|→|:|=)\s*(\S{8,63})\s*$")
 PUBLIC_ID = re.compile(r"^\d{6,}-[a-z0-9]{20,40}(?:\.apps[\w.]*)?$|\.apps\.googleusercontent\.com$|^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
-ID_NAME = re.compile(r"(?i)(?:^|[_\-.])(?:id|clientid|appid|tenantid|uuid|guid|issuer|audience|aud|scope|authority|realm)$|(?:client|app|tenant|project)[_\-]?id$")
+ID_NAME = re.compile(r"(?i)(?:^|[_\-.])(?:id|clientid|appid|tenantid|uuid|guid|issuer|audience|aud|scope|authority|realm|client)$|(?:client|app|tenant|project)[_\-]?id$")
 BLOB_LINE = re.compile(r"^[A-Za-z0-9+/]{40,}={0,2}$")
 
 
@@ -1201,8 +1212,16 @@ def logins_in_words(text, ctx):
     for match in itertools.islice(LOGIN_CARD.finditer(text), 40):
         if typed_by_people(match.group(1)):
             yield "password", "address, user and password line by line", LIKELY, match.group(1)
+    for match in itertools.islice(HOST_LOGIN.finditer(text), 40):
+        if typed_by_people(match.group(1)) and classes(match.group(1)) >= 3:
+            yield "password", "host, user and password in one line", LIKELY, match.group(1)
+    for match in itertools.islice(THREE_LINES.finditer(text), 40):
+        if (SERVICE.search(match.group(1)) or LOGIN_NEAR.search(match.group(1))) and typed_by_people(match.group(2)) and classes(match.group(2)) >= 2:
+            yield "password", "service, user and password line by line", LIKELY, match.group(2)
+    for match in itertools.islice(DOOR_CODE.finditer(text), 20):
+        yield "password", "code of a door, card or device", LOOK if general else LIKELY, match.group(1) or match.group(2)
     if WIRELESS.search(text[:4000]) or WIRELESS.search(" ".join(NAME_PARTS.findall(ctx["rel"].rsplit("/", 1)[-1]))):
-        for match in itertools.islice(WIRELESS_KEY.finditer(text), 40):
+        for match in itertools.islice(itertools.chain(WIRELESS_KEY.finditer(text), re.finditer(r"(?m)^[ \t]*[\w .\-]{2,32} / (\S{8,63})[ \t]*$", text)), 40):
             if typed_by_people(match.group(1)):
                 yield "password", "key of a wireless network", LOOK if general else LIKELY, match.group(1)
     lines = [m for m in itertools.islice(SERVICE_LINE.finditer(text), 300)]
@@ -1216,6 +1235,11 @@ def is_sample(text, ctx):
     place = ctx["rel"].split("/", 1)[-1]
     if INVENTED.search(place):
         return True
+    if TEST_NAME.search(place):  # round amounts, one like the other, or people numbered from one
+        amounts = [worth(m.group(0)) for m in itertools.islice(re.finditer(r"(?<![\w.,\-/])\d{4,6}(?:\.0+)?(?![\w\-/]|\.\d)", text[:20000]), 60)]
+        amounts = [a for a in amounts if not 1990 <= a <= 2040]
+        if len(amounts) >= 3 and all(a % 500 == 0 for a in amounts) or re.search(r"(?m)^\W{0,3}1[,;\t].*\n\W{0,3}2[,;\t].*\n\W{0,3}3[,;\t]", text[:4000]):
+            return True
     hits = len(SAMPLE_DATA.findall(text[:20000]))
     return hits >= 1 and bool(TEST_NAME.search(place)) or hits >= 4 and hits * 4 >= text.count("\n", 0, 20000) and not re.search(r"(?i)@(?!example\b|test\b|localhost\b|acme\b)[\w\-]+\.\w", text[:20000])
 
@@ -1243,6 +1267,9 @@ def about_a_thing(text, low):
     """A review of software or of a supplier uses the same words as an appraisal. The person in it is the one who wrote it."""
     if WORKER.search(text[:4000]):
         return False
+    top = next((x for x in text.split("\n") if x.strip()), "")
+    if (ABOUT_THING.search(top) or re.search(r"(?i)\b(?:system|platform|programm?|module?|website|hardware|printer|monitor|machine|maschine|anlage|système|sistema|systeem|course|training|seminar|workshop|kurs|schulung|formation|curso|corso|cursus|szkoleni\w*|utbildning)\b", top)) and not people_in(top, 5):
+        return True
     return len({m.group(0) for m in ABOUT_THING.finditer(low[:8000])}) >= 2 or bool(re.search(r"(?m)^[ \t#*\-]*(?:product|software|application|tool|system|supplier|vendor|produkt|anwendung|lieferant|logiciel|produit|fournisseur|producto|proveedor|produto|prodotto|fornitore|leverancier|dostawca|leverantör)\b[^\n:]{0,20}:|\b(?:the|this|die|diese|das|dieses|le|la|cette|ce|el|esta|este|il|het|de|deze) (?:applications?|software|tool|app|product|device|anwendung|programm|werkzeug|produkt|gerät|logiciel|outil|produit|aplicación|herramienta|programa|applicazione|strumento|applicatie)\b", low[:4000]))
 
 
@@ -1266,6 +1293,14 @@ def worth(text):
 def apart(line):
     """A line of a table with its fields set apart, so that `81200,84000` is two amounts and `81,200` stays one."""
     return re.sub(r"[;|\t]|,(?=\S)(?!\d{3}(?!\d))|(?<=\d{4}),(?=\d)", " ; ", line)
+
+
+ADDRESSED = re.compile(r"(?:\b(?:Dear|Liebe[rs]?|Sehr geehrte[rn]?|Hallo|Hi|Cher|Chère|Car[oa]|Gentile|Egregio|Estimad[oa]|Querid[oa]|Prezad[oa]|Exm[oa]|Beste|Geachte|Szanown[ya]|Drog[ia]|Hej|Bästa)\b\.?[ \t]+)?(?:\b(?:Mr|Ms|Mrs|Dr|Herrn?|Frau|Madame|Monsieur|Mme|M|Sr|Sra|Señora?|Signora?|Sig|Dott|Senhora?|Mevrouw|Meneer|Heer|Pani?|Panie|Fru)\b\.?[ \t]+)(" + NAME_WORD + r")")
+
+
+def addressed(text):
+    """`Lieber Herr Ackermann`: one name is enough behind a title."""
+    return any(m.group(1) not in TITLES and m.group(1) not in NOT_A_NAME for m in itertools.islice(ADDRESSED.finditer(text), 20))
 
 
 def pay_told(text, low, ctx, people):
@@ -1347,8 +1382,9 @@ def pay_of_people(text, low, ctx):
         cash = MONEY_HERE.search(text[match.end():match.end() + 90].split("\n\n")[0]) or MONEY_HERE.search(text[max(0, match.start() - 40):match.start()].rsplit("\n", 1)[-1])
         if cash and worth(cash.group(0)) >= 300:
             near += 1
-    if near and (people or worker) and len({p[2] for p in people}) <= 4 and not GENERAL_PAY.search(low):
-        first = people and people[0][0] < 160 or worker or re.search(r"\b(?:and|und|et|y|e|en|i|och)\s*$", text[max(0, people[0][0] - 6):people[0][0]])
+    named = people or worker or addressed(text[:4000])
+    if near and named and len({p[2] for p in people}) <= 4 and not GENERAL_PAY.search(low):
+        first = not people or people[0][0] < 160 or worker or re.search(r"\b(?:and|und|et|y|e|en|i|och)\s*$", text[max(0, people[0][0] - 6):people[0][0]])
         if near >= 2 or first or PERIOD.search(low):
             yield "pay data of one person", "a paper with a name and pay", LIKELY, "", 1
     own = OWN_PAY.findall(text) if len(text) < 1500 else []
@@ -1388,7 +1424,8 @@ def work_of_people(text, low, ctx):
         if len(graded) >= 3:
             yield "appraisal list", "names with grades, line by line", LIKELY, "", len(graded)
             return
-    if not any(p.search(low[:30000]) for p in JUDGING) and not SELF.search(low[:600]):
+    sides = len(text) < 20000 and GOOD_SIDES.search(text) and BAD_SIDES.search(text)
+    if not any(p.search(low[:30000]) for p in JUDGING) and not SELF.search(low[:600]) and not sides:
         return
     general = bool(FOR_ALL.search(low[:3000])) or bool(TEMPLATE.search(text[:3000]))
     if general and not WORKER.search(text[:4000]):
@@ -1406,7 +1443,7 @@ def work_of_people(text, low, ctx):
     if len(text) > 20000:
         return
     title = " ".join([x for x in lines[:12] if x.strip()][:3]).lower() + " " + file_words
-    said = set(judgements(low))
+    said = set(judgements(low)) | ({"sides"} if sides else set())
     if SELF.search(title) and (said or MY_WORK.search(low)) and len(text) < 8000:
         yield "appraisal of one person", "somebody's view of their own work", LIKELY, "", 1
         return
@@ -1414,8 +1451,8 @@ def work_of_people(text, low, ctx):
     body = re.sub(r"(?m)^\W?\[?\d[\d./:, \-]{4,22}\]?\s?[^\n:]{2,40}: ", "", body)  # who writes in a chat is not who is judged
     people = [p for p in people_in(body, 60)]
     if said and not people and len(text) < 8000 and len(things) < 2 and not general:  # `working with Jonas is hard, he misses every deadline`
-        named = [x for x in body.split("\n") if 12 < len(x) < 600 and A_PERSON(x, x)]
-        if named and (len(said) >= 2 or ABOUT_WORK.search(title)):
+        named = [n for m in itertools.islice(FIRST_NAME.finditer(body), 60) for n in m.groups() if n and n not in TITLES and n not in NOT_A_NAME and not NOUN.search(n)]
+        if (named or addressed(body)) and not about_a_thing(text, low) and (len(said) >= 2 or ABOUT_WORK.search(title)):
             yield "appraisal of one person", "judgements about one person's work", LIKELY, "", 1
     if not said or not people:
         return
@@ -1430,7 +1467,7 @@ def work_of_people(text, low, ctx):
     again = any(judgements(x.lower()) for x in lines for f in first if re.search(r"\b" + re.escape(f) + r"\b", x)) if len(first) < 12 else False
     if about_a_thing(text, low):
         yield "appraisal of one person", "judgements about one person's work", LOOK, "", 1
-    elif worker or topic and (close or again or people[0][0] < 160) or len(said) >= 2 and (again or people[0][0] < 160) and len(things) < 2:
+    elif worker or sides and people[0][0] < 160 or topic and (close or again or people[0][0] < 160) or len(said) >= 2 and (again or people[0][0] < 160) and len(things) < 2:
         yield "appraisal of one person", "judgements about one person's work", LIKELY, "", 1
     elif close or again:
         yield "appraisal of one person", "judgements about one person's work", LOOK, "", 1
@@ -2277,8 +2314,9 @@ class Scan:
     @staticmethod
     def slip(text, low):
         """A payslip with few fields: the title, a name, and amounts line by line."""
-        title = re.search(r"\b(?:pay ?slip|salary slip|pay ?stub|(?:gehalts|lohn|entgelt|verdienst)abrechnung|bulletin de (?:paie|salaire)|nómina|recibo de (?:salário|nómina)|busta paga|cedolino|loonstrook|lönespecifikation|lønseddel)\b", low[:600])
+        title = re.search(r"\b(?:pay ?slip|salary slip|pay ?stub|(?:gehalts|lohn|entgelt|verdienst)abrechnung|bulletin de (?:paie|salaire)|nómina|recibo de (?:salário|nómina)|busta paga|cedolino|loonstrook|salarisstrook|lönespecifikation|lönebesked|lønseddel|recibo de vencimento|folha de pagamento|holerite|contracheque|pasek (?:płacowy|wynagrodzenia)|odcinek (?:płacowy|wypłaty))\b", low[:600])
         amounts = re.findall(r"(?m)^[ \t]*[^\W\d_][^\n\d]{2,40}?[ \t:]+[\-+]?\d{1,3}(?:[.,' ]?\d{3})*[.,]\d\d\s*(?:€|EUR|USD|GBP|INR|CHF)?[ \t]*$", text[:6000])
+        amounts = amounts or [m for m in re.findall(r"(?m)^[ \t]*[^\W\d_][^\n\d]{2,40}?[ \t:]+(\d{1,3}(?:[.,' ]\d{3})+)[ \t]*(?:€|[A-Z]{3}|kr|zł)?[ \t]*$", text[:6000])]
         if title and len(amounts) >= 3 and re.search(A_NAME, text[title.end():title.end() + 2000]):
             yield "pay data of one person", "payslip", CERTAIN if len(amounts) >= 4 else LIKELY, "", 1
 
