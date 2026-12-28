@@ -42,13 +42,13 @@ ask:
     most: 20
   rules:
     ask: >-
-      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$line$$, line_number, $$type$$, type, $$database$$, database, $$user$$, user_name, $$address$$, coalesce(address, $$none$$), $$netmask$$, coalesce(netmask, $$none$$), $$method$$, auth_method, $$map$$, coalesce((SELECT substr(o, 5) FROM unnest(options) o WHERE o LIKE $$map=%$$), $$$$), $$broken$$, error IS NOT NULL) ORDER BY line_number) FROM pg_hba_file_rules'
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$line$$, CASE WHEN coalesce(to_jsonb(r)->>$$file_name$$, $$$$) IN ($$$$, current_setting($$hba_file$$)) THEN $$$$ ELSE to_jsonb(r)->>$$file_name$$ || $$:$$ END || line_number, $$type$$, type, $$database$$, database, $$user$$, user_name, $$address$$, coalesce(address, $$none$$), $$netmask$$, coalesce(netmask, $$none$$), $$method$$, auth_method, $$map$$, coalesce((SELECT substr(o, 5) FROM unnest(options) o WHERE o LIKE $$map=%$$), $$$$), $$broken$$, error IS NOT NULL) ORDER BY coalesce((to_jsonb(r)->>$$rule_number$$)::int, line_number)) FROM pg_hba_file_rules r'
     as: json
     each: sockets
     most: 20
   roles:
     ask: >-
-      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$name$$, rolname, $$superuser$$, rolsuper, $$login$$, rolcanlogin, $$create_role$$, rolcreaterole, $$first$$, oid = 10, $$reads$$, pg_has_role(oid, $$pg_read_server_files$$, $$MEMBER$$), $$writes$$, pg_has_role(oid, $$pg_write_server_files$$, $$MEMBER$$), $$runs$$, pg_has_role(oid, $$pg_execute_server_program$$, $$MEMBER$$)) ORDER BY oid) FROM pg_roles WHERE oid = 10 OR oid >= 16384'
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<port>/postgres?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT json_agg(json_build_object($$name$$, rolname, $$superuser$$, rolsuper, $$becomes_superuser$$, EXISTS (SELECT FROM pg_roles s WHERE s.rolsuper AND s.oid <> pg_roles.oid AND NOT pg_roles.rolsuper AND (pg_has_role(pg_roles.oid, s.oid, $$MEMBER WITH ADMIN OPTION$$) OR pg_has_role(pg_roles.oid, s.oid, CASE WHEN current_setting($$server_version_num$$)::int >= 160000 THEN $$SET$$ ELSE $$MEMBER$$ END))), $$login$$, rolcanlogin, $$create_role$$, rolcreaterole, $$first$$, oid = 10, $$reads$$, pg_has_role(oid, $$pg_read_server_files$$, $$MEMBER$$), $$writes$$, pg_has_role(oid, $$pg_write_server_files$$, $$MEMBER$$), $$runs$$, pg_has_role(oid, $$pg_execute_server_program$$, $$MEMBER$$)) ORDER BY oid) FROM pg_roles WHERE oid = 10 OR oid >= 16384'
     as: json
     each: sockets
     most: 20
@@ -78,7 +78,7 @@ ask:
     most: 200
   functions:
     ask: >-
-      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<server>?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT coalesce(json_agg(json_build_object($$name$$, p.oid::regprocedure::text, $$owner$$, r.rolname, $$as_owner$$, p.prosecdef, $$path$$, coalesce(p.proconfig::text LIKE $$%search_path=%$$, false), $$language$$, l.lanname, $$trusted$$, l.lanpltrusted OR l.oid < 16384)), $$[]$$) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner JOIN pg_language l ON l.oid = p.prolang WHERE p.oid >= 16384 AND r.rolsuper AND has_function_privilege($$public$$, p.oid, $$EXECUTE$$)'
+      psql -XAtqw -v ON_ERROR_STOP=1 -d 'postgresql://:<server>?connect_timeout=10&options=-cdefault_transaction_read_only%3Don%20-cstatement_timeout%3D30s' -c 'SELECT coalesce(json_agg(json_build_object($$name$$, p.oid::regprocedure::text, $$owner$$, r.rolname, $$as_owner$$, p.prosecdef, $$path$$, coalesce((SELECT substr(o, 13) FROM unnest(p.proconfig) o WHERE o LIKE $$search_path=%$$), $$not set$$), $$language$$, l.lanname, $$trusted$$, l.lanpltrusted OR l.oid < 16384)), $$[]$$) FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner JOIN pg_language l ON l.oid = p.prolang WHERE p.oid >= 16384 AND r.rolsuper AND has_function_privilege($$public$$, p.oid, $$EXECUTE$$)'
     as: json
     each: databases
     most: 200
@@ -186,6 +186,8 @@ checks:
     confirm: psql -c '\du'
     tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
     broken_by: {roles: ['"name" : "app", "superuser" : false', '"name" : "app", "superuser" : true']}
+    also:
+      - {what: a member of a superuser role, change: {roles: ['"name" : "app", "superuser" : false, "becomes_superuser" : false', '"name" : "app", "superuser" : false, "becomes_superuser" : true']}, want: fail}
   PG-SERVER-FILES:
     each: roles
     object: "{asked_for.port}: {name}"
@@ -228,19 +230,24 @@ checks:
     broken_by: {schemas: ['"name" : "public", "everybody_creates" : false', '"name" : "public", "everybody_creates" : true']}
   PG-FUNCTION:
     each: functions
+    from: [schemas]
     object: "{asked_for.server}: {name}"
     class: database.function_as_superuser
     weight: high
     says: everybody may call a function that works with the rights of a superuser and can be led astray, or that is written in a language without limits
-    want: SECURITY DEFINER functions with a fixed search_path, and languages such as plpython3u for named roles only
+    want: SECURITY DEFINER functions with a fixed search_path of schemas where not everybody creates and with pg_temp at its end, and languages such as plpython3u for named roles only
     fix: "ALTER FUNCTION NAME SET search_path = pg_catalog, pg_temp; or REVOKE EXECUTE ON FUNCTION NAME FROM PUBLIC and grant it by name."
     breaks: Callers that were not named, and functions that find their tables only through the search path.
     confirm: psql DATABASE -c '\df+ NAME'
     empty: {pass_if: databases}
     tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
-    broken_by: {functions: ['"as_owner" : true, "path" : true', '"as_owner" : true, "path" : false']}
+    broken_by: {functions: ['"path" : "public, pg_temp"', '"path" : "not set"']}
     also:
-      - {what: a function that works with the rights of its caller, change: {functions: ['"as_owner" : true, "path" : true', '"as_owner" : false, "path" : false']}, want: pass}
+      - {what: a function that works with the rights of its caller, change: {functions: ['"as_owner" : true, "path" : "public, pg_temp"', '"as_owner" : false, "path" : "not set"']}, want: pass}
+      - {what: a path without the place for temporary tables, change: {functions: ['"path" : "public, pg_temp"', '"path" : "public"']}, want: fail}
+      - {what: nothing but the own tables of the server, change: {functions: ['"path" : "public, pg_temp"', '"path" : "pg_catalog, pg_temp"']}, want: pass}
+      - {what: a schema where everybody creates, change: {functions: ['"path" : "public, pg_temp"', '"path" : "\"$user\", public, pg_temp"'], schemas: ['"name" : "public", "everybody_creates" : false', '"name" : "public", "everybody_creates" : true']}, want: fail}
+      - {what: an empty path, change: {functions: ['"path" : "public, pg_temp"', '"path" : "\"\""']}, want: pass}
       - {what: a language without limits, change: {functions: ['"language" : "sql", "trusted" : true', '"language" : "plpython3u", "trusted" : false']}, want: fail}
   PG-SLOT:
     each: slots
@@ -283,3 +290,7 @@ checks:
     confirm: psql -c 'SHOW log_connections'
     tried: {on: "PostgreSQL 14, 16 and 18", grade: real, date: 2026-12-25}
     broken_by: {server: ['"log_connections" : "on"', '"log_connections" : "off"']}
+    also:
+      - {what: another word for off, change: {server: ['"log_connections" : "on"', '"log_connections" : "false"']}, want: fail}
+      - {what: the words of version 18, change: {server: ['"log_connections" : "on"', '"log_connections" : "receipt, authorization"']}, want: pass}
+      - {what: only that somebody knocked, change: {server: ['"log_connections" : "on"', '"log_connections" : "receipt"']}, want: fail}

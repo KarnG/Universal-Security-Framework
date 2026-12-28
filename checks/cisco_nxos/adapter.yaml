@@ -85,6 +85,21 @@ checks:
     broken_by: {config: ["aaa authentication login default group CENTRAL\n", ""]}
     also:
       - {what: asked only here, change: {config: ["login default group CENTRAL", "login default local"]}, want: fail}
+  NX-SERVER-KEY:
+    each: config
+    empty: na
+    object: "{name}"
+    class: passwords.readable
+    weight: medium
+    says: the key that the device shares with its TACACS+ or RADIUS server can be read out of the configuration, because type 0 is plain text and type 7 can be turned back. With it somebody can play the server, or read what the two say to each other
+    want: type 6
+    fix: "Set a main key (key config-key ascii) and `feature password encryption aes`, then give the server entry a new key. Treat the old one as known."
+    breaks: Nobody signs in through the server until both sides have the new key. Without the main key a saved configuration cannot be used on another device.
+    confirm: "show running-config | include key"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-28}
+    broken_by: {config: ['key 6 "JDYkqyIFWeBvzpljSfWmRZrmPlantedKeyRSE"', 'key 7 0822455D0A16']}
+    also:
+      - {what: plain text, change: {config: ['key 6 "JDYkqyIFWeBvzpljSfWmRZrmPlantedKeyRSE"', 'key 0 "planted"']}, want: fail}
   NX-PASSWORD-WEAK:
     each: config
     empty: na

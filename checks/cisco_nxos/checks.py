@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from usvaf.configs import Line, first, hits, indented, lets_everybody, prepared, switch
+from usvaf.configs import Line, first, hits, indented, lets_everybody, prepared, server_keys, switch
 from usvaf.readers import Odd
 from usvaf.truth import Judged, NotProved
 
@@ -24,7 +24,7 @@ def read_config(raw: str) -> list[dict]:
     if not (version and name and interfaces and vty) or first(top, "end"):
         raise Odd("no version, host name, interface or `line vty`: this is not a whole running configuration of NX-OS")
     lists = _lists(top)
-    return [_device(top, name[1], version[1], interfaces), *_access(top, lists, vty), *_accounts(top), *_communities(top, lists)]
+    return [_device(top, name[1], version[1], interfaces), *_access(top, lists, vty), *_accounts(top), *server_keys(top), *_communities(top, lists)]
 
 
 def _lists(top: list[Line]) -> dict[str, bool | None]:
@@ -143,6 +143,14 @@ def nx_from_everywhere(row, see) -> Judged | None:
 
 def nx_own_accounts(row, see) -> Judged | None:
     return Judged(row["asks"], "a central server is asked" if row["asks"] else "only the accounts on the device are known") if row["kind"] == "device" else None
+
+
+def nx_server_key(row, see) -> Judged | None:
+    if row["kind"] != "key":
+        return None
+    if row["form"] not in ("0", "6", "7"):
+        raise NotProved(f"{row['name']}: a key in a form that is not known")
+    return Judged(row["form"] == "6", f"{row['name']} has a key of type {row['form']}")
 
 
 def nx_password_weak(row, see) -> Judged | None:

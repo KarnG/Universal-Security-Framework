@@ -7,7 +7,7 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 
 `usvaf admin questions NAME` shows every line that is asked of a product.
 
-## Always on: 33 products, 435 checks
+## Always on: 33 products, 437 checks
 
 | Product | Name | Asked by | Class of the target | Checks | Real | Example |
 |---|---|---|---|---|---|---|
@@ -15,8 +15,8 @@ This page is written by a program from `checks/` and `sets/`. Do not edit it. Af
 | [Apache CloudStack](#cloudstack) | `cloudstack` | HTTPS | `cloudstack` | 14 | 0 | 14 |
 | [Arista EOS](#arista_eos) | `arista_eos` | a file that you collect | `arista-eos` | 10 | 0 | 10 |
 | [AWS account](#aws) | `aws` | HTTPS (AWS) | `aws-account` | 28 | 0 | 28 |
-| [Cisco IOS and IOS XE](#cisco_ios) | `cisco_ios` | a file that you collect | `cisco-ios`, `cisco-ios-xe` | 18 | 0 | 18 |
-| [Cisco NX-OS](#cisco_nxos) | `cisco_nxos` | a file that you collect | `cisco-nxos` | 9 | 0 | 9 |
+| [Cisco IOS and IOS XE](#cisco_ios) | `cisco_ios` | a file that you collect | `cisco-ios`, `cisco-ios-xe` | 19 | 0 | 19 |
+| [Cisco NX-OS](#cisco_nxos) | `cisco_nxos` | a file that you collect | `cisco-nxos` | 10 | 0 | 10 |
 | [First passwords that makers published](#passwords) | `passwords` | a sign-in with a published password | every target | 1 | 1 | 0 |
 | [Fortinet FortiGate](#fortios) | `fortios` | a file that you collect | `fortigate`, `fortios` | 13 | 0 | 13 |
 | [IBM Spectrum LSF](#lsf) | `lsf` | SSH | `ibm-lsf`, `lsf` | 13 | 0 | 13 |
@@ -74,7 +74,7 @@ Active Directory.
 - Account: An ordinary user of the domain, in no group but Domain Users. Give its name as NAME@DOMAIN. It needs no other right.
 - Real: Samba 4.19.5 as domain controller
 - Example: Samba 4.19.5 as domain controller without the schema of LAPS; Samba 4.19.5 as domain controller with a trust put in by hand; Samba 4.19.5 as domain controller with certificate templates put in by hand
-- Limits and hints: One domain controller answers for one domain. Ask one of each domain in the forest. What LDAP does not show, and what is therefore not judged here: settings in the registry of a certificate authority (EDITF_ATTRIBUTESUBJECTALTNAME2) and its web pages for requests, local groups of computers, files in SYSVOL, password rules for single groups (only administrators see them), the audit list of an entry. A refusal for a group is not subtracted from a permission for another one, so the list of who may change something is rather too long.
+- Limits and hints: One domain controller answers for one domain. Ask one of each domain in the forest. What LDAP does not show, and what is therefore not judged here: settings in the registry of a certificate authority (EDITF_ATTRIBUTESUBJECTALTNAME2) and its web pages for requests, local groups of computers, files in SYSVOL, password rules for single groups (only administrators see them), the audit list of an entry, who may read the password of a group managed service account today (who may change that list is judged). A refusal for a group is not subtracted from a permission for another one, so the list of who may change something is rather too long.
 
 ### arista_eos
 

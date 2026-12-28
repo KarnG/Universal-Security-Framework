@@ -18,7 +18,11 @@ from usvaf.truth import Judged, NotProved
 LIST_OF = "2026-12-25"
 ENDS = {38: "2028-02-28", 37: "2027-10-28", 36: "2027-06-28", 35: "2027-02-28"}
 
-OF_THE_CLUSTER = {"kube-system", "kube-public", "kube-node-lease", "kube-flannel", "calico-system", "calico-apiserver", "tigera-operator", "longhorn-system"}
+# Whole names only: anybody who may make a namespace may call it `cattle-mine`. Those of Rancher are from its PodSecurityConfiguration for 2.16
+RANCHER = """cattle-alerting cattle-capi-system cattle-csp-adapter-system cattle-elemental-system cattle-epinio-system cattle-externalip-system cattle-fleet-local-system cattle-fleet-system cattle-gatekeeper-system
+cattle-global-data cattle-global-nt cattle-impersonation-system cattle-logging cattle-logging-system cattle-monitoring-system cattle-neuvector-system cattle-prometheus cattle-provisioning-capi-system
+cattle-resources-system cattle-scc-system cattle-sriov-system cattle-system cattle-turtles-system cattle-ui-plugin-system cattle-windows-gmsa-system""".split()
+OF_THE_CLUSTER = {"kube-system", "kube-public", "kube-node-lease", "kube-flannel", "calico-system", "calico-apiserver", "tigera-operator", "longhorn-system", *RANCHER}
 NOBODY, ANYBODY = {"system:anonymous", "system:unauthenticated"}, {"system:authenticated", "system:serviceaccounts"}
 HOLDERS = {"system:masters", "kubeadm:cluster-admins"}      # nobody can list who has a certificate of these groups
 WORKLOADS = [("", "replicationcontrollers"), ("apps", "deployments"), ("apps", "daemonsets"), ("apps", "statefulsets"), ("apps", "replicasets"), ("batch", "jobs"), ("batch", "cronjobs")]
@@ -29,6 +33,10 @@ HARMLESS = {("authorization.k8s.io", "selfsubjectaccessreviews"), ("authorizatio
 STRONG_CAPABILITIES = {"ALL", "SYS_ADMIN", "SYS_PTRACE", "SYS_MODULE", "SYS_RAWIO", "DAC_READ_SEARCH", "BPF"}
 RULES_THE_NODE = re.compile(r"/|/(etc|root|boot|dev|proc|usr|var|run|var/run|var/lib|var/lib/kubelet|var/lib/rancher|var/lib/docker|var/lib/containerd|run/containerd|run/k3s)(/.*)?|.*\.sock")
 TOKEN_LIES_IN = "/var/run/secrets/kubernetes.io/serviceaccount"
+# The same for a volume that somebody claimed, but only folders that rule the node for certain: `/var/lib/files` is a usual place for data.
+# A folder that a program made for this one claim (local-path of k3s, hostpath of minikube) holds nothing else.
+RULES_AS_VOLUME = re.compile(r"/|/(etc|root|boot|dev|proc|sys|usr|bin|sbin|lib|lib64|run)(/.*)?|/home|/var|/var/(lib|log|run|spool)|/var/run/.*|/var/spool/cron(/.*)?|/var/lib/(kubelet|rancher|docker|containerd|etcd|cloud|systemd)(/.*)?")
+MADE_FOR_ONE = re.compile(r"/.+/pvc-[0-9a-f-]{36}(_[^/]*)?")
 ONLY_LOGS = re.compile(r"/var/log(/.*)?")
 # Volumes that are no folder of a file server: disks for one node at a time, and what the cluster itself puts into a pod.
 DISKS = {"ebs.csi.aws.com", "pd.csi.storage.gke.io", "disk.csi.azure.com", "rbd.csi.ceph.com", "driver.longhorn.io", "csi.vsphere.vmware.com", "iscsi", "fc", "rbd", "awsElasticBlockStore", "gcePersistentDisk", "azureDisk", "cinder", "vsphereVolume"}
@@ -96,7 +104,7 @@ def read_pods(raw: str) -> list[dict]:
         if "pod-template-hash" in labels:
             workload = workload.removesuffix(f"-{labels['pod-template-hash']}")
         user = _user(_get(spec, "securityContext", {}), "image")
-        programs = [_container(c, user) for part in ("containers", "initContainers", "ephemeralContainers") for c in _get(spec, part, [])]
+        programs = [_container(c, user, _get(spec, "securityContext", {})) for part in ("containers", "initContainers", "ephemeralContainers") for c in _get(spec, part, [])]
         out.append({**_base(one), "workload": workload, "node": _get(spec, "nodeName", ""), "account": _get(spec, "serviceAccountName", "") or "default", "token": _token(spec),
                     "over": _get(one, "status.phase", "") in ("Succeeded", "Failed"), "labels": _pairs(labels), "host_network": _get(spec, "hostNetwork", False), "host_pid": _get(spec, "hostPID", False), "host_ipc": _get(spec, "hostIPC", False),
                     "own_users": spec.get("hostUsers") is False, "containers": programs, "volumes": [_volume(v, meta["name"]) for v in _get(spec, "volumes", [])]})
@@ -116,10 +124,10 @@ def _user(context: dict, default: str) -> str:
     return "not root" if context.get("runAsNonRoot") else default
 
 
-def _container(one: dict, user: str) -> dict:
+def _container(one: dict, user: str, outer: dict) -> dict:
     context = _get(one, "securityContext", {})
     return {"name": one["name"], "image": _get(one, "image", ""), "words": [str(word) for word in _get(one, "command", []) + _get(one, "args", [])], "privileged": _get(context, "privileged", False), "user": _user(context, user),
-            "added": [str(c).upper().removeprefix("CAP_") for c in _get(context, "capabilities.add", [])], "dropped": [str(c).upper().removeprefix("CAP_") for c in _get(context, "capabilities.drop", [])],
+            "host_process": _get(context, "windowsOptions.hostProcess", False) or _get(outer, "windowsOptions.hostProcess", False), "added": [str(c).upper().removeprefix("CAP_") for c in _get(context, "capabilities.add", [])], "dropped": [str(c).upper().removeprefix("CAP_") for c in _get(context, "capabilities.drop", [])],
             "mounts": [{"volume": m["name"], "inside": _get(m, "subPath", "") or _get(m, "subPathExpr", ""), "read_only": _get(m, "readOnly", False)} for m in _get(one, "volumeMounts", [])]}
 
 
@@ -187,7 +195,21 @@ def _selector(given: dict) -> dict:
 
 
 def read_policies(raw: str) -> list[dict]:
-    return [{**_base(one), "selects": _selector(_get(one, "spec.podSelector", {})), "incoming": "Ingress" in _get(one, "spec.policyTypes", ["Ingress"])} for one in _items(raw)]
+    return [{**_base(one), "selects": _selector(_get(one, "spec.podSelector", {})), "incoming": "Ingress" in _get(one, "spec.policyTypes", ["Ingress"]), "opens_all": any(_opens_all(rule) for rule in _get(one, "spec.ingress", []))} for one in _items(raw)]
+
+
+def _opens_all(rule: dict) -> bool:
+    """A rule that lets every pod of the cluster come to every port. A list that is left out or empty stands for everybody, and for all ports."""
+    ports, senders = _get(rule, "ports", []), _get(rule, "from", [])
+    every_port = not ports or any(_get(p, "protocol", "TCP") == "TCP" and (p.get("port") is None or type(p["port"]) is int and p["port"] <= 1024 and _get(p, "endPort", 0) >= 60000) for p in ports)
+    return every_port and (not senders or any(_is_all(peer) for peer in senders))
+
+
+def _is_all(peer: dict) -> bool:
+    if "ipBlock" in peer:
+        return _get(peer, "ipBlock.cidr", "").endswith("/0")
+    pods, spaces = _selector(_get(peer, "podSelector", {})), _selector(_get(peer, "namespaceSelector", {}))
+    return peer.get("namespaceSelector") is not None and not any((*pods.values(), *spaces.values()))
 
 
 def read_webhooks(raw: str) -> list[dict]:
@@ -404,7 +426,7 @@ def people(version, see):
     rights = _rights(see)
     for kind, name, home in rights.of:
         got, everywhere = rights.powers((kind, name, home)), rights.rules((kind, name, home)).get("", [])
-        yield {"kind": kind, "name": name, "home": home, "label": f"{home}/{name}" if home else name, "part": _part(kind, name, home), "cluster": got["cluster"], "all": _may(everywhere, {"*"}, "*", "*"),
+        yield {"kind": kind, "name": name, "home": home, "label": f"{home}/{name}" if home else name, "part": _part(kind, name, home, see), "cluster": got["cluster"], "all": _may(everywhere, {"*"}, "*", "*"),
                "starts": [{"namespace": space, "why": why} for space, why in got["starts"].items()], "enters": [{"namespace": space, "why": why} for space, why in got["enters"].items()],
                "secrets": _may(everywhere, {"get", "list", "watch"}, "", "secrets")}
     for table in ("grants", "namespaces", "pods"):
@@ -422,14 +444,16 @@ def _others_decide(version, see) -> str:
     return ""
 
 
-def _of_the_cluster(space: str) -> bool:
-    return space in OF_THE_CLUSTER or space.startswith(("openshift-", "cattle-"))
+def _of_the_cluster(space: str, see) -> bool:
+    """A namespace that came with the cluster. The beginning of a name proves nothing by itself: only OpenShift keeps `openshift-` for its own parts."""
+    openshift = any(row["name"] == "config.openshift.io" for row in see.all("groups"))
+    return space in OF_THE_CLUSTER or openshift and space.startswith("openshift-")
 
 
-def _part(kind: str, name: str, home: str) -> bool:
+def _part(kind: str, name: str, home: str, see) -> bool:
     """A part of the cluster itself, not a person and not a program of somebody."""
     if kind == "ServiceAccount":
-        return _of_the_cluster(home)
+        return _of_the_cluster(home, see)
     if kind == "User" and name in PARTS:
         return True
     return name.startswith("system:") and name not in NOBODY | ANYBODY | HOLDERS and not name.startswith("system:serviceaccounts:")
@@ -457,22 +481,31 @@ def starts(version, see):
     yield from ({**row} for row in found)
 
 
-def _strong(pod) -> list[str]:
-    """What takes away the wall between the pod and its node."""
+def _rules_the_node(volume) -> bool:
+    """Does this volume, which a claim stands for, hold a folder that leads to the node itself?"""
+    path = f"/{volume['path'].strip('/')}"
+    return volume["kind"] in ("hostPath", "local") and bool(RULES_AS_VOLUME.fullmatch(path)) and not MADE_FOR_ONE.fullmatch(path)
+
+
+def _strong(pod, claims: dict) -> list[str]:
+    """What takes away the wall between the pod and its node, also when a claim stands before the folder."""
     out = [f"{name} of the node" for name, on in (("the network", pod["host_network"]), ("the processes", pod["host_pid"]), ("the shared memory", pod["host_ipc"])) if on]
     for one in pod["containers"]:
+        out += ["a process of the node"] if one["host_process"] else []
         out += ["privileged"] if one["privileged"] else [f"the right {name}" for name in one["added"] if name in STRONG_CAPABILITIES]
-    return list(dict.fromkeys(out + [f"the folder {v['path']} of the node" for v in pod["volumes"] if v["kind"] == "hostPath"]))
+    behind = [claims[name] for v in pod["volumes"] if v["kind"] == "persistentVolumeClaim" and (name := f"{pod['namespace']}/{v['claim']}") in claims]
+    return list(dict.fromkeys(out + [f"the folder {v['path']} of the node" for v in (*(v for v in pod["volumes"] if v["kind"] == "hostPath"), *filter(_rules_the_node, behind))]))
 
 
 def workloads(version, see):
     """One row for everything that runs, however many pods it has."""
     out: dict[tuple, dict] = {}
+    claims = {v["claim"]: v for v in see.some("volumes") if v["claim"]}
 
     def add(pod) -> tuple:
         if not pod["over"]:
             row = out.setdefault((pod["namespace"], pod["workload"]), {"namespace": pod["namespace"], "workload": pod["workload"], "strong": [], "images": [], "words": [], "labels": pod["labels"]})
-            row["strong"] = list(dict.fromkeys(row["strong"] + _strong(pod)))
+            row["strong"] = list(dict.fromkeys(row["strong"] + _strong(pod, claims)))
             row["images"] += [one["image"] for one in pod["containers"]]
             row["words"] += [word for one in pod["containers"] for word in one["words"]]
         return ()
@@ -482,7 +515,7 @@ def workloads(version, see):
     except NotProved as error:
         trouble = error
     yield from out.values()
-    see.all("pods")
+    see.all("pods"), see.all("volumes")
     if trouble:
         raise trouble
 
@@ -583,7 +616,7 @@ def _open_in(pod, see) -> tuple[bool, list[str], bool, str]:
     claims = {v["claim"]: v for v in see.some("volumes")}
     for one in pod["containers"]:
         free = one["user"] == "0" and "ALL" not in one["dropped"] and not pod["own_users"] or one["privileged"] and one["user"] == "0"
-        hits = one["privileged"] or pod["host_pid"] and bool({"SYS_ADMIN", "SYS_PTRACE", "ALL"} & set(one["added"]))
+        hits = one["privileged"] or one["host_process"] or pod["host_pid"] and bool({"SYS_ADMIN", "SYS_PTRACE", "ALL"} & set(one["added"]))
         for mount in one["mounts"]:
             volume = volumes.get(mount["volume"])
             if volume is None or volume["kind"] in FROM_THE_CLUSTER:
@@ -593,6 +626,7 @@ def _open_in(pod, see) -> tuple[bool, list[str], bool, str]:
                 hits = hits or bool(RULES_THE_NODE.fullmatch(volume["path"])) and not ONLY_LOGS.fullmatch(volume["path"]) and not mount["read_only"]
             elif volume["kind"] == "persistentVolumeClaim":
                 claim = claims.get(f"{pod['namespace']}/{volume['claim']}")
+                hits = hits or bool(claim) and _rules_the_node(claim) and not mount["read_only"]
                 found, why = _behind(claim, pod["node"]) if claim else ([], f"{pod['name']} has the claim {volume['claim']} open, and no volume says that it belongs to it" if pod["node"] else "")
             else:
                 found, why = _behind(volume, pod["node"])
@@ -636,8 +670,12 @@ def fact_runs(version, see) -> list[dict]:
 def _runs_started(system: str, space: str, nodes: list[str], shared: list[tuple[str, str]], see) -> list[dict]:
     """`baseline` stops privileged pods and folders of the node. It does not stop a volume over NFS, `restricted` does."""
     level, own = _level(space, see), _claimed(space, see)
+    ruled = [volume for volume in see.some("volumes") if volume["claim"].startswith(f"{space}/") and _rules_the_node(volume)]
+    there = sorted({node for volume in ruled for node in volume["nodes"] or nodes})      # no rule for pods looks behind a claim. Without a name in the volume it is the folder of whichever node runs the pod
     folders = own + (shared if level in ("privileged", "baseline") else [])
     out = _runs(system, nodes if level == "privileged" else [], [place for place, doubt in folders if not doubt])
+    if there:
+        out += _runs(system, there, [], f"pods in {space} open the folder {ruled[0]['path']} of the node through a claim, but not as root" if level == "restricted" else "")
     for doubt in sorted({doubt for _, doubt in folders if doubt}):
         out += _runs(system, [], [place for place, why in folders if why == doubt], doubt)
     if level == "baseline":
@@ -760,22 +798,25 @@ def k8s_pod_limits(space, see) -> Judged:
 
 
 def k8s_pod_root(row, see) -> Judged:
-    if not row["strong"] or _of_the_cluster(row["namespace"]):
+    known = _of_the_cluster(row["namespace"], see)
+    if not row["strong"] or known:
         return Judged(True, "a part of the cluster" if row["strong"] else "no rights on the node")
     return Judged(False, some(row["strong"]))
 
 
 def k8s_token_unused(row, see) -> Judged:
-    return Judged(row["rights"] or _of_the_cluster(row["namespace"]), f"in {some(row['pods'])}")
+    known = _of_the_cluster(row["namespace"], see)
+    return Judged(row["rights"] or known, f"in {some(row['pods'])}")
 
 
 def k8s_network_open(space, see) -> Judged:
     pods = [pod for pod in see.all("pods") if pod["namespace"] == space["name"] and not pod["over"] and not pod["host_network"]]
     rules = [rule for rule in see.all("policies") if rule["namespace"] == space["name"] and rule["incoming"]]
     others = {row["name"] for row in see.all("groups")} & OTHER_NETWORK_RULES
-    if not pods or _of_the_cluster(space["name"]):
+    if not pods or _of_the_cluster(space["name"], see):
         return Judged(True, "a part of the cluster" if pods else "nothing runs here")
-    free = sorted({pod["workload"] for pod in pods if not any(_fits(pod["labels"], rule["selects"]) for rule in rules)})
+    closed, opened = [rule for rule in rules if not rule["opens_all"]], [rule for rule in rules if rule["opens_all"]]      # all rules for a pod add up, so one that opens everything decides
+    free = sorted({pod["workload"] for pod in pods if any(_fits(pod["labels"], rule["selects"]) for rule in opened) or not any(_fits(pod["labels"], rule["selects"]) for rule in closed)})
     if free and others:
         raise NotProved(f"{space['name']}: there may be rules of {some(sorted(others))}, which were not read")
     return Judged(not free, f"every pod of the cluster reaches {some(free)}" if free else "every pod has rules")
@@ -816,8 +857,10 @@ def k8s_no_log(row, see) -> Judged:
 
 
 def k8s_secrets_plain(row, see) -> Judged:
-    good = bool(dict(row["flags"]).get("encryption-provider-config"))
-    return Judged(good, "a file with keys is set" if good else "no encryption is set")
+    """The API never shows the file behind the option. When it names `identity` first, secrets are still written as they are."""
+    if file := dict(row["flags"]).get("encryption-provider-config"):
+        raise NotProved(f"Which provider stands first for secrets in {file[:100]} on the control plane? It has to be kms, secretbox, aescbc or aesgcm, and not identity. And were all secrets written again since?")
+    return Judged(False, "no encryption is set")
 
 
 def k8s_webhook_open(row, see) -> Judged:

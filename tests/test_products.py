@@ -127,7 +127,7 @@ def test_a_healthy_system(name, usvaf, tmp_path):  # noqa: F811 - the fixture
         part, findings = scan(usvaf, adapter, port)
     assert part["state"] == "assessed", part["why"]
     assert not findings, [(f["check"], f["seen"]) for f in findings]
-    other = {row["check"]: row["why"] for row in part["not_proved"] if not all("only tried on a maker" in why for why in row["why"])}
+    other = {row["check"]: row["why"] for row in part["not_proved"] if not adapter.checks[row["check"]].get("never_pass") and not all("only tried on a maker" in why for why in row["why"])}
     assert not other, other
     assert {command for command, _, _ in seen} <= {"GET", "POST", "DELETE"} and SECRET not in json.dumps(result(usvaf))
 

@@ -26,6 +26,8 @@ function global:Get-CimInstance {
         'Win32_Service' {
             Row @{ Name = 'Spooler'; StartName = 'LocalSystem'; StartMode = 'Auto'; State = 'Running'; PathName = 'C:\Windows\System32\spoolsv.exe' }
             Row @{ Name = 'InvoiceSync'; StartName = 'CORP\svc-invoice$'; StartMode = 'Auto'; State = 'Running'; PathName = '"C:\Program Files\Invoice Sync\sync.exe" --password Winter-2026 --db=hr' }
+            Row @{ Name = 'Dash'; StartName = 'LocalSystem'; StartMode = 'Auto'; State = 'Running'; PathName = 'C:\Program Files\Acme - Sync\svc.exe -token abc123' }
+            Row @{ Name = 'Dash2'; StartName = 'LocalSystem'; StartMode = 'Auto'; State = 'Running'; PathName = 'C:\Tools\old - 2\run -token abc123' }
             Row @{ Name = 'Odd'; StartName = 'LocalSystem'; StartMode = 'Manual'; State = 'Stopped'; PathName = 'C:\Tools\run -token abc123 second.exe' }
         }
         'Win32_EncryptableVolume' { Row @{ DriveLetter = 'C:'; VolumeType = [uint32]0; ProtectionStatus = [uint32]1 } }
@@ -47,7 +49,7 @@ $global:Registry = @{
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\LAPS' = @{ BackupDirectory = 2 }
     'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' = @{ EnableScriptBlockLogging = 1 }
 }
-function global:Test-Path { param($LiteralPath) if ($LiteralPath -like 'HKLM:*') { $global:Registry.ContainsKey($LiteralPath) -or $LiteralPath -like '*AdmPwd' } else { [IO.File]::Exists($LiteralPath) } }
+function global:Test-Path { param($LiteralPath, $PathType) if ($PathType -eq 'Leaf') { return $LiteralPath -in 'C:\Program Files\Acme - Sync\svc.exe', 'C:\Tools\old - 2\run.exe' }; if ($LiteralPath -like 'HKLM:*') { $global:Registry.ContainsKey($LiteralPath) -or $LiteralPath -like '*AdmPwd' } else { [IO.File]::Exists($LiteralPath) } }
 function global:Get-Item {
     param($LiteralPath)
     if ($LiteralPath -like 'WSMan:*Basic') { return Row @{ Value = 'false' } }

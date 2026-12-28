@@ -127,6 +127,22 @@ checks:
       - {what: plain text, change: {config: ["secret 9 $9$Yw1cV7bN4mQe2r$T8yU6iO0pLkJhGfDsAzXcVbNmQwErTyUiOpAsDfGhJk", "password 0 planted"]}, want: fail}
       - {what: a password on a line, change: {config: [" stopbits 1", " password 7 0822455D0A16"]}, want: fail}
       - {what: a form that nobody knows, change: {config: ["privilege 15 secret 9 $9$", "privilege 15 secret 12 $12$"]}, want: not proved}
+  IOS-SERVER-KEY:
+    each: config
+    empty: na
+    object: "{name}"
+    class: passwords.readable
+    weight: medium
+    says: the key that the device shares with its TACACS+ or RADIUS server can be read out of the configuration, because type 0 is plain text and type 7 can be turned back. With it somebody can play the server, or read what the two say to each other
+    want: type 6
+    fix: "Set a main key (key config-key password-encrypt) and `password encryption aes`, then give the server entry a new key. Treat the old one as known."
+    breaks: Nobody signs in through the server until both sides have the new key. Without the main key a saved configuration cannot be used on another device.
+    confirm: "show running-config | include key"
+    tried: {on: configurations in the form of the public samples of Batfish and netutils, grade: example, date: 2026-12-28}
+    broken_by: {config: ['key 6 JDYkqyIFWeBvzpljSfWmRZrmPlantedKeyRSE', 'key 7 0822455D0A16']}
+    also:
+      - {what: plain text, change: {config: ['key 6 JDYkqyIFWeBvzpljSfWmRZrmPlantedKeyRSE', 'key planted']}, want: fail}
+      - {what: a form that nobody knows, change: {config: ['key 6 JDYkqyIFWeBvzpljSfWmRZrmPlantedKeyRSE', 'key 9 planted']}, want: not proved}
   IOS-PASSWORD-WEAK:
     each: config
     empty: na

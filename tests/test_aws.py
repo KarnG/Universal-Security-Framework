@@ -192,6 +192,69 @@ def test_whoever_may_put_on_the_role_of_an_administrator():
     assert names(data(BUCKET, {"details": [*root, (RIGHT, '"Action": "sts:AssumeRole"')]})) == ["build"]
 
 
+# ---- the role of an administrator, taken with sts:AssumeRole
+
+INSTALLER = '"Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"}]}, "InstanceProfileList": []'
+OURS = '"Principal": {"AWS": "arn:aws:iam::111122223333:root"}, "Action": "sts:AssumeRole"'
+ROOT = (INSTALLER, INSTALLER.replace('"Principal": {"Service": "ec2.amazonaws.com"}, "Action": "sts:AssumeRole"', OURS))
+FACTOR = (INSTALLER, ROOT[1].replace(OURS, OURS + ', "Condition": {"Bool": {"aws:MultiFactorAuthPresent": "true"}}'))
+ONE = "arn:aws:iam::111122223333:role/installer"
+
+
+def take(resource='"*"', action='"sts:AssumeRole"', more=""):
+    return RIGHT + ', "Resource": "*"}', f'"Action": {action}, "Resource": {resource}}}{more}'
+
+
+def check(name, *pairs):
+    texts = ADAPTER.cases["healthy"]
+    for pair in pairs:
+        texts = cases.changed(texts, {"details": pair})
+    return cases.verdict(ADAPTER, CODE, name, cases.answers_of(ADAPTER, CODE, texts))
+
+
+@pytest.mark.parametrize("what,pairs,want", [
+    ("any role, and the role trusts the account", [ROOT, take()], "fail"),
+    ("a pattern of roles", [ROOT, take('"arn:aws:iam::111122223333:role/inst*"')], "fail"),
+    ("everything but IAM, like PowerUserAccess", [ROOT, (RIGHT, '"NotAction": ["iam:*", "organizations:*"]')], "fail"),
+    ("this one role by its name", [ROOT, take(f'"{ONE}"')], "pass"),
+    ("another role", [ROOT, take('"arn:aws:iam::111122223333:role/other"')], "pass"),
+    ("any role, but the role trusts machines only", [take()], "pass"),
+    ("the role trusts the account, and nobody has the right", [ROOT], "pass"),
+    ("any role, and denied again", [ROOT, take(more=', {"Effect": "Deny", "Action": "sts:*", "Resource": "*"}')], "pass"),
+    ("under a condition that nobody can follow", [(INSTALLER, ROOT[1].replace(OURS, OURS + ', "Condition": {"IpAddress": {"aws:SourceIp": "10.0.0.0/8"}}')), take()], "not proved"),
+])
+def test_the_role_of_an_administrator_for_anybody_is_a_hidden_administrator(what, pairs, want):
+    assert check("AWS-ADMIN-HIDDEN", *pairs) == want, what
+
+
+def test_a_role_that_leads_to_the_next_one():
+    """build may put on any role, and `site` trusts the account. Only `site` may put on the role of the administrator."""
+    text = ADAPTER.cases["healthy"]["details"]
+    text = text if isinstance(text, str) else next(iter(text.values()))
+    said = json.loads(text)
+    site, boss = (next(r for r in said["RoleDetailList"] if r["RoleName"] == name) for name in ("site", "installer"))
+    site["AssumeRolePolicyDocument"]["Statement"] = [{"Effect": "Allow", "Principal": {"AWS": "arn:aws:iam::111122223333:root"}, "Action": "sts:AssumeRole"}]
+    boss["AssumeRolePolicyDocument"]["Statement"] = [{"Effect": "Allow", "Principal": {"AWS": site["Arn"]}, "Action": "sts:AssumeRole"}]
+    build = next(u for u in said["UserDetailList"] if u["UserName"] == "build")
+    build["UserPolicyList"][0]["PolicyDocument"]["Statement"] = [{"Effect": "Allow", "Action": "sts:AssumeRole", "Resource": "*"}]
+    old = ADAPTER.cases["healthy"]["details"]
+    texts = {**ADAPTER.cases["healthy"], "details": json.dumps(said) if isinstance(old, str) else {next(iter(old)): json.dumps(said)}}
+    got = Bench(ADAPTER, CODE, cases.target_of(ADAPTER), cases.answers_of(ADAPTER, CODE, texts)).judge("AWS-ADMIN-HIDDEN")["checks"]["AWS-ADMIN-HIDDEN"]
+    assert [(one[0], one[2]) for one in got["opinions"] if one[1] is False] == [("user build", "sts:AssumeRole: puts on the role site, then sts:AssumeRole: puts on the role installer")]
+
+
+def test_a_key_that_puts_on_the_role_without_a_second_factor_is_the_key_of_an_administrator():
+    mara = lambda trust: [(INSTALLER, trust[1].replace("111122223333:root", "111122223333:user/mara"))]      # noqa: E731
+    assert check("AWS-ADMIN-KEY", *mara(ROOT)) == "fail" and check("AWS-ADMIN-KEY", *mara(FACTOR)) == "pass"
+    assert check("AWS-ADMIN-HIDDEN", *mara(ROOT)) == "pass"      # her name stands in the role, so somebody meant it
+
+
+def test_a_denial_of_ones_own_stops_a_trust_by_name():
+    trust = (INSTALLER, ROOT[1].replace("111122223333:root", "111122223333:user/build"))
+    assert names(data(BUCKET, {"details": [trust]})) == ["build"]
+    assert names(data(BUCKET, {"details": [trust, take(more=', {"Effect": "Deny", "Action": "sts:AssumeRole", "Resource": "*"}')]})) == []
+
+
 def test_an_open_bucket_lets_everybody_in():
     open_ = {"bucket_policy": [('"IsPublic": false', '"IsPublic": true')], "bucket_block": [("true", "false")], "account_block": [("true", "false")]}
     assert {"mara", "build"} <= set(names(data(BUCKET, open_)))
@@ -212,6 +275,8 @@ def test_root_on_a_machine_with_the_role_of_an_administrator_rules_the_account()
     role = {"details": [('"PolicyName": "logs", "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["logs:PutLogEvents"]', '"PolicyName": "logs", "PolicyDocument": {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["*"]')]}
     assert names(data(BUCKET, role, MACHINE)) == ["jonas"]
     assert names(data(BUCKET, None, MACHINE)) == []
+    onward = {"details": [ROOT, ('"Action": ["logs:PutLogEvents"]', '"Action": ["sts:AssumeRole"]')]}
+    assert names(data(BUCKET, onward, MACHINE)) == ["jonas"], "the role of the machine puts on the one of the administrator"
 
 
 def test_a_file_system_believes_root_of_its_clients_unless_its_policy_says_no():

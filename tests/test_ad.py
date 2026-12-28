@@ -150,6 +150,64 @@ def test_a_gap_that_names_a_group_is_no_question_about_the_others():
     assert "jonas" in files(NO_HELPDESK, may_change=[row])["possible"]
 
 
+# ---- rights that lead to an account by a second step
+
+HEALTHY = AD.cases["healthy"]["rights"][BASE]
+NEAR_USER = ["SERVICE_NAME", "SWITCHES", "LOGON_NAME", "OTHER_NAME", "TERMINAL", "LOGON_SCRIPT", "PROFILE", "FIRST_PROGRAM", "LOGON_SET", "GENERAL_SET", "RESTRICTIONS_SET"]
+
+
+def may_write(dn: str, what: str, rid: int, mask: int = 0x20) -> tuple[str, str]:
+    """The change of the healthy example after which this member of the domain has one more right on this entry."""
+    block = next(b for b in HEALTHY.split("\n\n") if b.startswith(f"dn: {dn}"))
+    old = next(line for line in block.split("\n") if line.startswith("nTSecurityDescriptor"))
+    own = base64.b64decode(next(line for line in block.split("\n") if line.startswith("objectSid")).split()[1])
+    return block, block.replace(old, "nTSecurityDescriptor:: " + descriptor(ace(own[:-4] + struct.pack("<I", rid), mask, F[what]), owner=own[:-4] + struct.pack("<I", 512)))
+
+
+def judged(check: str, pair: tuple[str, str], question: str = "rights") -> list[tuple[bool, str]]:
+    from usvaf import cases
+
+    texts = cases.changed(AD.cases["healthy"], {question: pair})
+    got = Bench(AD, F, cases.target_of(AD), cases.answers_of(AD, F, texts)).judge(check)["checks"][check]
+    assert not got["gaps"], got["gaps"]
+    return [(bool(one[1]), one[2]) for one in got["opinions"]]
+
+
+@pytest.mark.parametrize("what", NEAR_USER)
+def test_who_writes_these_on_an_administrator_is_named(what):
+    pair = may_write("CN=dana", what, 513)
+    for check in ("AD-ADMIN-CHANGE", "AD-EVERYBODY-CHANGE"):
+        assert any(not good for good, _ in judged(check, pair)), check
+        assert all(good for good, _ in judged(check, (pair[0], pair[0])))
+
+
+def test_a_validated_service_name_is_nothing_on_a_person():
+    """[MS-ADTS] 3.1.1.5.3.1.1.4: the validated write works on computers only."""
+    assert all(good for good, _ in judged("AD-ADMIN-CHANGE", may_write("CN=dana", "SERVICE_NAME", 513, 0x8)))
+
+
+def test_a_harmless_attribute_stays_harmless():
+    F["TELEPHONE"] = "bf967a49-0de6-11d0-a285-00aa003049e2"
+    assert all(good for good, _ in judged("AD-ADMIN-CHANGE", may_write("CN=dana", "TELEPHONE", 513)))
+
+
+def test_the_second_step_is_a_question_and_no_sure_way():
+    facts, _ = facts_of(NAME, {**NO_HELPDESK, "rights": [may_write("CN=mara", "SERVICE_NAME", 513)]})
+    rows = [row for row in facts["may_change"] if "service name" in row.get("gap", "")]
+    assert len(rows) == 1 and rows[0]["who"] == "domain users" and "mara" in rows[0]["gap"], rows
+    said = files({**NO_HELPDESK, "rights": [may_write("CN=mara", "SERVICE_NAME", 513)]})
+    assert "jonas" not in names(said) and "jonas" in said["possible"], said["possible"]
+
+
+@pytest.mark.parametrize("types,good", [(24, True), (16, True), (0x38, True), (32, False), (0x24, False), (0x80000, False)])
+def test_only_the_bits_for_tickets_say_which_keys(types, good):
+    from usvaf import cases
+
+    texts = cases.changed(AD.cases["healthy"], {"accounts": ("msDS-SupportedEncryptionTypes: 24", f"msDS-SupportedEncryptionTypes: {types}")})
+    got = Bench(AD, F, cases.target_of(AD), cases.answers_of(AD, F, texts)).judge("AD-ROAST")["checks"]["AD-ROAST"]
+    assert all(one[1] for one in got["opinions"]) is good, got
+
+
 # ---- security descriptors
 
 DOMAIN_ADMINS, HELP, MARA = "S-1-5-21-7-8-9-512", "S-1-5-21-7-8-9-1109", "S-1-5-21-7-8-9-1102"

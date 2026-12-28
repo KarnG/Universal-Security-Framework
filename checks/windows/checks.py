@@ -579,6 +579,8 @@ def win_share_read(share, see) -> Judged | None:
 
 def win_program_writable(row, see) -> Judged:
     """Whoever may write the program, or put another file next to it, gives orders to the account that runs it."""
+    if row["path"].startswith(("service ", "task ")):
+        raise NotProved(f"Which program does the {row['path']} start? Its line does not show where the name of the program ends, so nobody looked at who may change it. Put the name in quotation marks")
     wide = {"the program": _open_to(row["file"], WRITE | TAKE), "its folder": _open_to(row["folder"], 0x2 | TAKE)}
     bad = [f"{some(who)} may change {what}" for what, who in wide.items() if who]
     return Judged(not bad, "; ".join(bad) or "only administrators may change it")

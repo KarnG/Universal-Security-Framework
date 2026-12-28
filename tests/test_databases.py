@@ -60,6 +60,12 @@ def test_postgresql_a_superuser_of_the_same_name_becomes_the_user_of_the_databas
     assert becomes("postgresql", {"roles": [MARA]}) == {("mara", "account", "postgres")}
 
 
+def test_postgresql_a_member_of_a_superuser_role_is_one_step_away():
+    member = ('"name" : "app", "superuser" : false, "becomes_superuser" : false', '"name" : "mara", "superuser" : false, "becomes_superuser" : true')
+    assert becomes("postgresql", {"roles": [member]}) == {("mara", "account", "postgres")}
+    assert becomes("postgresql", {"roles": [(member[0], member[1].replace("true", "false"))]}) == set()
+
+
 def test_postgresql_with_a_password_nobody_is_named():
     assert becomes("postgresql", {"roles": [MARA], "rules": [(PG_LOCAL + '"peer"', PG_LOCAL + '"scram-sha-256"')]}) == set()
 
@@ -74,8 +80,15 @@ def test_postgresql_the_socket_is_closed_for_others():
 
 
 def test_postgresql_the_first_rule_decides():
-    first = '"line" : 1, "type" : "local", "database" : ["all"], "user" : ["usvaf"]'
-    assert becomes("postgresql", {"roles": [MARA], "rules": [(first, first.replace("usvaf", "mara")), ('"method" : "peer", "map" : "", "broken" : false}, {"line" : 2', '"method" : "reject", "map" : "", "broken" : false}, {"line" : 2')]}) == set()
+    first = '"line" : "1", "type" : "local", "database" : ["all"], "user" : ["usvaf"]'
+    assert becomes("postgresql", {"roles": [MARA], "rules": [(first, first.replace("usvaf", "mara")), ('"method" : "peer", "map" : "", "broken" : false}, {"line" : "2"', '"method" : "reject", "map" : "", "broken" : false}, {"line" : "2"')]}) == set()
+
+
+def test_postgresql_a_rule_of_another_file_is_named_with_its_file():
+    """Version 16 and newer: the rules come in the order of the server, and two files may each have a line 2."""
+    line = ('"line" : "2", "type" : "local"', '"line" : "/etc/postgresql/more.conf:2", "type" : "local"')
+    facts, _ = facts_of("postgresql", {"rules": [(PG_LOCAL + '"peer"', PG_LOCAL + '"trust"'), line]})
+    assert {row["rule"].split(" lets")[0] for row in facts["becomes"]} == {"line 2 of /etc/postgresql/more.conf"}
 
 
 def test_postgresql_a_map_and_a_group_are_open_questions():

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 
-from usvaf.configs import Line, first, hits, indented, last_word, lets_everybody, numbers, prepared, switch
+from usvaf.configs import Line, first, hits, indented, last_word, lets_everybody, numbers, prepared, server_keys, switch
 from usvaf.readers import Odd
 from usvaf.shared import some
 from usvaf.truth import Judged, NotProved
@@ -30,7 +30,7 @@ def read_config(raw: str) -> list[dict]:
     lists, release = _lists(top), (int(version[1]), int(version[2]))
     v6 = any(first(at.below, r"ipv6 (address .*|enable)") for _, at in interfaces)
     logins = {found[1]: found[2].split() for found, _ in hits(top, r"aaa authentication login (\S+) (.+)")}
-    return [_device(top, name[1], release, interfaces, logins), *_lines(top, lists, logins, v6), *_web(top, lists), *_passwords(top), *_communities(top, lists), *_ports(top, interfaces)]
+    return [_device(top, name[1], release, interfaces, logins), *_lines(top, lists, logins, v6), *_web(top, lists), *_passwords(top), *server_keys(top), *_communities(top, lists), *_ports(top, interfaces)]
 
 
 def _lists(top: list[Line]) -> dict[str, bool | None]:
@@ -243,6 +243,14 @@ def ios_password_weak(row, see) -> Judged | None:
     if not _of(row, "password") or row["form"] == "":
         return None
     return Judged(_form(row) not in WEAK, f"{row['name']} has a password of type {row['form']}")
+
+
+def ios_server_key(row, see) -> Judged | None:
+    if not _of(row, "key"):
+        return None
+    if row["form"] not in ("0", "6", "7"):
+        raise NotProved(f"{row['name']}: a key in a form that is not known")
+    return Judged(row["form"] == "6", f"{row['name']} has a key of type {row['form']}")
 
 
 def _form(row) -> str:

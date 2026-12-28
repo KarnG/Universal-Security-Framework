@@ -90,7 +90,7 @@ healthy:
     !
     tacacs server T1
      address ipv4 10.99.1.20
-     key 7 06070D22585D1C1E5746
+     key 6 JDYkqyIFWeBvzpljSfWmRZrmPlantedKeyRSE
     !
     banner motd ^C
     line vty 0 4

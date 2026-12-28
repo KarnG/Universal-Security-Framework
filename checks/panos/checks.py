@@ -168,6 +168,8 @@ def _rules(device: Node, outside: set[str]) -> list[dict]:
     out = []
     for vsys in device.findall("vsys/entry"):
         zones = {zone.get("name") for zone in vsys.findall("zone/entry") if any(_members(kind, ".") & outside for kind in zone.findall("network/*"))}
+        # a zone of cables that only pass through (virtual wire), or one that the file does not describe, may well be the way in: no route says so
+        inner = {zone.get("name") for zone in vsys.findall("zone/entry") if any(_members(zone, f"network/{kind}") for kind in ("layer3", "layer2"))} - zones
         for rule in vsys.findall("rulebase/security/rules/entry"):
             source, target, apps, service = (_members(rule, name) for name in ("source", "destination", "application", "service"))
             start = _members(rule, "from")
@@ -175,7 +177,7 @@ def _rules(device: Node, outside: set[str]) -> list[dict]:
                 raise Odd("a rule without its parts")
             every_service = "any" in service
             out.append({"kind": "rule", "name": f"{vsys.get('name')}/{rule.get('name')}", "on": _text(rule, "disabled") != "yes" and _text(rule, "action") == "allow", "any_source": "any" in source and _text(rule, "negate-source") != "yes",
-                        "any_target": "any" in target, "any_service": "any" in apps and every_service, "outside": True if start & (zones | {"any"}) else False if zones else None,
+                        "any_target": "any" in target, "any_service": "any" in apps and every_service, "outside": True if start & (zones | {"any"}) else False if zones and start <= inner else None,
                         "dangerous": sorted(name for name in apps if name in DANGEROUS and (name != "any" or every_service)), "unclear": "any" in apps and not every_service and bool(service - {"application-default", "service-http", "service-https"})})
     return out
 

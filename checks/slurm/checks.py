@@ -85,18 +85,20 @@ def read_bars(raw: str) -> list[dict]:
 
 
 def read_files(raw: str) -> list[dict]:
-    """The files that rule the cluster, out of its configuration, and every folder above them. `needed`: the configuration names it, so it has to be there."""
+    """The files that rule the cluster, out of its configuration, and every folder above them. `needed`: the configuration names it, so it has to be there.
+    `names`: programs that root starts and that only the text of this file names. The text is not read."""
     conf, found = _settings(raw), {}
 
-    def add(path: str, use: str, what: str, needed: bool = True) -> None:
+    def add(path: str, use: str, what: str, needed: bool = True, names: str = "") -> None:
         if not path.startswith("/"):
             return
         pattern = "*" in path or "?" in path or "[" in path
         path = path.rsplit("/", 1)[0] if pattern else path.rstrip("/")
-        row = found.setdefault(path, {"path": path, "use": use, "what": what, "needed": needed, "pattern": False})
+        row = found.setdefault(path, {"path": path, "use": use, "what": what, "needed": needed, "pattern": False, "names": ""})
         row["pattern"] |= pattern
+        row["names"] = row["names"] or names
         for end in [m.start() for m in re.finditer("/", path)]:
-            found.setdefault(path[:end] or "/", {"path": path[:end] or "/", "use": "folder of a key" if use == "key" else "folder", "what": f"folder of {what}", "needed": needed, "pattern": False})
+            found.setdefault(path[:end] or "/", {"path": path[:end] or "/", "use": "folder of a key" if use == "key" else "folder", "what": f"folder of {what}", "needed": needed, "pattern": False, "names": ""})
 
     if not conf.get("SLURM_CONF", "").startswith("/"):
         raise Odd("the configuration does not say where its file is")
@@ -111,6 +113,18 @@ def read_files(raw: str) -> list[dict]:
     for setting, name in (("JobSubmitPlugins", "job_submit.lua"), ("CliFilterPlugins", "cli_filter.lua")):
         if "lua" in _list(conf.get(setting, "").replace("job_submit/", "").replace("cli_filter/", "")):
             add(f"{home}/{name}", "SlurmUser" if setting == "JobSubmitPlugins" else "everybody", setting)
+    if "burst_buffer/lua" in conf.get("BurstBufferType", ""):
+        add(f"{home}/burst_buffer.lua", "SlurmUser", "BurstBufferType")
+    spaces = conf.get("NamespaceType") or conf.get("JobContainerType") or ""      # the first name since 25.11, the second one before
+    if spaces.endswith("/tmpfs"):
+        add(f"{home}/job_container.conf", "root", "the namespaces of jobs", names="InitScript, CloneNSScript and CloneNSEpilog")
+    elif spaces.endswith("/linux"):
+        add(f"{home}/namespace.yaml", "root", "the namespaces of jobs", names="init_script, clone_ns_script, clone_ns_epilog and user_ns_script")
+    if "helpers" in conf.get("NodeFeaturesPlugins", ""):
+        helpers = re.findall(r"(?m)^Feature\s*=\s*\S+ Helper=(/\S+)", raw)      # the controller lists them behind its own settings
+        add(f"{home}/helpers.conf", "root", "helpers.conf", names="" if helpers else "Helper")
+        for path in helpers:
+            add(path, "root", "a helper for features of nodes")
     if "munge" in conf.get("AuthType", "") + conf.get("CredType", ""):
         add("/etc/munge/munge.key", "key", "the key of munge")
     if "auth/slurm" in conf.get("AuthType", "") or "cred/slurm" in conf.get("CredType", ""):
@@ -333,11 +347,28 @@ def _known(row, see):
     return found
 
 
+def _keepers(see) -> set[int]:
+    """Who may own a key: root, SlurmUser and the account of munge. An owner reads his file whatever its rights say, and puts another one in its place."""
+    return {0, _slurm_user(see.one("config"))[1], *(account["uid"] for account in see.all("accounts") if account["name"] in ("munge", "munged"))}
+
+
+def _stranger(uid: int, path: str, see) -> str:
+    """The name of an owner who has no business there. A daemon may run under another account of the system, and only the owner of the cluster knows that."""
+    if uid in _keepers(see):
+        return ""
+    name = next((account["name"] for account in see.all("accounts") if account["uid"] == uid), f"the number {uid}")
+    if uid < 1000:
+        raise NotProved(f"{path} belongs to {name}. Is that the account under which munged or slurmdbd runs?")
+    return name
+
+
 def slurm_key(row, see) -> Judged | None:
     if row["use"] != "key" or not (found := _known(row, see)):
         return None
-    mode = found[0]["mode"]
-    return Judged(not mode & 0o077, f"{row['what']}: rights {mode:o}")
+    mode, owner = found[0]["mode"], ""
+    if not mode & 0o077:
+        owner = _stranger(found[0]["uid"], row["path"], see)
+    return Judged(not mode & 0o077 and not owner, f"{row['what']}: rights {mode:o}{', and it belongs to ' + owner if owner else ''}")
 
 
 def slurm_writable(row, see) -> Judged | None:
@@ -349,8 +380,10 @@ def slurm_writable(row, see) -> Judged | None:
         raise NotProved(f"nobody saw what lies in {row['path']}")
     for file in [*found, *inside]:
         others = file["mode"] & 0o022 and not (file["kind"] == "d" and file["mode"] & 0o1000)
-        if others or (file["uid"] not in trusted and row["use"] != "folder of a key"):      # munge has an account of its own
+        if others or (_stranger(file["uid"], file["path"], see) if row["use"] == "folder of a key" else file["uid"] not in trusted):      # munge has an account of its own
             bad.append(f"{file['path']}: rights {file['mode']:o}, owner {file['uid']}")
+    if row["names"] and not bad:
+        raise NotProved(f"{row['path']} may name programs that root starts on every node ({row['names']}), and its text was not read. Who may change these programs, and the folders above them?")
     return Judged(not bad, some(bad) or f"{row['what']}: only root or SlurmUser may change it")
 
 
