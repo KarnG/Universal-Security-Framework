@@ -233,6 +233,49 @@ def test_fortios_with_vdoms():
     assert [one[0] for one in said if one[1] is False] == ["policy root/2"]
 
 
+def _forti(*blocks: str, start: str = "wan1", service: str = '"RDP"') -> str:
+    """The healthy firewall, with a rule from `start` for everybody to RDP inside, and these blocks more."""
+    text = healthy("fortios").replace('set srcintf "wan1"', f'set srcintf "{start}"').replace('set service "portal"', f"set service {service}")
+    return text.replace("config system admin\n", "".join(blocks) + "config system admin\n", 1)
+
+
+ZONE = 'config system zone\n    edit "untrust"\n        set interface {}\n    next\nend\n'
+SDWAN = 'config system sdwan\n    config zone\n        edit "virtual-wan-link"\n        next\n        edit "far"\n        next\n    end\n    config members\n        edit 1\n            set interface "{}"\n            set zone "far"\n        next\n    end\nend\n'
+PORT = 'config system interface\n    edit "{}"\n        {}\n    next\nend\n'
+
+
+@pytest.mark.parametrize("what,text,want", [
+    ("a zone that holds the interface to the internet", _forti(ZONE.format('"internal" "wan1"'), start="untrust"), "fail"),
+    ("the same zone and a harmless service", _forti(ZONE.format('"internal" "wan1"'), start="untrust", service='"portal"'), "pass"),
+    ("a zone of inner interfaces", _forti(ZONE.format('"internal"'), start="untrust"), "pass"),
+    ("an SD-WAN zone with a way to the internet", _forti(SDWAN.format("wan1"), start="far"), "fail"),
+    ("an SD-WAN member without a role", _forti(SDWAN.format("internal"), start="far"), "fail"),
+    ("an SD-WAN zone of tunnels to other sites", _forti(PORT.format("site2", "set type tunnel"), SDWAN.format("site2"), start="far"), "pass"),
+    ("a switch made of ports", _forti(PORT.format("sw", 'set type switch'), 'config system switch-interface\n    edit "sw"\n        set member "wan1"\n    next\nend\n', start="sw"), "fail"),
+    ("a zone that is not in the file", _forti(start="untrust"), "not proved"),
+    ("a zone with an interface that is not in the file", _forti(ZONE.format('"port9"'), start="untrust"), "not proved"),
+    ("another network on the outer cable", _forti(PORT.format("v7", 'set interface "wan1"\n        set vlanid 7'), start="v7"), "not proved"),
+    ("the same, and the owner says what it is", _forti(PORT.format("v7", 'set interface "wan1"\n        set vlanid 7\n        set role lan'), start="v7"), "pass"),
+    ("a public address without a role", _forti(PORT.format("port5", "set ip 8.8.4.1 255.255.255.0"), start="port5"), "not proved"),
+])
+def test_fortios_takes_a_zone_for_what_is_in_it(what, text, want):
+    assert verdict("fortios", "FG-OPEN-INSIDE", text) == want, what
+
+
+@pytest.mark.parametrize("zone,want", [("internet", "fail"), ("office", "pass"), ("cable", "not proved"), ("nowhere", "not proved")])
+def test_panos_does_not_take_a_zone_that_it_can_not_place_for_an_inner_one(zone, want):
+    text = healthy("panos").replace("<from><member>internet</member></from>", f"<from><member>{zone}</member></from>")
+    head, at, tail = text.partition('<entry name="portal in">')
+    tail = tail.replace("</application>", "<member>ms-rdp</member></application>", 1)
+    cable = '<entry name="cable"><network><virtual-wire><member>ethernet1/7</member></virtual-wire></network></entry>'
+    assert verdict("panos", "PAN-OPEN-INSIDE", (head + at + tail).replace("<zone>", f"<zone>{cable}", 1)) == want
+
+
+def test_two_vdoms_may_use_one_name_for_a_zone():
+    text = _forti(ZONE.format('"wan1"'), 'config vdom\n    edit "guests"\n        config system zone\n            edit "untrust"\n                set interface "internal"\n            next\n        end\n    next\nend\n', start="untrust")
+    assert verdict("fortios", "FG-OPEN-INSIDE", text) == "fail"
+
+
 def test_an_nxos_file_that_ends_with_the_lines_may_have_been_longer():
     text = healthy("cisco_nxos")
     text = text[:text.index("  access-class MANAGE in\n")]

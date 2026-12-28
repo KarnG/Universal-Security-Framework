@@ -94,10 +94,10 @@ def read_config(raw: str) -> list[dict]:
     if not header or not {"system global", "system interface", "system admin", "firewall policy"} <= set(seen) or not LAST & set(seen):
         raise Odd("no `#config-version`, or a part that every FortiGate has is missing: this is not a whole configuration of FortiOS")
     release = tuple(int(part) for part in header.groups()[1:])
-    outside = _outside(scopes)
-    interfaces = [_interface(name, at, outside) for scope in scopes for name, at in _edits(scope, "system interface")]
+    sides = Sides(scopes)
+    interfaces = [_interface(name, at, sides) for scope in scopes for name, at in _edits(scope, "system interface")]
     limited = any(at.one("action") == "accept" or at.one("srcaddr") for scope in scopes for _, at in _edits(scope, "firewall local-in-policy"))
-    return [_device(scopes, release, interfaces), *interfaces, *_admins(scopes, limited, any(port["signs6"] for port in interfaces)), *_communities(scopes), *_policies(scopes, outside)]
+    return [_device(scopes, release, interfaces), *interfaces, *_admins(scopes, limited, any(port["signs6"] for port in interfaces)), *_communities(scopes), *_policies(scopes, sides)]
 
 
 def _edits(scope: Block, name: str) -> list[tuple[str, Block]]:
@@ -108,21 +108,58 @@ def _all(scopes: list[Block], name: str) -> list[Block]:
     return [scope.blocks[name] for scope in scopes if name in scope.blocks]
 
 
-def _outside(scopes: list[Block]) -> set[str]:
-    """The interfaces towards the internet: the owner's word (role wan), the way out (default route), or a member of SD-WAN."""
-    out = {name for scope in scopes for name, at in _edits(scope, "system interface") if at.one("role") == "wan" or at.one("mode") in ("dhcp", "pppoe") and at.one("defaultgw") != "disable" and at.one("role") in (None, "undefined")}
-    out |= {device for scope in scopes for _, at in _edits(scope, "router static") if at.sets.get("dst", ["0.0.0.0", "0.0.0.0"])[:2] in (["0.0.0.0", "0.0.0.0"], ["0.0.0.0/0"]) and "dstaddr" not in at.sets and at.one("blackhole") != "enable" and (device := at.one("device"))}
-    for name in ("system sdwan", "system virtual-wan-link"):
-        for block in _all(scopes, name):
-            out |= {port for at in (block.blocks["members"].edits.values() if "members" in block.blocks else ()) if (port := at.one("interface"))}
-            out |= {name for name in (block.blocks["zone"].edits if "zone" in block.blocks else ())} if out else set()
+def _default(at: Block) -> bool:
+    """A route to everywhere: the default of `dst` is everything."""
+    return at.sets.get("dst", ["0.0.0.0", "0.0.0.0"])[:2] in (["0.0.0.0", "0.0.0.0"], ["0.0.0.0/0"], ["::/0"]) and "dstaddr" not in at.sets and at.one("blackhole") != "enable"
+
+
+def _inner(scopes: list[Block], block: str, field: str = "member") -> dict[str, list[str]]:
+    """Name -> the interfaces that are bound together under it. Two VDOMs may use one name, then it stands for both."""
+    out: dict[str, list[str]] = {}
+    for name, at in (one for scope in scopes for one in _edits(scope, block)):
+        out.setdefault(name, []).extend(at.sets.get(field, []))
     return out
 
 
-def _interface(name: str, at: Block, outside: set[str]) -> dict:
+def _is_public(at: Block) -> bool:
+    try:
+        return ipaddress.ip_address(at.sets.get("ip", ["0.0.0.0"])[0].split("/")[0]).is_global
+    except ValueError:
+        return False
+
+
+class Sides:
+    """Which interfaces lead to the internet: the owner's word (role wan), the way out (default route), or a member of SD-WAN.
+    A policy may name a zone, so every name that holds interfaces is taken for what is in it."""
+
+    def __init__(self, scopes: list[Block]) -> None:
+        ports = {name: at for scope in scopes for name, at in _edits(scope, "system interface")}
+        tunnels = {name for scope in scopes for name, _ in _edits(scope, "vpn ipsec phase1-interface")} | {name for name, at in ports.items() if at.one("type") == "tunnel"}
+        self.holds = {**_inner(scopes, "system switch-interface"), **{name: at.sets["member"] for name, at in ports.items() if at.sets.get("member")}}
+        self.holds |= _inner(scopes, "system zone", "interface")
+        self.out = {name for name, at in ports.items() if at.one("role") == "wan" or at.one("mode") in ("dhcp", "pppoe") and at.one("defaultgw") != "disable" and at.one("role") in (None, "undefined")}
+        self.out |= {device for scope in scopes for block in ("router static", "router static6") for _, at in _edits(scope, block) if _default(at) and (device := at.one("device"))}
+        members = []
+        for block in (*_all(scopes, "system sdwan"), *_all(scopes, "system virtual-wan-link")):
+            self.holds |= {name: [] for name in ("virtual-wan-link", *(block.blocks["zone"].edits if "zone" in block.blocks else ()))}
+            members += [(port, at.one("zone") or "virtual-wan-link") for at in (block.blocks["members"].edits.values() if "members" in block.blocks else ()) if (port := at.one("interface"))]
+        for port, zone in members:
+            self.holds.setdefault(zone, []).append(port)
+            self.out |= {port} - tunnels      # a tunnel to another site is a member too, and no way to strangers
+        self.known = {*ports, *tunnels, *self.holds}
+        # a public address, or another network on the cable of an outer interface: only the owner knows where it leads, unless a role says so
+        self.unsure = {name for name, at in ports.items() if name not in self.out | tunnels and at.one("role") in (None, "undefined") and (_is_public(at) or at.one("vlanid") and at.one("interface") in self.out)}
+
+    def outside(self, names, deep: int = 0) -> bool | None:
+        """None: one of them is not in the text, or nobody says where it leads."""
+        said = [True if name == "any" or name in self.out else None if name in self.unsure or name not in self.known or deep > 5 else self.outside(self.holds[name], deep + 1) if self.holds.get(name) else False for name in names]
+        return True if True in said else None if None in said or not self.out else False
+
+
+def _interface(name: str, at: Block, sides: Sides) -> dict:
     access, access6 = set(at.sets.get("allowaccess", ())), set(at.blocks["ipv6"].sets.get("ip6-allowaccess", ())) if "ipv6" in at.blocks else set()
     ip = at.sets.get("ip", ["0.0.0.0"])[0].split("/")[0]
-    return {"kind": "interface", "name": name, "up": at.one("status") != "down", "signs": sorted((access | access6) & SIGN_IN), "signs6": bool(access6 & SIGN_IN), "outside": name in outside if outside else None,
+    return {"kind": "interface", "name": name, "up": at.one("status") != "down", "signs": sorted((access | access6) & SIGN_IN), "signs6": bool(access6 & SIGN_IN), "outside": sides.outside([name]),
             "address": "" if ip == "0.0.0.0" else ip}
 
 
@@ -263,7 +300,7 @@ def _side(at: Block, side: str, objects: dict) -> dict[bool, bool | None]:
     return out
 
 
-def _policies(scopes, outside: set[str]) -> list[dict]:
+def _policies(scopes, sides: Sides) -> list[dict]:
     out = []
     feeds = {name: _feed() for scope in scopes for name, _ in _edits(scope, "system external-resource")}
     objects = {six: ({**feeds, **{name: at for scope in scopes for name, at in _edits(scope, f"firewall address{end}")}}, {name: at for scope in scopes for name, at in _edits(scope, f"firewall addrgrp{end}")}) for six, end in ((False, ""), (True, "6"))}
@@ -272,9 +309,8 @@ def _policies(scopes, outside: set[str]) -> list[dict]:
         for number, at in _edits(scope, "firewall policy"):
             source, target, services = _side(at, "src", objects), _side(at, "dst", objects), {value.lower() for value in at.sets.get("service", ())}
             from_all = True if True in source.values() else None if None in source.values() else False
-            start = set(at.sets.get("srcintf", ()))
             out.append({"kind": "policy", "number": f"{scope.vdom}{number}", "on": at.one("status") != "disable" and at.one("action") == "accept", "any_source": from_all is True, "unread_source": from_all is None, "any_target": any(source[six] is not False and target[six] is True for six in target) and at.one("internet-service") != "enable",
-                        "any_service": "all" in services and at.one("internet-service") != "enable", "outside": True if start & (outside | {"any"}) else False if outside else None,
+                        "any_service": "all" in services and at.one("internet-service") != "enable", "outside": sides.outside(at.sets.get("srcintf", ())),
                         "dangerous": _dangerous(at.sets.get("service", []), own, groups)})
     return out
 
@@ -381,6 +417,8 @@ def fg_open_inside(row, see) -> Judged | None:
         return Judged(True, f"policy {row['number']} opens no administration, files or databases")
     if row["unread_source"]:
         raise NotProved("an address object was not in the text")
+    if row.maybe("outside") is None:
+        raise NotProved(f"policy {row['number']} lets everybody reach {some(row['dangerous'])}, and the file does not say whether its interface leads to the internet. Set the role of the interface, or tell us")
     return Judged(not row["outside"], f"policy {row['number']} lets {'the whole internet' if row['outside'] else 'an inner network'} reach {some(row['dangerous'])}")
 
 
