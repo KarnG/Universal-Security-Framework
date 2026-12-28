@@ -74,7 +74,7 @@ Active Directory.
 - Account: An ordinary user of the domain, in no group but Domain Users. Give its name as NAME@DOMAIN. It needs no other right.
 - Real: Samba 4.19.5 as domain controller
 - Example: Samba 4.19.5 as domain controller without the schema of LAPS; Samba 4.19.5 as domain controller with a trust put in by hand; Samba 4.19.5 as domain controller with certificate templates put in by hand
-- Limits and hints: One domain controller answers for one domain. Ask one of each domain in the forest. What LDAP does not show, and what is therefore not judged here: settings in the registry of a certificate authority (EDITF_ATTRIBUTESUBJECTALTNAME2) and its web pages for requests, local groups of computers, files in SYSVOL, password rules for single groups (only administrators see them), the audit list of an entry. A refusal for a group is not subtracted from a permission for another one, so the list of who may change something is rather too long.
+- Limits and hints: One domain controller answers for one domain. Ask one of each domain in the forest. What LDAP does not show, and what is therefore not judged here: settings in the registry of a certificate authority (EDITF_ATTRIBUTESUBJECTALTNAME2) and its web pages for requests, local groups of computers, files in SYSVOL, password rules for single groups (only administrators see them), the audit list of an entry, who may read the password of a group managed service account today (who may change that list is judged). A refusal for a group is not subtracted from a permission for another one, so the list of who may change something is rather too long.
 
 ### arista_eos
 

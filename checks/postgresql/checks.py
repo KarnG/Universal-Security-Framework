@@ -37,10 +37,16 @@ def read_sockets(raw: str) -> list[dict]:
 # ---- what a rule means
 
 
+def _line(rule) -> str:
+    """Since version 16 rules may stand in further files. Then the number of the line comes with the name of its file."""
+    file, _, number = rule["line"].rpartition(":")
+    return f"line {number} of {file or 'pg_hba.conf'}"
+
+
 def _client(rule) -> str:
     """The other side of a rule: `socket`, a network as text, a name, or one of all, samehost, samenet."""
     if rule["broken"]:
-        raise NotProved(f"line {rule['line']} of pg_hba.conf has a mistake, so the server ignores the file or this line")
+        raise NotProved(f"{_line(rule)} has a mistake, so the server ignores the file or this line")
     if rule["type"] == "local":
         return "socket"
     address, mask = rule["address"], rule["netmask"]
@@ -49,7 +55,7 @@ def _client(rule) -> str:
     try:
         bits = bin(int(ipaddress.ip_address(mask))).count("1")
     except ValueError:
-        raise NotProved(f"line {rule['line']} of pg_hba.conf has an odd network") from None
+        raise NotProved(f"{_line(rule)} has an odd network") from None
     return f"{address}/{bits}"
 
 
@@ -77,8 +83,8 @@ def _server(row, see):
 
 
 def _strong(row, see) -> list[str]:
-    """Roles that may sign in and run programs on the server, or write its files, which comes to the same."""
-    return [role["name"] for role in see.all("roles") if role["asked_for.port"] == row["asked_for.port"] and role["login"] and (role["superuser"] or role["runs"] or role["writes"])]
+    """Roles that may sign in and run programs on the server, or write its files, which comes to the same. A member of a superuser role is one SET ROLE away."""
+    return [role["name"] for role in see.all("roles") if role["asked_for.port"] == row["asked_for.port"] and role["login"] and (role["superuser"] or role["becomes_superuser"] or role["runs"] or role["writes"])]
 
 
 def _means(rule, role: str) -> bool:
@@ -87,7 +93,7 @@ def _means(rule, role: str) -> bool:
     if "all" in names or role in names:
         return True
     if any(name.startswith(("+", "/")) for name in names):
-        raise NotProved(f"line {rule['line']} of pg_hba.conf names a group or a pattern, and nobody followed it")
+        raise NotProved(f"{_line(rule)} names a group or a pattern, and nobody followed it")
     return False
 
 
@@ -100,7 +106,7 @@ def fact_becomes(row, see) -> list[dict]:
         for rule in rules:
             if not _here(_client(rule)) or not _means(rule, role):
                 continue
-            method, line = rule["method"], f"line {rule['line']} of pg_hba.conf"
+            method, line = rule["method"], f"{_line(rule)}"
             way = {"host": host, "as": socket["owner"], "password": False, "full": True, "rule": f"{line} lets in the PostgreSQL role {role}, which runs programs"}
             if method == "trust":
                 anybody = socket["everybody"] or rule["type"] != "local"
@@ -120,7 +126,7 @@ def fact_open(row, see) -> dict | None:
     if _here(client) or row["method"] not in ("trust", "ident") or not _on_the_network(server):
         return None
     strong = [role for role in _strong(row, see) if _means(row, role)]
-    way = {"host": see.one("target")["name"], "port": int(row["asked_for.port"]), "service": "PostgreSQL", "gives": "data", "seen": f"{_says(row)} (line {row['line']} of pg_hba.conf)"}
+    way = {"host": see.one("target")["name"], "port": int(row["asked_for.port"]), "service": "PostgreSQL", "gives": "data", "seen": f"{_says(row)} ({_line(row)})"}
     return {**way, "places": [server["data"]]} if strong else way
 
 
@@ -161,6 +167,8 @@ def pg_md5(row, see):
 
 
 def pg_superuser(row, see):
+    if row["becomes_superuser"] and row["login"]:
+        return Judged(False, f"{row['name']} is a member of a superuser role, and SET ROLE makes it one")
     return Judged(row["first"] or not row["superuser"], f"{row['name']} is superuser" if row["superuser"] else row["name"])
 
 
@@ -181,9 +189,24 @@ def pg_public_schema(row, see):
     return Judged(not row["everybody_creates"], f"{row['name']}: {'everybody creates' if row['everybody_creates'] else 'only who was allowed creates'}")
 
 
+def _led_astray(row, see) -> str:
+    """How the caller gets an object of his own into a function that works as its owner. Empty: not at all.
+    The place for temporary tables belongs to the caller and is searched first, unless it stands at the end of the path."""
+    if row["path"] == "not set":
+        return "without a fixed search_path"
+    names = [(quoted or plain).replace('""', '"') for quoted, plain in re.findall(r'"((?:[^"]|"")*)"|([^,\s"]+)', row["path"])]
+    names = [row["owner"] if name == "$user" else name for name in names if name]
+    if not set(names) - {"pg_catalog", "pg_temp"}:
+        return ""       # nothing but the own tables of the server is found, so the function has to name all others in full
+    open_ = {one["name"] for one in see.all("schemas") if one["asked_for.server"] == row["asked_for.server"] and one["everybody_creates"]}
+    if bad := [name for name in names if name in open_]:
+        return f"with a search_path through {some(bad)}, where everybody may create"
+    return "" if names[-1] == "pg_temp" else "with a search_path that does not end with pg_temp, so temporary tables of the caller come first"
+
+
 def pg_function(row, see):
-    led = row["as_owner"] and not row["path"]
-    return Judged(row["trusted"] and not led, f"{row['name']} of {row['owner']} in {row['language']}{', works as its owner without a fixed search_path' if led else ''}")
+    led = _led_astray(row, see) if row["as_owner"] else ""
+    return Judged(row["trusted"] and not led, f"{row['name']} of {row['owner']} in {row['language']}{', works as its owner ' + led if led else ''}")
 
 
 def pg_slot(row, see):
@@ -205,4 +228,8 @@ def pg_old(row, see):
 
 
 def pg_log(row, see):
-    return Judged(row["log_connections"] not in ("off", ""), f"log_connections = {row['log_connections'] or 'empty'}")
+    """Up to version 17 on or off. Since 18 a list of what is written down, and the old words for on and off are taken as they were typed."""
+    said = {word.strip().lower() for word in row["log_connections"].split(",")}
+    if unknown := said - {"", "off", "false", "no", "0", "on", "true", "yes", "1", "all", "receipt", "authentication", "authorization", "setup_durations"}:
+        raise NotProved(f"log_connections = {row['log_connections']}, and nobody knows what {some(sorted(unknown))} writes down")
+    return Judged(bool(said & {"on", "true", "yes", "1", "all", "authentication", "authorization"}), f"log_connections = {row['log_connections'] or 'empty'}")
