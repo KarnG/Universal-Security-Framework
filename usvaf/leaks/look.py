@@ -102,7 +102,7 @@ HOLDER = re.compile(r"""(?ix)^(?:
     foo|bar|baz|foobar|str|string|text|none|null|nil|undefined|true|false|yes|no|optional|required|default|empty|blank|n/?a|tbd|unknown|value|int|bool|bytes|char|object|any)$""")
 WEAK = re.compile(r"(?i)^(?:pass(?:word|wd)?\d{1,4}|admin\d{0,4}|root\d{0,4}|test\d{0,4}|user\d{0,4}|guest|welcome\d{0,4}|qwerty\d{0,4}|letmein|secret\d{1,4}|abc123|12345\d*|changeit|passw0rd|toor|calvin)$")
 ALGORITHM = re.compile(r"(?i)^(?:scram-)?(?:sha|md|aes|des|3des|rsa|dsa|ecdsa|ed25519|hmac|bcrypt|scrypt|argon2|pbkdf2|chacha20|camellia|blowfish|crypt|ntlm|kerberos|gssapi)[\w\-/]*$")
-REFERENCE = re.compile(r"""(?x)^(?:\d+\.\d+(?:\.\d+)*$|\*.*\*$|.*\*$|(?:[a-z_][a-z_\d]*|[A-Z_][A-Z_\d]*)=[\w.@\-]*$|\??(?:utf-8|iso-8859-\d+)\?.*|.*[\u3041-\u3096].*|[<>|&;:].*|(?:pass|env|file|fd):.*|\$\{.*|\$[A-Za-z_]\w*(?:[:\-=?+].*)?|\$\d|\$\(.*|\$env:.*|%\w+%|%[sdr]|%\([\w.]+\)s|\{\{.*|\{[\w.]*\}|<.*|@\w+@|&\w+;?|`.*|env[.(].*|vault:.*|ref\+.*|!(?:secret|vault|Ref|Sub|GetAtt|ImportValue|env\w*|include|encrypted|Join|reference)\b.*|
+REFERENCE = re.compile(r"""(?x)^(?:\d+\.\d+(?:\.\d+)*$|\*.*\*$|(?![^\W\d_]{4,}\d{2,}\*$).*\*$|(?:[a-z_][a-z_\d]*|[A-Z_][A-Z_\d]*)=[\w.@\-]*$|\??(?:utf-8|iso-8859-\d+)\?.*|.*[\u3041-\u3096].*|[<>|&;:].*|(?:pass|env|file|fd):.*|\$\{.*|\$[A-Za-z_]\w*(?:[:\-=?+].*)?|\$\d|\$\(.*|\$env:.*|%\w+%|%[sdr]|%\([\w.]+\)s|\{\{.*|\{[\w.]*\}|<.*|@\w+@|&\w+;?|`.*|env[.(].*|vault:.*|ref\+.*|!(?:secret|vault|Ref|Sub|GetAtt|ImportValue|env\w*|include|encrypted|Join|reference)\b.*|
     ENC[\[(].*|\{cipher\}.*|\$ANSIBLE_VAULT.*|arn:.*|(?:https?|file|s3|gs)://.*|~?/[\w.\-/]*|\.{1,2}/.*|\w:\\.*|\[.*|\(.*)$""")
 PHRASE = re.compile(r"^(?!.*(?:pass|secret|key|token|user|name|conf|default|service|manager|file|value|string|reset|server|admin|login))[a-z]{3,12}(?:[-_.][a-z]{3,12}){2,6}$")  # four words that belong to nothing
 CODE_WORD = re.compile(r"^[A-Za-z_$][\w$]*(?:(?:\.|->|::)[A-Za-z_$][\w$]*)*(?:[(\[].*)?[;,)]*$")
@@ -122,7 +122,7 @@ ASKS = re.compile(r"(?i)^(?:(?:see|in|siehe|im|voir|dans|ver|en|ask|is in|stored
 
 def judge(value, tokenlike, prose):
     """How much a value looks like a password that a person or a program really uses: 0, 1 or 2, or 'hash'."""
-    if not 4 <= len(value) <= 300 or ASKS.match(value) or HOLDER.match(value) or REFERENCE.match(value) or value.lower() in LABEL_WORDS or ALGORITHM.match(value):
+    if not 4 <= len(value) <= 300 or value.endswith(".apps.googleusercontent.com") or ASKS.match(value) or HOLDER.match(value) or REFERENCE.match(value) or value.lower() in LABEL_WORDS or ALGORITHM.match(value):
         return 0
     if CRYPT.match(value):
         return "hash"
@@ -509,6 +509,7 @@ CODE = set("pm pl t pod vim nse luadoc xs awk py pyi pyx js mjs cjs ts tsx jsx j
 BINARY = set("""o so a obj lib dll exe pyc class jar war gds gds2 oas oasis fsdb vcd shm wlf ndm sbpf png jpg jpeg gif bmp tif tiff ico webp heic mp3 mp4 mov avi mkv wav iso img vmdk qcow2 vdi
  h5 hdf5 npy npz parquet pkl pt onnx safetensors woff woff2 ttf otf eot rpm deb whl egg zst 7z rar bam cram fastq""".split())
 KEYFILE = {"p12": "key container", "pfx": "key container", "jks": "key container", "keystore": "key container", "kdbx": "password database", "keytab": "Kerberos key file"}
+ARCHIVE = {"zip", "tar", "tgz", "gz", "bz2", "tbz", "xz", "txz", "7z"}
 SHEET, PAPER = {"xlsx", "xlsm", "xls", "ods", "csv", "tsv"}, {"docx", "doc", "odt", "pdf", "rtf", "pptx", "eml", "msg", "txt", "html", "htm", "zip"}
 NAME_PARTS = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+|[^\W\d_]+")
 NAME_SECRET = re.compile(r"(?i)(?<![a-z])(?:passw(?:or)?ds?|passwort|pw|pwd|pass|creds?|credentials?|logins?|zugang(?:sdaten)?|secrets?|kennwort|accounts?|mdp)(?![a-z])")
@@ -1090,8 +1091,8 @@ FIGURE = re.compile(r"(?<![\w.,/:\-])(?:" + SUM + r"|\d{2,3} ?[kK])(?![\w/:]|[.,
 HOURLY = re.compile(r"(?i)\d{1,3}(?:[.,]\d{1,2})?\s?(?:" + CASH + r")?\s?(?:/|per |pro |par |por |a |all'|na |i )\s?(?:h|hr|hour|std|stunde|heure|hora|ora|uur|u|godz\w*|h|tim\w*)\b")
 PERIOD = re.compile(r"(?i)\b(?:per|a|each|every) (?:year|month|annum|hour)\b|\b(?:annually|monthly|yearly|p\.a\.)|\b(?:im|pro) (?:jahr|monat)\b|\bjährlich|\bmonatlich|\bpar (?:an|mois)\b|\bannuels?\b|\bmensuels?\b|\b(?:al|por) (?:año|mes)\b|\banuales\b|\bmensuales\b|\b(?:ao|por) (?:ano|mês)\b|\banua(?:l|is)\b|\bmensa(?:l|is)\b|\ball'anno\b|\bal mese\b|\bannu[ie]\b|"
                     r"\bper (?:jaar|maand)\b|\bjaarlijks|\bmaandelijks|\brocznie|\bmiesięcznie|\bper (?:år|månad)\b|\bom året\b|\bi månaden\b|\bårligen")
-PAID = re.compile(r"(?i)(?<![^\W_])(?:salar(?:y|ies|io|ios|iale|i)|salaires?|salári(?:o|os)|sueldos?|wages?|pay|paid|payroll|payout|compensation|remunerat\w*|rémunérat\w*|remuneraci\w*|remuneraç\w*|retribuzion\w*|stipend\w*|bonus(?:es)?|commission|provision|allowances?|severance|stock units?|rsus?|stock options?|equity|"
-                  r"\w{0,14}gehalt(?:s\w*)?|\w{0,14}gehälter|\w{0,8}lohn\w{0,14}|löhne|vergütung\w*|abfindung\w*|zulage\w*|prämie\w*|paie|paye|primes?|indemnit\w*|nómina|prima|dietas|indemnizaci\w*|vencimentos?|ordenado|subsídio\w*|prémio|indenizaç\w*|paga|premio|indennità|liquidazione|"
+PAID = re.compile(r"(?i)(?<![^\W_])(?:salar(?:y|ies|io|ios|iale|i)|salaires?|salári(?:o|os)|sueldos?|wages?|pay|payroll|payout|compensation|remunerat\w*|rémunérat\w*|remuneraci\w*|remuneraç\w*|retribuzion\w*|stipend\w*|bonus(?:es)?|commission|provision|allowances?|severance|stock units?|rsus?|stock options?|equity|"
+                  r"\w{0,14}gehalt(?:s\w*)?|\w{0,14}gehälter|\w{0,14}lohn\w{0,14}|\w{0,14}löhne|vergütung\w*|abfindung\w*|zulage\w*|prämie\w*|paie|paye|primes?|indemnit\w*|nómina|prima|dietas|indemnizaci\w*|vencimentos?|ordenado|subsídio\w*|prémio|indenizaç\w*|paga|premio|indennità|liquidazione|"
                   r"salaris(?:sen)?|\w{0,8}loon|toeslag\w*|vergoeding\w*|premie|wynagrodzeni\w*|pensj\w*|płac\w*|stawk\w*|premi[aęi]|dodat\w*|odpraw\w*|\w{0,8}lön(?:en|er|e\w*)?|ersättning\w*|tillägg\w*|avgångsvederlag|hourly|overtime|überstunden|raises?|gross|net|brutto|netto|bruto|neto|lordo|brut|hris|hr_pay|taxable|steuerpflichtig\w*|lohnsteuer\w*|imposable)(?![^\W_])")
 RAISED = re.compile(r"(?i)(?<![^\W_])(?:rais(?:e|es|ed|ing)|increas(?:e|es|ed)|adjustments?|proposal|proposed|comp|erhöh\w*|vorschlag\w*|anpassung\w*|augment\w*|proposition\w*|aument\w*|subida\w*|propuest\w*|propost\w*|verhog\w*|voorstel\w*|podwyż\w*|propozycj\w*|höj\w*|förslag\w*|hike\w*|increment\w*)(?![^\W_])")
 MOVES = re.compile(r"(?i)\b(?:moves?|goes|rises?|raised|increased|set|bekommt|erhält|verdient|steigt|passe(?:ra)?|touche|gagne|pasa|cobra(?:rá)?|percibe|gana|passa|recebe|ganha|guadagna|percepisce|verdient|krijgt|gaat|ontvangt|zarabia|otrzym\w+|dostaje|przechodzi|får|tjänar|går|earns?|gets|makes|receives?|granted|awarded|accept(?:s|ed)?|wants|asks?|asked|expects|offer(?:s|ed)?|möchte|verlangt|fordert|demande|souhaite|pide|quiere|pede|quer|chiede|vuole|vraagt|wil|chce|oczekuje|vill|begär)\b")
@@ -1129,11 +1130,76 @@ MY_WORK = re.compile(r"(?i)\b(?:i (?:\w+ )?(?:trained|delivered|was|did|led|fini
                      r"ik (?:heb|ben|was|kan)|mijn werk|(?:\w+łem|\w+łam)|moja praca|jag (?:har|var|är|kan)|mitt arbete|honestly|ehrlich)\b")
 ABOUT_THING = re.compile(r"(?i)\b(?:software|apps?|application|tool|product|plugin|library|framework|browser|licen[sc]es?|user interface|ui|ux|features?|updates?|versions?|v?\d+\.\d+\.\d+|release|battery|laptop|keyboard|device|price|pricing|subscription|cloud|api|database|server|vendor|supplier|service level|pull request|merge|commit|refactor\w*|unit tests?|lgtm|nit|lieferant\w*|produkt\w*|preis|anbieter|logiciel|fournisseur|producto|proveedor|"
                          r"produto|fornecedor|prodotto|fornitore|leverancier|oprogramowanie|dostawca|programvara|leverantör)\b")
+TRADE = re.compile(r"(?i)(?<![^\W_])(?:customers?|clients?|orders?|invoices?|quotes?|quotation|shipping|purchase|kunden?|bestellung\w*|rechnung\w*|angebot|commandes?|factures?|devis|clientes?|pedidos?|facturas?|faturas?|ordin[ei]|fatture?|preventivo|klant\w*|bestelling\w*|facturen|offerte|klien\w*|zamówieni\w*|faktur\w*|kund(?:er)?|beställning\w*|expenses?|spesen|reisekosten|travel|donations?|rent|miete)(?![^\W_])")
 COURSE = re.compile(r"(?i)\b(?:training|course|quiz|exam|lesson|kurs|schulung|prüfung|formation|curso|examen|formação|corso|esame|cursus|opleiding|szkoleni\w*|egzamin|utbildning|certificat\w*|audit|game|league|tournament|spiel\w*|match)\b")
 FOR_ALL = re.compile(r"(?i)\b(?:polic(?:y|ies)|guide(?:lines?)?|template|how to|faq|leitfaden|richtlinie|vorlage|anleitung|modèle|plantilla|guía|modelo|guida|handleiding|sjabloon|szablon|instrukcja|mall|riktlinje\w*|all employees|every employee|each employee|we are hiring|job (?:opening|description|advert)|stellenanzeige|survey|umfrage)\b")
 INVENTED = re.compile(r"(?i)(?:^|[^a-z])(?:fixtures?|mock(?:s|ed|data)?|dummy|fake|sample|samples|seed(?:s|ers?)?|testdata|test[_\-]?(?:data|users?|accounts?|employees?|set)|demo(?:data)?|faker|factory|factories)(?:[^a-z]|$)")
 TEST_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:tests?|spec|example|stub|beispiel)(?:[^a-z]|$)")
 SAMPLE_DATA = re.compile(r"(?i)@(?:example|test|localhost|acme)\b|\b(?:john|jane|joe|janet) (?:doe|smith|q\.? public)|(?:max|erika) muster\w*|mustermann|juan p[ée]rez|mario rossi|jean dupont|jan (?:kowalski|jansen)|foo ?bar|lorem ipsum|\btest ?(?:user|person|employee)?[_\- ]?\d{1,3}\b|\buser[_\-]?\d{1,3}\b|\b(?:alice|bob)\b[^\n]{0,60}(?:\n[^\n]{0,200}){0,4}\b(?:alice|bob|carol|charlie)\b|secret123|password123|hunter2|letmein")
+
+
+GRADED = re.compile(r"(?<![^\W_])(?:scores?|grades?|bewertung|omdöme|ocena|giudizio|oordeel|classificação|calificación)(?![^\W_])")
+
+
+SEASON = re.compile(r"(?i)^(?:spring|summer|autumn|fall|winter|frühling|fruehling|frühjahr|sommer|herbst|printemps|été|ete|automne|hiver|primavera|verano|otoño|otono|invierno|verão|verao|outono|inverno|estate|autunno|lente|zomer|herfst|wiosna|lato|jesień|jesien|zima|vår|var|höst|host|vinter|january|february|march|april|may|june|july|"
+                    r"august|september|october|november|december|januar|februar|märz|juni|juli|oktober|dezember|welcome|willkommen|bienvenue|bienvenido|benvenuto|welkom|company)[@#_\-.]?(?:19|20)?\d\d[!?*#$.+]{0,3}$")
+SYLLABLES = re.compile(r"^[a-z]{3,12}(?:[\-_.][a-z]{3,12}){1,5}[\-_.]?\d{1,4}[!?*#$]?$")
+SECRET_WORD = r"(?:pass ?wor[dt]|passwd|passphrase|passcode|pwd|pw|kennwort|passwort|mot de passe|mdp|contraseñ?n?a|clave|palavra[\- ]passe|senha|wachtwoord|hasło|lösenord|parola d'ordine|parola)"
+ASKED_AND_TOLD = re.compile(r"(?im)(?<![^\W_])" + SECRET_WORD + r"\s?\?+\s{1,3}(\S{8,64})\s*$")
+TOLD = re.compile(r"(?i)(?<![^\W_])" + SECRET_WORD + r"(?![^\W_])[^\n:=]{0,48}?\s?(?:\b(?:is|ist|lautet|est|es|är|jest|now|still)\b|\bé\b|\bè\b|[:=]|->|→)\s{1,3}[\"'`“„«]?([^\s\"'`”“»<>]{8,64})")
+LOGIN_THEN = re.compile(r"(?i)\b(?:log ?in|user(?:name)?|account|benutzer|anmeldung|konto|identifiant|utilisateur|connexion|accesso|utente|usuario|usuário|inloggen|gebruiker|użytkownik|logowanie|zaloguj|användare|logga in)\b[^\n]{1,48}?[\s,;](?:" + SECRET_WORD + r")\s+[\"'`]?([^\s\"'`<>]{6,64})")
+SERVICE = re.compile(r"(?i)(?<![^\W_])(?:router|switch|firewall|nas|vpn|s?ftp|ssh|server|printer|drucker|imprimante|impresora|stampante|wi-?fi|wlan|admin\w*|panel|portal|database|datenbank|db|erp|crm|mail\w*|webmail|backup|shop|webshop|website|cms|wiki|jira|gitlab|git|jenkins|camera|video|alarm|clock|time clock|intranet|root|account|domain|hosting|cloud|cluster|proxy|monitoring|phone|telefon\w*|scanner|bank\w*|paypal|amazon|google|github|office)(?![^\W_])")
+SERVICE_LINE = re.compile(r"(?m)^[ \t\-*•\d.)]{0,6}([^\W\d_][\w /&.\-]{1,40}?)(?:\s[\-–]\s\w{1,12})?\s*(?:\.{3,}|:|=|->|=>|→|\||\t| - | – )\s*(?:[\w.@\-]{2,40}\s*(?:/|\||,)\s*)?([^\s/|,()<>]{8,64})(?:\s+\([^)\n]{2,60}\)|\s+#[^\n]*)?[ \t]*$")
+LOGIN_CARD = re.compile(r"(?m)^[ \t]*https?://[^\s]{4,200}[ \t]*\n[ \t]*[\w.+\-]+(?:@[\w.\-]+)?[ \t]*\n[ \t]*(\S{8,64})[ \t]*$")
+WIRELESS = re.compile(r"(?i)(?<![^\W_])(?:wi-?fi|wlan|ssid|wpa\d?|guest[ _\-]?(?:net\w*|wifi)?|gäste\w*|gast\w*|hotspot|wireless|réseau|invitad\w*|ospiti|gość|gości|gäst\w*)(?![^\W_])")
+WIRELESS_KEY = re.compile(r"(?im)^[^\n]{0,60}?(?:key|pass\w*|pw|psk|ask\w*|code|schlüssel|kennwort|clé|clave|chiave|chave|sleutel|klucz|nyckel)\b[^\n:=>→]{0,24}(?:->|=>|→|:|=)\s*(\S{8,63})\s*$")
+PUBLIC_ID = re.compile(r"^\d{6,}-[a-z0-9]{20,40}(?:\.apps\.googleusercontent\.com)?$|\.apps\.googleusercontent\.com$|^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+BLOB_LINE = re.compile(r"^[A-Za-z0-9+/]{40,}={0,2}$")
+
+
+def typed_by_people(value):
+    """A value of the kind that people make up: `Herbst2026?`, `kettle-lantern-drift-42`, or random letters that are no words."""
+    value = value.rstrip(",.;")
+    if judge(value, False, False) not in (LOOK, LIKELY) or NO_VALUE.search(value) or HEX.match(value) or PUBLIC_ID.search(value):
+        return False
+    if SEASON.match(value) or SYLLABLES.match(value):
+        return True
+    return bool(len(value) >= 8 and re.search(r"[^\W\d_]{2}", value) and (re.search(r"\d", value) or classes(value) >= 2 and not re.match(r"^(?:[A-Z]?[a-z]+[\-_.]?)(?:[A-Z][a-z]+[\-_.]?)*$", value)) and not re.match(r"(?i)^(?:v|ver|version|rev|build|q|kw|room|raum|ticket|inc|req|chg)[\-_.]?\d+", value))
+
+
+def logins_in_words(text, ctx):
+    """Logins that people tell each other or note for themselves, in the forms that the other rules do not know."""
+    if len(text) > 200000:
+        return
+    general = bool(FOR_ALL.search(text[:2000]))
+    for how, pattern in (("answer to a question for a password", ASKED_AND_TOLD), ("password in a sentence", TOLD), ("password behind a login", LOGIN_THEN)):
+        for match in itertools.islice(pattern.finditer(text), 40):
+            value = match.group(1).rstrip(",.;)")
+            if typed_by_people(value) and (re.search(r"\d", value) or classes(value) >= 3):
+                yield "password", how, LOOK if general else LIKELY, value
+    for match in itertools.islice(PAIR.finditer(text), 200):
+        if ADMIN.match(match.group(1)) and typed_by_people(match.group(2)):
+            yield "password", "user and password side by side", LIKELY, match.group(2)
+    for match in itertools.islice(LOGIN_CARD.finditer(text), 40):
+        if typed_by_people(match.group(1)):
+            yield "password", "address, user and password line by line", LIKELY, match.group(1)
+    if WIRELESS.search(text[:4000]) or WIRELESS.search(" ".join(NAME_PARTS.findall(ctx["rel"].rsplit("/", 1)[-1]))):
+        for match in itertools.islice(WIRELESS_KEY.finditer(text), 40):
+            if typed_by_people(match.group(1)):
+                yield "password", "key of a wireless network", LOOK if general else LIKELY, match.group(1)
+    lines = [m for m in itertools.islice(SERVICE_LINE.finditer(text), 300)]
+    good = [m for m in lines if SERVICE.search(m.group(1)) and typed_by_people(m.group(2)) and not re.search(r"^\w+\.\w+|\.\w{2,4}$", m.group(2))]
+    if len(good) >= 3 and len(good) >= 0.6 * len(lines) and len({m.group(2) for m in good}) * 2 > len(good) and sum(classes(m.group(2)) >= 2 for m in good) >= 3:
+        yield "password list", "services with a password each", LIKELY if not general else LOOK, "\n".join(m.group(2) for m in good[:50]), len(good)
+
+
+def is_sample(text, ctx):
+    """Data that somebody made up for a test: the name of the file says so, or names and addresses that everybody uses for it."""
+    place = ctx["rel"].split("/", 1)[-1]
+    if INVENTED.search(place):
+        return True
+    hits = len(SAMPLE_DATA.findall(text[:20000]))
+    return hits >= 1 and bool(TEST_NAME.search(place)) or hits >= 4 and not re.search(r"(?i)@(?!example\b|test\b|localhost\b|acme\b)[\w\-]+\.\w", text[:20000])
 
 
 def is_person(match):
@@ -1143,10 +1209,15 @@ def is_person(match):
 
 def people_in(text, most=400):
     """First and last names in the order in which they stand, without titles and firms."""
-    out = []
-    for match in itertools.islice(FULL_NAME.finditer(text), most):
-        if is_person(match) and not FIRM.match(text[match.end():match.end() + 24].strip().split(" ")[0].split("\n")[0].strip(",.;)")):
-            out.append((match.start(), match.end(), match.group(0)))
+    out, match = [], FULL_NAME.search(text)
+    while match and most:
+        most, after = most - 1, match.end()
+        if is_person(match):
+            if not FIRM.match(text[match.end():match.end() + 24].strip().split(" ")[0].split("\n")[0].strip(",.;)")):
+                out.append((match.start(), match.end(), match.group(0)))
+        else:
+            after = match.start(2)  # `Dear Anna Birkholm`: the name starts one word later
+        match = FULL_NAME.search(text, after)
     return out
 
 
@@ -1171,11 +1242,13 @@ def pay_of_people(text, low, ctx):
     """A person by name, an amount, and a word of the pay family in the same line, in the line above or in the title."""
     name_words = " ".join(NAME_PARTS.findall(ctx["rel"].rsplit("/", 1)[-1])).lower()
     named = ctx["name_pay"] or bool(PAID.search(name_words))
-    if not named and not PAID.search(low):
+    if not named and not PAID.search(low) and not (RAISED.search(low) and re.search(r"->|=>|→|➜", low)):
         return
     general = bool(FOR_ALL.search(low[:3000])) or bool(TEMPLATE.search(text[:3000]))
     lines = text[:30000].split("\n")
     title = " ".join([x for x in lines[:12] if x.strip()][:3])
+    if TRADE.search(title) and not named and not re.search(r"(?i)salar|gehalt|payroll|lohn|salaire|sueldo|commission|provision", title):
+        return
     about_pay = named or bool(PAID.search(title))
     raised = bool(RAISED.search(title)) or bool(RAISED.search(name_words))
     rows, moved, hourly, one = set(), set(), set(), 0
@@ -1372,7 +1445,7 @@ class Scan:
                     yield "password", "login in a web address", LOOK if fake or plain_word else LIKELY, value
         for word, match in ((word, m) for word, pattern in COMMANDS if word.lower().strip() in low or word == "password password" and "password" in low for m in pattern.finditer(text)):
             value = match.group(1).strip("\"'")
-            level = judge(value, False, False)
+            level = judge(value, False, False) if not re.search(r"(?i)\b(?:login|user|username)\s+(?:anonymous|ftp)\s", match.group(0)) else 0
             if level == LOOK and (PHRASE.match(value) or len(value) >= 8 and ctx["loose"] and word not in ("send", "sendln", "sendline", "set", "password password")):
                 level = LIKELY
             if word in ("send", "sendln", "sendline") and level == LOOK and "assword" in text[max(0, match.start() - 80):match.start()]:
@@ -1481,6 +1554,10 @@ class Scan:
             if number > LIMITS["hits"]:
                 break
             (start, end), tokenlike = match.span(), bool(match.group("token"))
+            if text[end:end + 1] == "@" and re.search(r"://[^\s/@]{0,64}:\Z", text[max(0, start - 80):start]) or re.search(r"(?i)\b(?:login|user|username)\s+(?:anonymous|ftp)\s+\Z", text[max(0, start - 30):start]):
+                continue  # `postgres://user:password@host`: the word stands for the value; and everybody may be `anonymous`
+            if code and end - start == 2 and len(re.findall(r"(?<![\w$])\w{2}=[\"']", text[max(0, start - 2000):start + 2000])) >= 8:
+                continue  # shortened names in packed JavaScript
             if not self.is_label(text, start, end) or (code and "\n" not in text[max(0, start - 1000):start] and start > 1000):
                 continue
             value, window, refused = self.value_after(text, start, end, code)
@@ -1692,7 +1769,7 @@ class Scan:
                 yield item
             for value in self.answers(text):
                 yield "password", "answer to a question for a password", LIKELY, value
-            rows = [m for m in FIELDS.finditer(text) if judge(m.group(3), False, False) in (LOOK, LIKELY) and not NOT_PAIR.search(m.group(3)) and not re.match(r"^[a-z]+$", m.group(3)) and not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$|^[0-9a-f]{2}(?:[:\-][0-9a-f]{2}){5}$", m.group(2)) and not SERIAL.search(text[:300])]
+            rows = [m for m in FIELDS.finditer(text) if not BLOB_LINE.match(m.group(0).strip()) and not PUBLIC_ID.search(m.group(3)) and judge(m.group(3), False, False) in (LOOK, LIKELY) and not NOT_PAIR.search(m.group(3)) and not re.match(r"^[a-z]+$", m.group(3)) and not re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$|^[0-9a-f]{2}(?:[:\-][0-9a-f]{2}){5}$", m.group(2)) and not SERIAL.search(text[:300])]
             for match in rows[:30]:
                 yield "password", "host, user and password in one line", LIKELY if len(rows) >= 2 and sum(judge(m.group(3), False, False) == LIKELY and classes(m.group(3)) >= 3 for m in rows) * 2 > len(rows) or (ADMIN.match(match.group(2)) or match.group(2) == ctx["home"]) and judge(match.group(3), False, False) == LIKELY else LOOK, match.group(3)
             lines = [x.strip() for x in text.strip().split("\n")]
@@ -1931,7 +2008,7 @@ class Scan:
             named = [bool(re.match(r"\W{0,3}(?:\d{1,6}[,;\t| ]+)?" + A_NAME + r"\s*(?:[,;\t|]|\s{2,}|$)", x)) for x in lines[number + 1:number + 7]]
             if not (sum(named) >= 3 and named[0]) and not (self.words["person_strong"].search(low) or self.words["person_weak"].search(low) or LOGIN_NEAR.search(low)):
                 continue
-            if not (sum(named) >= 3 and named[0]) and not any(self.words[k].search(low) for k in ("pay_strong", "pay_weak", "review_strong", "review_weak", "password", "number_strong")):
+            if not (sum(named) >= 3 and named[0]) and not any(self.words[k].search(low) for k in ("pay_strong", "pay_weak", "review_strong", "review_weak", "password", "number_strong")) and not GRADED.search(low):
                 continue
             mark = max("\t;|,", key=line.count) if re.search(r"[,;\t|]", line) else None
             chunk = lines[number:number + LIMITS["rows"]]
@@ -1969,7 +2046,7 @@ class Scan:
             score = 2 * near + 2 * person + min(letter, 2) + min(slip, 3) + min(len(strong), 2) - 2 * min(against, 3) + (1 if ctx["name_pay"] else 0)
             if near and person and score >= 6:
                 yield "pay data of one person", "letter or payslip", CERTAIN if score >= 8 else LIKELY, "", 1
-            elif near and score >= 4:
+            elif near and score >= 4 and (person or not GENERAL_PAY.search(low)) and not re.search(r"(?m)^\W?<\w{1,20}>[;,\t]", text):
                 yield "pay data of one person", "letter or payslip", LOOK, "", 1
         strong = {m.group(0) for m in w["review_strong"].finditer(low)} if has["review_strong"] else set()
         if strong:
@@ -2160,13 +2237,14 @@ class Scan:
 
     def text(self, text, ctx, tables=()):
         found = collections.OrderedDict()
+        sample = is_sample(text, ctx)
 
         def add(kind, rule, level, value="", count=1):
             if not level:
                 return
             if ctx["package"]:
                 level = LOOK if level == CERTAIN and rule not in ("private key", "PuTTY key") else 0
-            elif ctx["example"] or ctx["tests"] and level < CERTAIN:
+            elif ctx["example"] or sample and kind != "private key" or ctx["tests"] and level < CERTAIN:
                 level = min(level, LOOK)
             if level:
                 spot = found.setdefault((kind, rule), {"level": 0, "count": 0, "values": set()})
@@ -2179,6 +2257,9 @@ class Scan:
         if ctx["loose"]:
             ctx["login_near"] = bool(LOGIN_NEAR.search(text[:400]))
             for item in self.pairs(text, ctx):
+                add(*item)
+        if (ctx["loose"] or ctx["ext"] in ARCHIVE) and not any(k.startswith("password") and spot["level"] >= LIKELY for (k, _), spot in found.items()):
+            for item in logins_in_words(text, ctx):
                 add(*item)
         if ctx["ext"] == "tex":
             for item in self.secrets(re.sub(r"\\(?:verb|lstinline)(\W)([^\n]*?)\1|\\(?:texttt|textbf|emph|code)\{([^{}\n]*)\}", lambda m: m.group(2) or m.group(3) or "", text), ctx):
