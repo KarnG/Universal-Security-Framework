@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import fnmatch
 import re
 from functools import lru_cache
 
+from usvaf import sudo
 from usvaf.readers import Odd, ldif
+from usvaf.shared import some
 from usvaf.truth import Judged, NotProved
 
 OWN = re.compile(r"cn=(changelog|config|monitor|schema|accesslog)\b", re.I)     # what the server keeps about itself
@@ -163,20 +166,97 @@ def ldap_netgroup_open(row, see) -> Judged:
     return Judged(not open_, "(,,)" if open_ else "every entry names a computer or a person")
 
 
-def _everything(row) -> bool:
-    return "ALL" in _names(row, "sudocommand")
+def _defaults(row) -> bool:
+    """The entry whose options hold for every rule (sudoers.ldap(5)). It gives nothing itself."""
+    return any(name.lower() == "defaults" for name in row["a.cn"])
 
 
-def ldap_sudo_everybody(row, see) -> Judged:
+def _options(row) -> dict[str, str]:
+    """`!authenticate` is authenticate: no. What comes later wins."""
+    out = {}
+    for option in _names(row, "sudooption"):
+        name, sign, value = re.fullmatch(r"!?\s*([A-Za-z_]+)\s*(\+=|-=|=)?\s*(.*)", option.strip(), re.S).groups() if re.match(r"!?\s*[A-Za-z_]", option.strip()) else ("", "", "")
+        out[name] = "no" if option.strip().startswith("!") else value.strip('"') if sign else "yes"
+    return out
+
+
+def _settings(row, see) -> dict[str, str]:
+    """The options of the rule, on top of those for all rules."""
+    general = {}
+    for one in see.all("sudoers"):
+        general |= _options(one) if _defaults(one) else {}
+    return general | _options(row)
+
+
+def _powers(row, settings: dict[str, str]) -> list[tuple[str, sudo.Power]]:
+    """What each command is worth. `!` before a command wins over all others in a directory, but only `!ALL` or the same words take something away."""
+    commands = [re.sub(r"^(!?)\s*(sha\d+:\S+[\s,]+)*", r"\1", command.strip()) for command in _names(row, "sudocommand")]
+    taken = {command[1:].strip() for command in commands if command.startswith("!")}
+    if "ALL" in taken:
+        return []
+    kept = settings.get("env_keep", "").split()
+    loads = settings.get("setenv") == "yes" or any(fnmatch.fnmatchcase(name, one) for one in kept for name in ("LD_PRELOAD", "LD_LIBRARY_PATH"))
+    names = _names(row, "sudorunasuser") or [settings.get("runas_default") or "root"]
+    root = bool({"ALL", "root", "#0"} & set(names)) and "!root" not in names
+    return [(command, sudo.power(command, loads=loads, noexec=settings.get("noexec") == "yes", root=root)) for command in commands if not command.startswith("!") and command not in taken]
+
+
+def _worst(row, settings: dict[str, str], about: str) -> Judged:
+    """Bad when one command gives a root shell or every file, an open question when nobody knows a command."""
+    found = _powers(row, settings)
+    bad = [command for command, power in found if power.grade in (sudo.ROOT, sudo.READS)]
+    if bad:
+        return Judged(False, f"{about}: {some(bad)}")
+    unknown = [power.why for _, power in found if power.grade == sudo.ASK]
+    if unknown:
+        raise NotProved(f"{about}: {unknown[0]}")
+    return Judged(True, f"{about}: {some([command for command, _ in found]) or 'nothing'}")
+
+
+def ldap_sudo_everybody(row, see) -> Judged | None:
+    if _defaults(row):
+        return None
     users = row["a.sudouser"]
-    return Judged(not ("ALL" in users and _everything(row)), f"{', '.join(users[:5])} may run {', '.join(_names(row, 'sudocommand')[:3]) or 'nothing'}")
+    return _worst(row, _settings(row, see), "ALL") if "ALL" in users else Judged(True, some(users))
 
 
-def ldap_sudo_no_password(row, see) -> Judged:
-    options = [option.replace(" ", "") for option in _names(row, "sudooption")]
-    return Judged(not ("!authenticate" in options and _everything(row)), ", ".join(options) or "no options")
+def ldap_sudo_way_out(row, see) -> Judged | None:
+    """`ALL` says openly what it is, so it is the matter of the other two."""
+    if _defaults(row) or "ALL" in _names(row, "sudocommand"):
+        return None
+    return _worst(row, _settings(row, see), some(row["a.sudouser"]))
+
+
+def ldap_sudo_no_password(row, see) -> Judged | None:
+    if _defaults(row):
+        return None
+    settings = _settings(row, see)
+    exempt, users = settings.get("exempt_group", ""), row["a.sudouser"]
+    if settings.get("authenticate") == "no" or (exempt and {"ALL", f"%{exempt}"} & set(users)):
+        return _worst(row, settings, "without a password")
+    if exempt and any(power.grade != sudo.HARMLESS for _, power in _powers(row, settings)):
+        raise NotProved(f"nobody in the group {exempt} types a password (exempt_group). Is somebody of this rule in it?")
+    return Judged(True, "a password is asked")
+
+
+POLICY_CONTROL = "1.3.6.1.4.1.42.2.27.8.5.1"      # a server that knows password policies announces this. Tried: slapd does so only when ppolicy is loaded
+
+
+def lockouts(row, see) -> list[dict]:
+    """The policies. No policy at all is no reason to be silent: either there is none, or it was not shown to us."""
+    if "openldaprootdse" in (name.lower() for name in row["a.objectclass"]) and POLICY_CONTROL not in row["a.supportedcontrol"]:
+        return [{"dn": "the whole directory", "none": True}]
+    found = [{"dn": one["dn"], "none": False, **{name: one[f"a.{name}"] for name in ("pwdlockout", "pwdmaxfailure") if name in one["a"].keys()}} for one in see.all("policies")]
+    if not found:
+        raise NotProved("no password policy was shown. Is there none, or may this account not read it?")
+    return found
 
 
 def ldap_lockout(row, see) -> Judged:
-    lock, most = row["a.pwdlockout"][0].upper() == "TRUE", _number(row, "pwdmaxfailure")
-    return Judged(lock and 1 <= most <= 20, f"after {most} wrong passwords" if lock and most else "no lock")
+    if row["none"]:
+        return Judged(False, "the server has no password policies (ppolicy is not loaded)")
+    most = row["pwdmaxfailure"][0]
+    if not most.isascii() or not most.isdigit():
+        raise NotProved("pwdMaxFailure is no number")
+    lock = row["pwdlockout"][0].upper() == "TRUE"
+    return Judged(lock and 1 <= int(most) <= 20, f"after {most} wrong passwords" if lock and int(most) else "no lock")

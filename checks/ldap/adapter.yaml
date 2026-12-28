@@ -13,11 +13,15 @@ values:
 
 ask:
   bases:     {ask: "ldap:///?namingContexts?base?(objectClass=*)", as: bases}
+  server:    {ask: "ldap:///?objectClass,supportedControl?base?(objectClass=*)", as: ldif}
   people:    {ask: "ldap:///<base>?uid,uidNumber,gidNumber,loginShell,nsAccountLock,ds-pwp-account-disabled,pwdAccountLockedTime?sub?(objectClass=posixAccount)", each: bases, most: 20}
   groups:    {ask: "ldap:///<base>?objectClass,cn,gidNumber,memberUid,member,uniqueMember,memberURL?sub?(|(objectClass=posixGroup)(objectClass=groupOfNames)(objectClass=groupOfUniqueNames)(objectClass=groupOfURLs))", each: bases, most: 20}
   netgroups: {ask: "ldap:///<base>?cn,nisNetgroupTriple,memberNisNetgroup?sub?(objectClass=nisNetgroup)", each: bases, most: 20}
   sudoers:   {ask: "ldap:///<base>?cn,sudoUser,sudoHost,sudoCommand,sudoOption,sudoRunAsUser?sub?(objectClass=sudoRole)", each: bases, most: 20}
   policies:  {ask: "ldap:///<base>?cn,pwdLockout,pwdMaxFailure?sub?(objectClass=pwdPolicy)", each: bases, most: 20}
+
+tables:
+  lockouts:  {each: server, from: [policies]}
 
 facts:
   account:        {each: people}
@@ -110,40 +114,57 @@ checks:
     object: "{dn}"
     class: sudo.everybody
     weight: critical
-    says: a sudo rule in the directory lets every account run every command
+    says: a sudo rule in the directory lets every account run every command, or a program that gives the same
     want: rules that name a group or an account
     fix: Name a group under sudoUser in place of ALL.
     breaks: Everybody who is not in the new group.
     confirm: ldapsearch -LLL -b BASE '(&(objectClass=sudoRole)(sudoUser=ALL))' sudoCommand
     tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
     broken_by: {sudoers: ["sudoUser: %admins", "sudoUser: ALL"]}
-    may_miss: [sudoers.a.sudocommand]      # a rule without a command gives nothing
+    also:
+      - {what: a shell for everybody, change: {sudoers: ["sudoUser: %admins\nsudoHost: ALL\nsudoCommand: ALL", "sudoUser: ALL\nsudoHost: ALL\nsudoCommand: /bin/bash"]}, want: fail}
+      - {what: a harmless command for everybody, change: {sudoers: ["sudoUser: %admins\nsudoHost: ALL\nsudoCommand: ALL", "sudoUser: ALL\nsudoHost: ALL\nsudoCommand: /usr/bin/uptime"]}, want: pass}
+      - {what: a program that nobody here knows, change: {sudoers: ["sudoUser: %admins\nsudoHost: ALL\nsudoCommand: ALL", "sudoUser: ALL\nsudoHost: ALL\nsudoCommand: /opt/practice/tool"]}, want: not proved}
+  LDAP-SUDO-WAY-OUT:
+    each: sudoers
+    empty: na
+    object: "{dn}"
+    class: account.sudo_way_out
+    weight: medium
+    says: a sudo rule in the directory names a program from which one gets a root shell, or reads or writes any file as root, so it is a rule for everything
+    want: whole commands that do one thing, without a wildcard
+    fix: Write the whole command with its arguments and without a wildcard under sudoCommand, or name a program without a shell or an editor inside.
+    breaks: Whoever uses this rule needs the new command.
+    confirm: ldapsearch -LLL -b BASE '(objectClass=sudoRole)' sudoUser sudoCommand
+    tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
+    broken_by: {sudoers: ["sudoCommand: /usr/bin/uptime", "sudoCommand: /usr/bin/python3"]}
+    may_miss: [sudoers.a.sudocommand, sudoers.a.sudooption, sudoers.a.sudorunasuser]      # a rule without a command gives nothing
   LDAP-SUDO-NO-PASSWORD:
     each: sudoers
     empty: na
     object: "{dn}"
     class: sudo.no_password
     weight: high
-    says: a sudo rule in the directory gives every command without typing a password, so a key or an open session is enough
-    want: no !authenticate in rules for ALL commands
-    fix: Remove the sudoOption !authenticate, or name the commands that the job needs.
+    says: a sudo rule in the directory gives root, or every file as root, without typing a password, so a key or an open session is enough
+    want: no !authenticate, except for whole commands that do one thing
+    fix: Remove the sudoOption !authenticate from the rule and from cn=defaults, or name the commands that the job needs with all their arguments.
     breaks: Unattended jobs that use this rule.
     confirm: ldapsearch -LLL -b BASE '(objectClass=sudoRole)' sudoOption sudoCommand
     tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
     broken_by: {sudoers: ["sudoOption: !lecture", "sudoOption: !authenticate"]}
     may_miss: [sudoers.a.sudooption]
   LDAP-LOCKOUT:
-    each: policies
-    empty: na
+    each: lockouts
     object: "{dn}"
     class: account.lockout
     weight: medium
     says: the directory lets somebody try passwords as often as they like
-    want: pwdLockout TRUE and pwdMaxFailure from 1 to 20
-    fix: Set pwdLockout to TRUE and pwdMaxFailure to 10, with an end of the lock after some minutes (pwdLockoutDuration).
+    want: a password policy with pwdLockout TRUE and pwdMaxFailure from 1 to 20
+    fix: Load the overlay ppolicy with a default policy when there is none. Set pwdLockout to TRUE and pwdMaxFailure to 10, with an end of the lock after some minutes (pwdLockoutDuration).
     breaks: Services with an old password lock their account.
     confirm: ldapsearch -LLL -b BASE '(objectClass=pwdPolicy)' pwdLockout pwdMaxFailure
     tried: {on: OpenLDAP 2.6.10, grade: real, date: 2026-12-25}
     broken_by: {policies: ["pwdMaxFailure: 5", "pwdMaxFailure: 0"]}
     also:
       - {what: switched off, change: {policies: ["pwdLockout: TRUE", "pwdLockout: FALSE"]}, want: fail}
+      - {what: a server without password policies, change: {server: ["supportedControl: 1.3.6.1.4.1.42.2.27.8.5.1\n", ""]}, want: fail}
