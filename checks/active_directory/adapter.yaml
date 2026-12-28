@@ -11,7 +11,8 @@ notes: |
   One domain controller answers for one domain. Ask one of each domain in the forest.
   What LDAP does not show, and what is therefore not judged here: settings in the registry of a certificate authority
   (EDITF_ATTRIBUTESUBJECTALTNAME2) and its web pages for requests, local groups of computers, files in SYSVOL,
-  password rules for single groups (only administrators see them), the audit list of an entry.
+  password rules for single groups (only administrators see them), the audit list of an entry, who may read the
+  password of a group managed service account today (who may change that list is judged).
   A refusal for a group is not subtracted from a permission for another one, so the list of who may change something is rather too long.
 
 values:

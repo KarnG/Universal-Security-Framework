@@ -222,15 +222,28 @@ KEYS, OTHER_IDENTITIES, PUBLIC_SET = "5b47d60f-6090-40b2-9f37-2a4de88f3063", "00
 ACT_FOR_OTHERS, RESTRICTIONS_SET = "3f78c3e5-f79a-46bd-a0b8-9d18116ddc79", "4c164200-20c0-11d0-a768-00aa006e0529"
 POLICY_LINK = "f30e3bbe-9ff0-11d1-b603-0000f80367c1"
 UID_NUMBER, GID_NUMBER, HOME = "850fcc8f-9c6b-47e1-b671-7c654be4d5b3", "c5b95f0c-ec9e-41c4-849c-b46597ed6696", "bc2dba12-000f-464d-bf1d-0808465d8843"
+# Attributes and the sets they belong to ([MS-ADA], attributeSecurityGuid). Whoever writes one of these does not hold the account yet, but gets close to it
+SERVICE_NAME, SWITCHES, LOGON_NAME = "f3a64788-5306-11d1-a9c5-0000f80367c1", "bf967a68-0de6-11d0-a285-00aa003049e2", "3e0abfd0-126a-11d0-a060-00aa006c33ed"
+OTHER_NAME, TERMINAL = "28630ebb-41d5-11d1-a9c1-0000f80367c1", "bf967a6d-0de6-11d0-a285-00aa003049e2"
+LOGON_SCRIPT, PROFILE, WINDOWS_HOME = "bf9679a8-0de6-11d0-a285-00aa003049e2", "bf967a05-0de6-11d0-a285-00aa003049e2", "bf967985-0de6-11d0-a285-00aa003049e2"
+FIRST_PROGRAM, FAR_PROFILE = "9201ac6f-1d69-4dfb-802e-d95510109599", "e65c30db-316c-4060-a3a0-387b083f09cd"
+LOGON_SET, GENERAL_SET, PASSWORD_READERS = "5f202010-79a5-11d0-9020-00c04fc2d4cf", "59ba2f42-79a2-11d0-9020-00c04fc2d3cf", "888eedd6-ce04-df40-b462-b8a50e41ba38"
+NEAR = "near"
 # class of the entry -> attribute that may be written -> what that is good for, and its name
 WRITES = {
     "user": {KEYS: ("password", "adds a sign-in key"), OTHER_IDENTITIES: ("password", "adds a certificate"), PUBLIC_SET: ("password", "adds a certificate"),
-             UID_NUMBER: ("number", "uidNumber"), GID_NUMBER: ("number", "gidNumber"), HOME: ("home", "unixHomeDirectory")},
-    "group": {MEMBER: ("group", "WriteMember"), MEMBERSHIP: ("group", "WriteMember")},
+             UID_NUMBER: ("number", "uidNumber"), GID_NUMBER: ("number", "gidNumber"), HOME: ("home", "unixHomeDirectory"),
+             SERVICE_NAME: (NEAR, "adds a service name, then tries passwords against its ticket"), SWITCHES: (NEAR, "switches pre-authentication off, then tries passwords"),
+             RESTRICTIONS_SET: (NEAR, "switches pre-authentication off, then tries passwords"), LOGON_SCRIPT: (NEAR, "sets the logon script"), PROFILE: (NEAR, "sets the profile folder"),
+             WINDOWS_HOME: (NEAR, "sets the home folder"), LOGON_SET: (NEAR, "sets the logon script"), TERMINAL: (NEAR, "sets the first program of a remote desktop"),
+             FIRST_PROGRAM: (NEAR, "sets the first program of a remote desktop"), FAR_PROFILE: (NEAR, "sets the profile folder"),
+             LOGON_NAME: (NEAR, "renames the account"), GENERAL_SET: (NEAR, "renames the account"), OTHER_NAME: (NEAR, "renames the account")},
+    "group": {MEMBER: ("group", "WriteMember"), MEMBERSHIP: ("group", "WriteMember"), LOGON_NAME: (NEAR, "renames the group"), GENERAL_SET: (NEAR, "renames the group")},
     "organizationalunit": {POLICY_LINK: ("write", "links a policy")},
     "domaindns": {POLICY_LINK: ("write", "links a policy")},
-    "computer": {KEYS: ("computer", "adds a sign-in key"), ACT_FOR_OTHERS: ("computer", "resource based delegation"), RESTRICTIONS_SET: ("computer", "resource based delegation")},
-}
+    "computer": {KEYS: ("computer", "adds a sign-in key"), ACT_FOR_OTHERS: ("computer", "resource based delegation"), RESTRICTIONS_SET: ("computer", "resource based delegation"),
+                 PASSWORD_READERS: ("computer", "says who may read the password of the service account")},
+}      # a validated write of service names counts for computers only ([MS-ADTS] 3.1.1.5.3.1.1.4), so it is nothing on a person
 ALL_OF = {"user": ("password", "number", "home"), "group": ("group",), "computer": ("computer",)}
 
 
@@ -547,7 +560,7 @@ def _is_off(row, see) -> bool:
 
 
 def _changes(see) -> dict[tuple[str, str], dict[tuple[str, str], str]]:
-    """(who, kind) -> (what, name) -> how, for all who do not rule the domain anyway."""
+    """(who, kind) -> (what, name) -> how, for all who do not rule the domain anyway. `near` is no change of the account, but a way that may lead to it."""
     top, below = masters(see), _below(see)
     asleep = {_name(row) for row in see.some("accounts") if row.maybe("a.samaccountname") and _is_off(row, see)}
     out: dict[tuple[str, str], dict[tuple[str, str], str]] = {}
@@ -561,7 +574,7 @@ def _changes(see) -> dict[tuple[str, str], dict[tuple[str, str], str]]:
                     continue
                 who = (name, "account") if sid == "S-1-5-10" else _who(see, sid)
                 for change in ALL_OF[what] if good == "all" else (good,):
-                    if change in ALL_OF[what] and (who[0] != name or change != "password"):
+                    if (change in ALL_OF[what] or change == NEAR and sid != "S-1-5-10") and (who[0] != name or change != "password"):
                         out.setdefault(who, {}).setdefault((change, name), how if entry.name else f"{how} on {entry.dn[:60]}")
     return out
 
@@ -573,6 +586,10 @@ def fact_may_change(row, see) -> list[dict]:
         who, kind = _who(see, sid)
         out += [{"realm": realm, "who": who, "kind": kind, "what": what, "name": "*", "how": how} for what in ("password", "group", "number")]
     for (who, kind), found in _changes(see).items():
+        near = {name: how for (what, name), how in found.items() if what == NEAR and ("password", name) not in found and ("group", name) not in found}
+        found = {one: how for one, how in found.items() if one[0] != NEAR}
+        if near:      # a weak password, or the next sign-in of that person, decides whether it works. So it is a question, and no way that is sure
+            out.append({"realm": realm, "who": who, "kind": kind, "gap": f"{who} {next(iter(near.values()))}: {some(sorted(near))}. That may lead to the account"})
         count: Counter = Counter()
         for (what, name), how in found.items():
             count[what] += 1
@@ -691,9 +708,9 @@ def ad_roast(row, see) -> Judged | None:
     if not _is_person(row) or _account(row, see) is None or not row.maybe("a.serviceprincipalname"):
         return None
     types, age = _perhaps(row, "msds-supportedencryptiontypes") or 0, _age(row, see)
-    old = types == 0 or types & 0x7
-    seen = "takes whatever the domain controller has as its default, which was RC4 before April 2026" if types == 0 else "allows DES or RC4" if old else "only AES"
-    return Judged(not old and age <= 365, f"{seen}, password {age} days old")
+    weak, named = types & 0x7, types & 0x18      # the other bits say nothing about tickets. 0x20 is AES for session keys only (KB5021131)
+    seen = "allows DES or RC4" if weak else "only AES" if named else "takes whatever the domain controller has as its default, which was RC4 before April 2026"
+    return Judged(not weak and bool(named) and age <= 365, f"{seen}, password {age} days old")
 
 
 def ad_no_preauth(row, see) -> Judged | None:
@@ -860,13 +877,13 @@ def ad_admin_change(row, see) -> Judged | None:
     kind, top = _controlled(row, see)
     if not top:
         return None
-    bad = outsiders(row, see, kind, ("all", "write", "password", "group", "computer"))
+    bad = outsiders(row, see, kind, ("all", "write", "password", "group", "computer", NEAR))
     return Judged(not bad, some(bad) or "only administrators")
 
 
 def ad_everybody_change(row, see) -> Judged | None:
     kind = kind_of(row)
-    bad = sorted({f"{label(see, sid)} ({how})" for sid, good, how in powers(_text(row, "ntsecuritydescriptor"), kind) if is_everybody(sid) and good in ("all", "write", "password", "group", "computer", "number", "home")})
+    bad = sorted({f"{label(see, sid)} ({how})" for sid, good, how in powers(_text(row, "ntsecuritydescriptor"), kind) if is_everybody(sid) and good in ("all", "write", "password", "group", "computer", "number", "home", NEAR)})
     return Judged(not bad, some(bad) or "not everybody")
 
 
