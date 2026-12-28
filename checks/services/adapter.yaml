@@ -594,12 +594,15 @@ checks:
     weight: low
     says: SSH takes passwords, which can be guessed
     want: keys only
-    fix: PasswordAuthentication no in the first file that sshd reads, then reload sshd. Check that every administrator has a key first.
+    fix: PasswordAuthentication no and KbdInteractiveAuthentication no in the first file that sshd reads, then reload sshd. Check that every administrator has a key first.
     breaks: Everybody who signs in with a password.
     confirm: ssh -o PreferredAuthentications=none nobody@HOST -p PORT
     empty: na
     tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
     broken_by: {ssh: ['"sign_in_with": ["publickey"]', '"sign_in_with": ["publickey", "password"]']}
+    also:
+      - {what: a prompt that may ask for the password, change: {ssh: ['"sign_in_with": ["publickey"]', '"sign_in_with": ["publickey", "keyboard-interactive"]']}, want: not proved}
+      - {what: a key or a Kerberos ticket, change: {ssh: ['"sign_in_with": ["publickey"]', '"sign_in_with": ["publickey", "gssapi-with-mic"]']}, want: pass}
   SVC-TELNET-CLEARTEXT:
     each: telnet
     object: "tcp/{port}"

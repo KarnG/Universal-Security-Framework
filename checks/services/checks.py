@@ -120,6 +120,8 @@ def svc_ssh_password(row, see) -> Judged | None:
     if not _here(row):
         return None
     ways = row["fields.sign_in_with"]
+    if "password" not in ways and "keyboard-interactive" in ways:
+        raise NotProved("the server offers keyboard-interactive. Does it ask for the password alone there, or for a second factor too?")
     return Judged("password" not in ways, ", ".join(ways))
 
 
