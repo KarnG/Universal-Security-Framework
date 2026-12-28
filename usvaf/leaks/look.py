@@ -53,7 +53,8 @@ WORDS = {
     "password": """password|passwd|passwort|passphrase|passcode|pwd|pw|pass|kennwort|mot de passe|mdp|contraseña|contrasena|senha|wachtwoord|hasło|пароль|密码|密碼|パスワード|पासवर्ड|parola|
 clave|contrasenya|ww|parolă|şifre|sifre|비밀번호|암호|口令|暗証番号|lösenord|adgangskode|passord|salasana|heslo|jelszó|lozinka|geslo|κωδικός|كلمة المرور|كلمة السر|סיסמה|mật khẩu|
 kata sandi|รหัสผ่าน|গোপন নম্বর|கடவுச்சொல்|palavra-passe|palavra passe|passkey|psk|wpa key|wifi key|passwrod|pasword|passowrd|passwod|paswort|slaptažodis|parole|parool""",
-    "pay_strong": """*gehalt|*salaris|*vergütung|severance|abfindung|indemnité de départ|indemnités|buitengewone bonus|bet01|lga01|salary|salaries|ctc|payroll|payslip|pay slip|salary slip|net pay|gross pay|gross salary|take home|basic pay|base pay|annual pay|remuneration|wages|pay rise|pay raise|
+    "pay_strong": """hourly rate|hourly wage|hourly pay|overtime pay|overtime hours|stundenlohn|stundensatz|*lohn|taux horaire|salaire horaire|tarifa hora|valor hora|retribuzione oraria|paga oraria|loon|uurloon|brutoloon|nettoloon|maandloon|jaarloon|weekloon|timlön|nettolön|månadslön|grundlön|årslön|lönen|löner|lönelista|lönespecifikation|*wynagrodzenie|*wynagrodzenia|płaca|płace|płacy|lista płac|pensje|pensji|stawka godzinowa|stawki godzinowe|premia roczna|do wypłaty|
+lordo|totale lordo|netto in busta|netto a pagare|paga|líquido a percibir|líquido a receber|total devengado|devengado|vencimento|vencimentos|vencimento base|paie|paye|la paie|masse salariale|masa salarial|personalkosten|payroll change|sign-on bonus|signing bonus|total compensation|severance pay|einmalzahlung|indemnización|liquidación|indennità|odprawa|avgångsvederlag|ontslagvergoeding|remuneração mensal|salário base|salário bruto|*gehalt|*salaris|*vergütung|severance|abfindung|indemnité de départ|indemnités|buitengewone bonus|bet01|lga01|salary|salaries|ctc|payroll|payslip|pay slip|salary slip|net pay|gross pay|gross salary|take home|basic pay|base pay|annual pay|remuneration|wages|pay rise|pay raise|
 salary hike|gehalt|gehälter|bruttogehalt|nettogehalt|grundgehalt|gehaltserhöhung|gehaltsabrechnung|lohnjournal|livre de paie|entgelt|lohn|salaire|salaires|salaire brut|bulletin de paie|
 rémunération|salario|sueldo|nómina|salário|stipendio|busta paga|salaris|loonstrook|वेतन|工资|薪资|薪水|給与|年収|зарплата|оклад|entgeltabrechnung|lohnabrechnung|lohnzettel|
 auszahlungsbetrag|bezüge|current base|new base|annual fixed|base salary|fixed salary|salaire de base|salaire net|net à payer|bulletin de salaire|sueldo bruto|
@@ -61,21 +62,22 @@ salario base|salario bruto|nomina|holerite|contracheque|remuneração|ordenado|r
 výplata|bér|fizetés|salariu|maaş|ücret|연봉|급여|월급|基本工资|基本給|年俸|月薪|lương|gaji|راتب|cost to company|house rent allowance|gross earnings|pay advice|on target earnings|restricted stock|rsus|ansal|lgart|annual_rt|comprate|基本月薪|月収|手取り""",
     "pay_weak": """brutto|netto|bruto|neto|increment|hike|bonus|compensation|variable pay|stipend|raise|pay|revised|fixed pay|hra|allowance|prämie|zulage|prime|augmentation|aumento|वृद्धि|奖金|賞与|merit|fixed|
 variable|fix|var|ote|base|gross|net|basic|perks|esop|stock units|stock options|상여|bono|bônus|premia|ikramiye|zuschlag|subsídio|betrg|encashment|commission""",
-    "review_strong": """beurteilungsbogen|recommendation for promotion|recommended for promotion|feedback summary|appraisal|performance review|performance rating|final rating|overall rating|annual review|appraisal form|performance appraisal|performance improvement plan|
+    "review_strong": """beoordelingsgesprek|functioneringsgesprek|jaargesprek|beoordeling|utvecklingssamtal|medarbetarsamtal|lönesamtal|ocena pracownika|ocena roczna|roczna ocena|ocena okresowa|avaliação de colaborador|valutazione annuale|valutazione del dipendente|colloquio annuale|evaluación del empleado|entretien d'évaluation|évaluation du collaborateur|
+exit interview|austrittsgespräch|probation evaluation|probation assessment|self assessment|self-assessment|selbsteinschätzung|auto-évaluation|autoevaluación|autoavaliação|autovalutazione|zelfevaluatie|samoocena|självutvärdering|jahresgespräch|zielvereinbarung|disciplinary|arbeitszeugnis|succession plan|nachfolgeplanung|plan de mejora|plano de melhoria|piano di miglioramento|verbeterplan|plan naprawczy|förbättringsplan|beurteilungsbogen|recommendation for promotion|recommended for promotion|feedback summary|appraisal|performance review|performance rating|final rating|overall rating|annual review|appraisal form|performance appraisal|performance improvement plan|
 leistungsbeurteilung|mitarbeitergespräch|mitarbeiterbeurteilung|beurteilung|entretien annuel|évaluation annuelle|evaluación del desempeño|avaliação de desempenho|
 valutazione delle prestazioni|मूल्यांकन|绩效|考核|人事評価|improvement plan|calibration outcome|talent review|manager rating|self rating|evaluación de desempeño|
 ocena pracownicza|utvärdering|人事考课|고과|人事考課|promotion panel|probation review|calibration meeting|rating by manager|manager's rating|your rating|result of your review|évaluation de performance|entretien professionnel|probezeitbeurteilung|zwischenzeugnis|leistungsbewertung|avaliação anual|evaluación anual""",
-    "review_weak": """évaluation|evaluación|avaliação|valutazione|rating|reviewer|appraiser|review period|strengths|areas of improvement|areas for improvement|areas for development|development areas|self assessment|self appraisal|
+    "review_weak": """mocne strony|obszary do poprawy|ocena ogólna|ocena|cele|styrkor|att utveckla|helhetsomdöme|omdöme|sterke punten|verbeterpunten|ontwikkelpunten|eindoordeel|totaaloordeel|pontos fortes|a melhorar|classificação global|classificação|punti di forza|aree di miglioramento|da migliorare|giudizio complessivo|giudizio|puntos fuertes|a mejorar|valoración|valoración global|readiness|évaluation|evaluación|avaliação|valutazione|rating|reviewer|appraiser|review period|strengths|areas of improvement|areas for improvement|areas for development|development areas|self assessment|self appraisal|
 meets expectations|exceeds expectations|needs improvement|below expectations|promotion|manager comments|key result areas|kra|goals|stärken|entwicklungsfelder|ziele|
 points forts|axes d'amélioration|objectifs|fortalezas|potential|performance|calibration|probation|termination|not promoted|no promotion|pip|gesamtbeurteilung|
 gesamtbewertung|note globale|weaknesses|next step|successor|not confirmed|probation extended|not ready|what went well|áreas de mejora|evaluador|calificación|évaluateur|appréciation|beurteiler|bewertung|zielerreichung|objetivos|评语|評語|評価|長所|改善点|优点|不足|目標""",
-    "person_strong": """participant|teilnehmer|employee|employee name|employee id|employee no|employee code|emp name|emp id|emp no|emp code|emp|staff|staff id|staff name|associate|associate id|personnel no|
+    "person_strong": """medarbetare|dipendenti|empleados|colaboradores|collaboratore|collaboratrice|salariée|werknemer|naam medewerker|imię i nazwisko|incumbent|participant|teilnehmer|employee|employee name|employee id|employee no|employee code|emp name|emp id|emp no|emp code|emp|staff|staff id|staff name|associate|associate id|personnel no|
 personnel number|mitarbeiter|mitarbeiterin|personalnummer|nachname|matricule|salarié|collaborateur|empleado|dipendente|medewerker|कर्मचारी|员工|工号|社員|сотрудник|worker|
 empregado|funcionário|colaborador|trabajador|lavoratore|anställd|medarbejder|zaměstnanec|pracownik|çalışan|사번|성명|직원|社員番号|従業員|雇员|nhân viên|karyawan|موظف|pernr|ename|emplid|empl name|employee number|employee no.|mitarbeiternummer|nom du salarié|nombre del empleado|nome do funcionário""",
     "number_strong": """passport|passport no|passport number|aadhaar|aadhaar no|pan no|pan number|pan card|ssn|social security|social security number|national id|national insurance|ni number|tax id|steuer id|steuer-id|steueridentifikationsnummer|
 sozialversicherungsnummer|personalausweis|reisepass|numéro de sécurité sociale|nir|passeport|dni|nie|pasaporte|codice fiscale|cpf|rg|iban|bank account|bank account no|account number|account no|a/c no|a/c number|kontonummer|bankverbindung|
 ifsc|ifsc code|sort code|routing number|uan|pf no|pf number|esi no|マイナンバー|口座番号|身份证|身份证号|银行账号|주민등록번호|credit card|card number|card no""",
-    "person_weak": """name|first name|last name|surname|full name|vorname|nom|prénom|nombre|apellido|nome|cognome|naam|नाम|姓名|氏名|фио|email|e-mail""",
+    "person_weak": """namn|nazwisko|imię|achternaam|voornaam|efternamn|förnamn|apellidos|name|first name|last name|surname|full name|vorname|nom|prénom|nombre|apellido|nome|cognome|naam|नाम|姓名|氏名|фио|email|e-mail""",
 }
 WORDS = {kind: [word.strip() for word in text.split("|")] for kind, text in WORDS.items()}
 
@@ -1063,6 +1065,258 @@ def mail_parts(raw, ctx, depth):
 
 
 # ---- what is in the text ----------------------------------------------------------------------------------------
+# ---- people, their pay and what is said about them, in nine languages -----------------------------------------------
+# These rules ask for a person first. Then for money together with a word of the pay family, or for judgements about work.
+TITLES = set("""Interview Evaluation Internship Written Warning Record Meeting Offer Employment Reference Self Assessment Plan Improvement Performance Annual Appraisal Case Promotion Statement Commission Equity Award Notice Grant Settlement Agreement Severance
+Parties Allegation Outcome Grade Weak Strong Point Points Role Lead Leader Engineer Analyst Driver Accountant Coordinator Director Head Chief Officer Assistant Consultant Developer Designer Technician Clerk Buyer Nurse Senior Junior Principal Sales Finance Marketing
+Operations Warehouse Logistics Support Purchasing Production Quality Legal Research Development Engineering Product Project Customer Client Supplier Vendor Order Invoice Payment Total Amount Date Hourly Rate Rates Monthly Yearly Gross Net Base Bonus Salary Wage Wages
+Pay Payroll Payslip Budget Cost Costs Revenue Currency Name Names Subject Status Note Notes Summary Topics Feedback Goals Action Follow Next Open Good Right Left North South East West Street Road City Country Bank Tax Social Security Insurance Pension Health Life
+Data Center Central Cloud Network Windows Linux Office Microsoft Google Amazon Oracle Red Hat Git Hub Docker Python Java Visual Studio Active Directory Remote Desktop Best Practice Terms Conditions Privacy Rights Reserved Copyright License Version Release Change Log Read
+Eigene Bewertung Gut Nicht Vielen Dank Freundliche Sehr Geehrte Damen Herren Guten Tag Betreff Anlage Datum Vertrag Abteilung Mitteilung Buenos Días Saludos Asunto Fecha Puntos Pontos Punti Points Forts Cordiali Saluti Met Vriendelijke Groet Geachte Beste Med Vänliga Hälsningar
+Årligt Roczna Ocena Mocne Strony Avaliação Evaluación Entretien Valutazione Valutatore Avaliador Evaluador Plano Piano Your His Her Him She He New York San Los Santa United States Great Britain General Manager Team Works Council Human Resource Board Union Group
+Senhora Senhor Señor Señora Signor Signora Pan Pani Herr Frau Mr Mrs Ms Dr Prof Sig Sir Madam January Januar Februar März April Mai Juni Juli August Oktober Dezember Janvier Février Mars Avril Juin Juillet Août Septembre Octobre Novembre Décembre Enero Febrero Marzo Mayo Junio
+Julio Agosto Septiembre Octubre Noviembre Diciembre Gennaio Maggio Giugno Luglio Settembre Ottobre Dicembre""".split())
+NAME_WORD = r"[A-ZÀ-ÝŁŚŻŹĆŃŐŰČŠŽ][a-zß-ÿąćęłńóśźżőűčšžěřů]+(?:['’\-][A-ZÀ-ÝŁŚŻŹĆ]?[a-zß-ÿąćęłńóśźżőűčšž]+)*"
+FULL_NAME = re.compile(r"(?<![\w@./\-])(" + NAME_WORD + r"),? (?:[A-Z]\. ?|van |de |der |von |da |di |del |la |le |ten |zu ){0,3}(" + NAME_WORD + r")(?![\w@/])")
+NOT_SUBJECT = re.compile(r"(?im)^[ \t>*\-|]*(?:reviewer|reviewed by|appraiser|assessed by|author|written by|approved by|by|from|cc|to|sent|manager|line manager|supervisor|vorgesetzte[rn]?|führungskraft|beurteiler(?:in)?|von|an|autor(?:in)?|chef|évaluateur|évaluatrice|de|à|responsable|evaluador[a]?|jefe|para|avaliador[a]?|gestor[a]?|"
+                         r"valutatore|valutatrice|da|a|oceniający|oceniająca|przełożon[ya]|od|do|beoordelaar|leidinggevende|van|aan|bedömare|från|till|signed|signature|unterschrift|contact|ansprechpartner(?:in)?)[ \t]*:[^\n]*$")
+WORKER = re.compile(r"(?im)^[ \t#*\-|]*(?:employee|staff member|team member|worker|associate|appraisee|reviewee|intern|trainee|apprentice|mitarbeiter(?:in)?|mitarbeiter/(?:in|-in)|arbeitnehmer(?:in)?|praktikant(?:in)?|collaborateur|collaboratrice|salariée?|employée?|stagiaire|emplead[oa]|trabajador[a]?|colaborador[a]?|funcionári[oa]|estagiári[oa]|"
+                    r"dipendente|collaborator[e]|collaboratrice|lavoratore|lavoratrice|tirocinante|medewerker|werknemer|stagiair[e]?|pracownik|pracownica|stażysta|medarbetare|anställd|praktikant)(?: name)?[ \t]*[:|][ \t|*]*(?=[^\W\d_])")
+
+SUM = r"\d{1,3}(?:[.,'’ \u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d{3,7}(?:[.,]\d{1,2})?"
+CASH = r"€|£|\$|₹|zł|kr\b|(?:eur|usd|gbp|chf|pln|sek|nok|dkk|czk|huf|inr|jpy|cad|aud|brl)\b"
+MONEY_HERE = re.compile(r"(?i)(?:" + CASH + r")\s{0,2}(?:" + SUM + r"|\d{2,3} ?k\b)|(?<![\w.,/\-])(?:" + SUM + r"|\d{2,3} ?k)\s{0,2}(?:" + CASH + r")")
+FIGURE = re.compile(r"(?<![\w.,/:\-])(?:" + SUM + r"|\d{2,3} ?[kK])(?![\w/:]|[.,\-]\d)")
+HOURLY = re.compile(r"(?i)\d{1,3}(?:[.,]\d{1,2})?\s?(?:" + CASH + r")?\s?(?:/|per |pro |par |por |a |all'|na |i )\s?(?:h|hr|hour|std|stunde|heure|hora|ora|uur|u|godz\w*|h|tim\w*)\b")
+PERIOD = re.compile(r"(?i)\b(?:per|a|each|every) (?:year|month|annum|hour)\b|\b(?:annually|monthly|yearly|p\.a\.)|\b(?:im|pro) (?:jahr|monat)\b|\bjährlich|\bmonatlich|\bpar (?:an|mois)\b|\bannuels?\b|\bmensuels?\b|\b(?:al|por) (?:año|mes)\b|\banuales\b|\bmensuales\b|\b(?:ao|por) (?:ano|mês)\b|\banua(?:l|is)\b|\bmensa(?:l|is)\b|\ball'anno\b|\bal mese\b|\bannu[ie]\b|"
+                    r"\bper (?:jaar|maand)\b|\bjaarlijks|\bmaandelijks|\brocznie|\bmiesięcznie|\bper (?:år|månad)\b|\bom året\b|\bi månaden\b|\bårligen")
+PAID = re.compile(r"(?i)(?<![^\W_])(?:salar(?:y|ies|io|ios|iale|i)|salaires?|salári(?:o|os)|sueldos?|wages?|pay|paid|payroll|payout|compensation|remunerat\w*|rémunérat\w*|remuneraci\w*|remuneraç\w*|retribuzion\w*|stipend\w*|bonus(?:es)?|commission|provision|allowances?|severance|stock units?|rsus?|stock options?|equity|"
+                  r"\w{0,14}gehalt(?:s\w*)?|\w{0,14}gehälter|\w{0,8}lohn\w{0,14}|löhne|vergütung\w*|abfindung\w*|zulage\w*|prämie\w*|paie|paye|primes?|indemnit\w*|nómina|prima|dietas|indemnizaci\w*|vencimentos?|ordenado|subsídio\w*|prémio|indenizaç\w*|paga|premio|indennità|liquidazione|"
+                  r"salaris(?:sen)?|\w{0,8}loon|toeslag\w*|vergoeding\w*|premie|wynagrodzeni\w*|pensj\w*|płac\w*|stawk\w*|premi[aęi]|dodat\w*|odpraw\w*|\w{0,8}lön(?:en|er|e\w*)?|ersättning\w*|tillägg\w*|avgångsvederlag|hourly|overtime|überstunden|raises?|gross|net|brutto|netto|bruto|neto|lordo|brut|hris|hr_pay|taxable|steuerpflichtig\w*|lohnsteuer\w*|imposable)(?![^\W_])")
+RAISED = re.compile(r"(?i)(?<![^\W_])(?:rais(?:e|es|ed|ing)|increas(?:e|es|ed)|adjustments?|proposal|proposed|comp|erhöh\w*|vorschlag\w*|anpassung\w*|augment\w*|proposition\w*|aument\w*|subida\w*|propuest\w*|propost\w*|verhog\w*|voorstel\w*|podwyż\w*|propozycj\w*|höj\w*|förslag\w*|hike\w*|increment\w*)(?![^\W_])")
+MOVES = re.compile(r"(?i)\b(?:moves?|goes|rises?|raised|increased|set|bekommt|erhält|verdient|steigt|passe(?:ra)?|touche|gagne|pasa|cobra(?:rá)?|percibe|gana|passa|recebe|ganha|guadagna|percepisce|verdient|krijgt|gaat|ontvangt|zarabia|otrzym\w+|dostaje|przechodzi|får|tjänar|går|earns?|gets|makes|receives?|granted|awarded|accept(?:s|ed)?|wants|asks?|asked|expects|offer(?:s|ed)?|möchte|verlangt|fordert|demande|souhaite|pide|quiere|pede|quer|chiede|vuole|vraagt|wil|chce|oczekuje|vill|begär)\b")
+OWN_PAY = re.compile(r"(?im)^[^\n]{0,24}(?<![^\W_])(?:salary|pay|gehalt|lohn|salaire|salario|sueldo|salário|ordenado|stipendio|salaris|loon|pensja|wynagrodzenie|lön|bonus)(?![^\W_])[^\n]{0,40}?(?:" + SUM + r"|\d{2,3} ?k)\b[^\n]{0,12}$")
+OWN_GOAL = re.compile(r"(?i)(?<![^\W_])(?:after (?:the )?raise|target|goal|my (?:salary|pay|raise)|current(?:ly)?|now|next year|ask for|want|nach (?:der )?erhöhung|ziel|aktuell|mein \w*gehalt|après (?:l')?augmentation|objectif|actuel|mon salaire|tras (?:la )?subida|objetivo|actual|mi (?:sueldo|salario)|depois do aumento|meu (?:salário|ordenado)|atual|dopo (?:l')?aumento|obiettivo|attuale|"
+                      r"mio stipendio|na (?:de )?verhoging|doel|huidig|mijn (?:salaris|loon)|po podwyżce|cel|obecnie|moja pensja|efter (?:löne)?höjning(?:en)?|mål|nuvarande|min lön)(?![^\W_])")
+GENERAL_PAY = re.compile(r"(?i)\b(?:pay (?:scale|grade|band)s?|salary (?:band|range|grade)s?|wage (?:table|group)s?|collective agreement|tarif(?:vertrag|tabelle|gruppe)\w*|entgeltgruppe\w*|grille (?:de salaires|salariale)|convention collective|convenio colectivo|contratto collettivo|cao\b|per employee|average|median|for example|e\.g\.|example:|zum beispiel|beispiel:|par exemple|por ejemplo|headcount|openings?|budget)\b")
+
+JUDGING = [re.compile(p) for p in (
+    r"(?:meet|exceed|surpass|below|above|beyond|short of)\w*[^\n.]{0,24}expectation|(?:übertrifft|übertroffen|erfüllt|unter|über|hinter)\w*[^\n.]{0,24}erwartung|erwartung\w*[^\n.]{0,20}(?:erfüllt|übertroffen)|(?:dépass|répond|dessous|dessus|conforme)[^\n.]{0,24}attentes|(?:super|cumpl|debajo|encima|atende|cumpre|abaixo|acima)[^\n.]{0,24}expe[c]?tativas|"
+    r"(?:super|soddisf|sotto|sopra|inferior)[^\n.]{0,24}(?:aspettative|attese)|(?:overtref|voldoe|onder|boven)[^\n.]{0,24}verwachting|(?:przekracza|spełnia|poniżej|powyżej)[^\n.]{0,24}oczekiwa|(?:överträff|uppfyll|under|över)[^\n.]{0,24}förvänt",
+    r"(?:miss|meet|keep|late|slip|respect)[^\n.]{0,24}(?:deadline|due date)|deadlines?[^\n.]{0,16}(?:missed|slip|niet|gemist)|(?:termin|frist)[^\n.]{0,24}(?:versäum|verpass|eingehalten|\bhält\b)|(?:versäum|verpass|\bhält\b|reißt)[^\n.]{0,24}(?:termin|frist|deadline)|(?:respect|dépass|manqu|\brate)[^\n.]{0,24}(?:délais|échéances|dates limites)|(?:incumpl|cumpl|retras|falha|cumpre|perde)[^\n.]{0,24}(?:plazos|prazos)|"
+    r"(?:rispett|manca|salta)[^\n.]{0,24}scadenze|(?:haalt|mist|halen)[^\n.]{0,24}(?:deadline|termijn)|(?:dotrzym|przekracza|spóźnia)[^\n.]{0,24}termin|(?:missar|håller|klarar)[^\n.]{0,24}(?:deadline|tidsfrist)",
+    r"quality of (?:his |her |their |the )?work|work quality|\bcareless|\bsloppy|attention to detail|error-prone|arbeitsqualität|qualität (?:der|seiner|ihrer) arbeit|\bsorgfältig|nachlässig|gewissenhaft|qualité (?:du|de son|de) travail|rigoureu|négligent|calidad (?:del|de su) trabajo|descuidad|qualidade (?:do|de) (?:seu )?trabalho|qualità del (?:suo )?lavoro|\baccurat[oa]\b|trascurat|"
+    r"kwaliteit van (?:het|zijn|haar) werk|nauwkeurig|slordig|jakość (?:jego |jej )?pracy|starann|niedbał|(?:arbetets |arbets)kvalitet|noggrann|slarvig",
+    r"(?:need|requir|without)[^\n.]{0,24}(?:supervision|guidance|hand-?holding|being asked)|works? independently|self-?starter|\binitiative\b|proactive|(?:braucht|benötigt|ohne)[^\n.]{0,24}(?:führung|anleitung|aufsicht)|selbst(?:st)?ändig|eigeninitiative|(?:besoin|sans)[^\n.]{0,24}(?:supervision|encadrement|supervisé|encadré)|\bautonom[eia]?\b|autonomie|(?:necesita|requiere|sin)[^\n.]{0,24}supervisión|autónom|iniciativa|"
+    r"(?:precisa|necessita|requer|sem)[^\n.]{0,24}(?:supervisão|acompanhamento)|autônom|(?:bisogno|richiede|necessita|senza)[^\n.]{0,24}(?:supervisione|guida|controllo)|iniziativa|(?:begeleiding|sturing|toezicht)[^\n.]{0,12}nodig|(?:nodig|zonder)[^\n.]{0,24}(?:begeleiding|sturing|toezicht)|zelfstandig|(?:wymaga|potrzebuje|bez)[^\n.]{0,24}nadzoru|samodzieln|inicjatyw|(?:behöver|kräver|utan)[^\n.]{0,24}(?:handledning|styrning|övervakning)|självständig",
+    r"dismissive|\barrogant|\brude\b|abrasive|team ?player|\bcalm(?:ly)?\b|(?:good|poor|bad) attitude|hard to work with|difficult (?:customer|client)|abweisend|überheblich|unfreundlich|teamfähig|bleibt[^\n.]{0,30}ruhig|hilfsbereit|kollegial|schwierige\w* kunden|méprisant|hautain|esprit d'équipe|clients difficiles|despectiv|grosero|trabajo en equipo|clientes difíciles|desdenhos|espírito de equip|clientes difíceis|"
+    r"sprezzant|scortes|spirito di squadra|clienti difficili|afwijzend|onbeleefd|teamspeler|behulpzaam|(?:lastige|moeilijke) klanten|lekceważ|aroganck|niegrzeczn|trudny\w* klient|avfärdande|nonchalant|otrevlig|lagspelare|hjälpsam|svåra kunder",
+    r"(?:mentor|coach)\w*[^\n.]{0,24}(?:junior|colleague|team|new)|\b(?:un)?reliabl[ey]\b|dependable|leadership potential|ready for (?:the )?(?:next|senior|lead)|hard-?working|\b(?:un|de)?motivated|(?:under|over)-?perform|(?:high|low|strong|weak|top|poor) performer|zuverlässig|arbeitet[^\n.]{0,40}\bein\b|eingearbeitet|engagiert|(?:un)?motiviert|führungspotenzial|leistungsträger|überfordert|minderleist|"
+    r"\bfiable|(?:dé)?motivé|impliqué|(?:accompagn|intègr|form)[^\n.]{0,24}(?:nouveaux|junior|collègue|recrue)|comprometid|(?:des)?motivad|(?:forma|integra|incorpora|acompaña)[^\n.]{0,24}(?:nuev|novos|compañer|colegas|personas)|fiável|confiável|empenhad|affidabil|(?:de)?motivat[oa]\b|(?:affianca|inserisc|forma)[^\n.]{0,24}(?:nuov|collegh)|(?:on)?betrouwbaar|(?:on)?gemotiveerd|(?:werkt|begeleidt)[^\n.]{0,24}(?:nieuw|collega)|"
+    r"rzeteln|niezawodn|zmotywowan|zaangażowan|wdraża[^\n.]{0,16}now|(?:o)?pålitlig|(?:o)?motiverad|engagerad|(?:lär upp|introducerar|handleder)[^\n.]{0,24}(?:nya|koll)",
+    r"delivered[^\n.]{0,40}(?:ahead of|on time|on schedule|late|under budget)|(?:ahead of|behind) schedule|f(?:ell|allen|alls) short|(?:excellent|outstanding|poor|weak|great|solid|disappointing) (?:work|job|results?|performance|year)|vor dem zeitplan|deutlich (?:nachgelassen|verbessert)|(?:hervorragend|ausgezeichnet|mangelhaft|schwach|stark)\w* (?:leistung|arbeit)|vollste[nr]? zufriedenheit|vollen zufriedenheit|jederzeit einwandfrei|"
+    r"nettement (?:baissé|amélioré)|excellent travail|entière satisfaction|antes de (?:tiempo|plazo|lo previsto)|excelente trabaj?l?h?o|plena satisfa|antes do prazo|(?:baixou|melhorou|piorou|bajado|mejorado|empeorado) (?:claramente|muito|bastante|mucho)|in anticipo|(?:calata|migliorat\w|peggiorat\w) (?:nettamente|molto)|ottimo lavoro|piena soddisfazione|voor op schema|duidelijk (?:gedaald|verbeterd)|uitstekend werk|volle tevredenheid|"
+    r"przed (?:terminem|czasem)|wyraźnie (?:spadła|popraw|pogorsz)|świetna praca|pełnego zadowolenia|före (?:tidplan|schema|utsatt)|(?:sjunkit|förbättrats|försämrats) tydligt|utmärkt (?:arbete|jobb)|full belåtenhet",
+    r"unexcused|absent without|late for work|misconduct|insubordinat|your conduct|(?:his|her|their) (?:conduct|behaviou?r)\b|unentschuldigt|pflichtverletzung|fehlverhalten|absences? injustifiée|votre comportement|faltas? injustificad|su conducta|seu comportamento|assenz\w+ ingiustificat|suo comportamento|ongeoorloofd afwezig|uw gedrag|nieusprawiedliwion|pana zachowanie|ogiltig frånvaro|ditt uppträdande",
+)]
+ABOUT_WORK = re.compile(  # titles of papers that judge somebody
+    r"(?<![^\W_])(?:exit (?:interview|talk)|austrittsgespräch|entretien de départ|entrevista de salida|(?:internship|probation|trainee) (?:evaluation|review|assessment|report)|probezeit\w*|période d'essai|periodo de prueba|periodo di prova|proeftijd\w*|okres próbny|provanställning|1:1|1on1|one[ \-]on[ \-]one|(?:written|formal|final|first) warning|abmahnung|avertissement|amonestación|advertência|ammonizione|lettera di richiamo|"
+    r"(?:schriftelijke )?waarschuwing|upomnienie|nagana|(?:skriftlig )?varning|erinran|disciplinary|arbeitszeugnis|zwischenzeugnis|(?:employment|job|character) reference|certificat de travail|lettre de recommandation|carta de recomendación|carta de recomendação|lettera di referenze|getuigschrift|referencje|świadectwo pracy|tjänstgöringsintyg|arbetsintyg|"
+    r"promotion (?:case|proposal|recommendation|nomination)|(?:recommend|nominate)\w*[^\n]{0,40}(?:promotion|senior|lead)|beförderung\w*|promotion interne|promoción|promoção|promozione|bevordering|awans|befordran|improvement plan|plan d'amélioration|succession|nachfolge\w*|successor|360|(?:peer|upward) (?:feedback|review)|feedback (?:on|for|about|zu|über|sur|sobre|su|over|o|om)|zielvereinbarung|goal agreement|objective setting|"
+    r"nine[ \-]box|9[ \-]box|potential|calibration|kalibrierung|talent|high potentials?|low performers?|minderleister|restructuring|umstrukturierung|(?:shortlist|list) for|performance|leistung\w*|hr (?:view|case|note|file)|personalakte|personalgespräch|mitarbeitergespräch|(?:my|team) notes|notizen|leaver|rehire|coaching|kudos|praise|lob|fallakte|grievance|beschwerde)(?![^\W_])")
+SELF = re.compile(r"(?i)(?<![^\W_])(?:self[ \-]?(?:assessment|evaluation|review|appraisal)|selbst(?:einschätzung|beurteilung|bewertung)|auto-?[ée]valuation|autoevaluación|autoavaliação|autovalutazione|zelf(?:evaluatie|beoordeling)|samoocena|själv(?:utvärdering|skattning|bedömning))(?![^\W_])")
+MY_WORK = re.compile(r"(?i)\b(?:i (?:\w+ )?(?:trained|delivered|was|did|led|finished|missed|learned|improved|helped|struggled|have|am|need|want|should|could)|my (?:own )?(?:rating|work|goals?|strengths?)|went well|fell short|ich (?:habe|war|bin|konnte|möchte|brauche)|meine|j'ai|je (?:suis|n'ai|dois)|mon travail|he (?:\w+ado|\w+ido)|mi trabajo|(?:eu )?(?:entreguei|treinei|fiz|formei)|meu trabalho|ho \w+[aiu]to|il mio lavoro|"
+                     r"ik (?:heb|ben|was|kan)|mijn werk|(?:\w+łem|\w+łam)|moja praca|jag (?:har|var|är|kan)|mitt arbete|honestly|ehrlich)\b")
+ABOUT_THING = re.compile(r"(?i)\b(?:software|apps?|application|tool|product|plugin|library|framework|browser|licen[sc]es?|user interface|ui|ux|features?|updates?|versions?|v?\d+\.\d+\.\d+|release|battery|laptop|keyboard|device|price|pricing|subscription|cloud|api|database|server|vendor|supplier|service level|pull request|merge|commit|refactor\w*|unit tests?|lgtm|nit|lieferant\w*|produkt\w*|preis|anbieter|logiciel|fournisseur|producto|proveedor|"
+                         r"produto|fornecedor|prodotto|fornitore|leverancier|oprogramowanie|dostawca|programvara|leverantör)\b")
+COURSE = re.compile(r"(?i)\b(?:training|course|quiz|exam|lesson|kurs|schulung|prüfung|formation|curso|examen|formação|corso|esame|cursus|opleiding|szkoleni\w*|egzamin|utbildning|certificat\w*|audit|game|league|tournament|spiel\w*|match)\b")
+FOR_ALL = re.compile(r"(?i)\b(?:polic(?:y|ies)|guide(?:lines?)?|template|how to|faq|leitfaden|richtlinie|vorlage|anleitung|modèle|plantilla|guía|modelo|guida|handleiding|sjabloon|szablon|instrukcja|mall|riktlinje\w*|all employees|every employee|each employee|we are hiring|job (?:opening|description|advert)|stellenanzeige|survey|umfrage)\b")
+INVENTED = re.compile(r"(?i)(?:^|[^a-z])(?:fixtures?|mock(?:s|ed|data)?|dummy|fake|sample|samples|seed(?:s|ers?)?|testdata|test[_\-]?(?:data|users?|accounts?|employees?|set)|demo(?:data)?|faker|factory|factories)(?:[^a-z]|$)")
+TEST_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:tests?|spec|example|stub|beispiel)(?:[^a-z]|$)")
+SAMPLE_DATA = re.compile(r"(?i)@(?:example|test|localhost|acme)\b|\b(?:john|jane|joe|janet) (?:doe|smith|q\.? public)|(?:max|erika) muster\w*|mustermann|juan p[ée]rez|mario rossi|jean dupont|jan (?:kowalski|jansen)|foo ?bar|lorem ipsum|\btest ?(?:user|person|employee)?[_\- ]?\d{1,3}\b|\buser[_\-]?\d{1,3}\b|\b(?:alice|bob)\b[^\n]{0,60}(?:\n[^\n]{0,200}){0,4}\b(?:alice|bob|carol|charlie)\b|secret123|password123|hunter2|letmein")
+
+
+def is_person(match):
+    words = re.split(r"[ ,'’]+", match.group(0))
+    return not any(w in TITLES or w in NOT_A_NAME for w in words) and not NOUN.search(words[-1])
+
+
+def people_in(text, most=400):
+    """First and last names in the order in which they stand, without titles and firms."""
+    out = []
+    for match in itertools.islice(FULL_NAME.finditer(text), most):
+        if is_person(match) and not FIRM.match(text[match.end():match.end() + 24].strip().split(" ")[0].split("\n")[0].strip(",.;)")):
+            out.append((match.start(), match.end(), match.group(0)))
+    return out
+
+
+def judgements(low):
+    return [n for n, pattern in enumerate(JUDGING) if pattern.search(low)]
+
+
+def worth(text):
+    """The number in an amount: `39.209`, `125 077`, `1300.95`, `124k`."""
+    figure = re.search(r"\d[\d.,'’ \u00a0\u202f]*", text)
+    if not figure:
+        return 0.0
+    figure = re.sub(r"[ '’\u00a0\u202f]", "", figure.group(0)).rstrip(".,")
+    figure = re.sub(r"[.,](?=\d{3}(?:\D|$))", "", figure).replace(",", ".")
+    try:
+        return float(figure) * (1000 if re.search(r"\d ?[kK]\b", text) else 1)
+    except ValueError:
+        return 0.0
+
+
+def pay_of_people(text, low, ctx):
+    """A person by name, an amount, and a word of the pay family in the same line, in the line above or in the title."""
+    name_words = " ".join(NAME_PARTS.findall(ctx["rel"].rsplit("/", 1)[-1])).lower()
+    named = ctx["name_pay"] or bool(PAID.search(name_words))
+    if not named and not PAID.search(low):
+        return
+    general = bool(FOR_ALL.search(low[:3000])) or bool(TEMPLATE.search(text[:3000]))
+    lines = text[:30000].split("\n")
+    title = " ".join([x for x in lines[:12] if x.strip()][:3])
+    about_pay = named or bool(PAID.search(title))
+    raised = bool(RAISED.search(title)) or bool(RAISED.search(name_words))
+    rows, moved, hourly, one = set(), set(), set(), 0
+    for number, line in enumerate(lines[:1500]):
+        if not 8 <= len(line) <= 600 or not re.search(r"\d", line):
+            continue
+        found = people_in(line, 6)
+        if not found:
+            continue
+        rest = line[:found[0][0]] + " " + line[found[0][1]:]
+        cash, figures = MONEY_HERE.search(rest), [m.group(0) for m in FIGURE.finditer(rest)]
+        big = [f for f in figures if 300 <= worth(f) <= 2e6 and not re.match(r"^(?:19|20)\d\d$", f)]
+        said = PAID.search(rest)
+        steps = re.search(r"\d ?k?\s*(?:[A-Z]{3}|[€£$]|zł|kr)?\s*(?:->|=>|→|➜|»)\s*(?:[A-Z]{3} ?|[€£$])?\d", rest)
+        if steps and len(big) >= 2 and (about_pay or raised or said or RAISED.search(low)):
+            moved.add(found[0][2])
+        elif HOURLY.search(rest) and (about_pay or said):
+            hourly.add(found[0][2])
+        elif (cash and worth(cash.group(0)) >= 300 or big) and (said or about_pay):
+            if len(line) < 200:
+                rows.add(found[0][2])
+            if cash and not general and not GENERAL_PAY.search(line) and (said and (MOVES.search(rest) or PERIOD.search(rest)) or MOVES.search(rest) and PERIOD.search(rest)):
+                one += 1
+        elif cash and worth(cash.group(0)) >= 300 and MOVES.search(rest) and PERIOD.search(rest):
+            one += 1
+    if len(moved) >= 2 or len(hourly) >= 3:
+        yield "pay list", "names with an old and a new amount" if len(moved) >= 2 else "names with hourly rates", LOOK if general else LIKELY, "", max(len(moved), len(hourly))
+    elif len(rows) >= 3 and not ABOUT_THING.search(title):
+        yield "pay list", "names with amounts beside words for pay", LOOK if general else LIKELY, "", len(rows)
+    elif one:
+        yield "pay data of one person", "a name and an amount in one sentence", LIKELY, "", one
+    if len(text) > 12000 or general:
+        return
+    people = people_in(NOT_SUBJECT.sub("", text[:4000]), 40)
+    worker = WORKER.search(text[:4000])
+    near = 0
+    for match in itertools.islice(PAID.finditer(low), 80):
+        cash = MONEY_HERE.search(text[match.end():match.end() + 90].split("\n\n")[0]) or MONEY_HERE.search(text[max(0, match.start() - 40):match.start()].rsplit("\n", 1)[-1])
+        if cash and worth(cash.group(0)) >= 300:
+            near += 1
+    if near and (people or worker) and len({p[2] for p in people}) <= 4 and not GENERAL_PAY.search(low):
+        first = people and people[0][0] < 160 or worker or re.search(r"\b(?:and|und|et|y|e|en|i|och)\s*$", text[max(0, people[0][0] - 6):people[0][0]])
+        if near >= 2 or first or PERIOD.search(low):
+            yield "pay data of one person", "a paper with a name and pay", LIKELY, "", 1
+    own = OWN_PAY.findall(text) if len(text) < 1500 else []
+    if own and not people and not GENERAL_PAY.search(low) and len({m.group(0).lower() for m in OWN_GOAL.finditer(low)}) >= 1 and len(FIGURE.findall(text)) >= 2:
+        yield "pay data of one person", "a note on one's own pay", LIKELY, "", 1
+
+
+def pay_in_records(text, low, ctx):
+    """Exports of a personnel system: the same few fields again and again, one of them a name and one an amount."""
+    names = [(m.start(), m.group(2)) for m in itertools.islice(re.finditer(r"(?im)^[ \t]*([\w .\-]{0,30}(?:name|nom|nombre|nome|naam|namn|imie|employee|mitarbeiter|empleado|dipendente|pracownik|worker)[\w .\-]{0,12}): (\S[^\n]{2,60})$", text[:200000]), 500)]
+    if len(names) < 2:
+        return
+    good, step = 0, max(200, min(2000, 2 * (names[-1][0] - names[0][0]) // len(names)))
+    for number, (start, _) in enumerate(names):
+        end = names[number + 1][0] if number + 1 < len(names) else start + step
+        block = text[start:min(end, start + step)]
+        for m in re.finditer(r"(?im)^[ \t]*([\w .\-]{0,40}): (\d[\d.,' ]{2,12})$", block):
+            if re.search(r"(?i)(?<![^\W_])(?:base|gross|net|salary|wage|pay|monthly|annual|compensation|ctc|bonus|" + PAID.pattern[len("(?i)(?<![^\\W_])(?:"):-len(")(?![^\\W_])")] + r")(?![^\W_])", m.group(1).replace("_", " ")) and worth(m.group(2)) >= 300:
+                good += 1
+                break
+    if good >= 2 and good >= 0.5 * len(names) and not re.search(r"(?i)\b(?:sku|stock|quantity|qty|order|invoice|warehouse|price|weight)\b", low[:20000]):
+        yield "pay list", "export of a personnel system", LIKELY, "", good
+
+
+def pay_in_code(text, ctx):
+    """A script with the pay of people by name in it."""
+    rows = re.findall(r"[\"']" + NAME_WORD + r",? " + NAME_WORD + r"[\"']\s*(?::|,|=>|=|\))\s*[({\[]?\s*[\"']?(\d[\d_.,]{2,10})\b", text[:60000])
+    if len(rows) >= 3 and statistics.median(worth(r.replace("_", "")) for r in rows) >= 800 and re.search(r"(?i)salar|wage|payroll|(?<![a-z])pay(?![a-z])|gehalt|gehälter|lohn|salaire|sueldo|stipend|bonus|compensation|wynagrodz|(?<![a-z])raises?(?![a-z])", text[:60000] + ctx["rel"].rsplit("/", 1)[-1]):
+        yield "pay list", "names with amounts in a program", LIKELY, "", len(rows)
+
+
+def work_of_people(text, low, ctx):
+    """What somebody thinks of the work of one named person, or of several, one line each."""
+    if not any(p.search(low[:30000]) for p in JUDGING) and not SELF.search(low[:600]):
+        return
+    general = bool(FOR_ALL.search(low[:3000])) or bool(TEMPLATE.search(text[:3000]))
+    if general and not WORKER.search(text[:4000]):
+        return
+    things = {m.group(0) for m in ABOUT_THING.finditer(low[:8000])}
+    file_words = " ".join(NAME_PARTS.findall(ctx["rel"].rsplit("/", 1)[-1])).lower()
+    lines = text[:30000].split("\n")
+    judged = set()
+    for line in lines[:1500]:
+        m = re.match(r"^[ \t\-*•\d.)|]{0,8}(" + NAME_WORD + r"(?:,? " + NAME_WORD + r")?)(?: \([^)\n]{1,40}\))?\s*(?::|-|–|—|->|=>|→|\||,|;|\t)\s*([^\n]{6,400})$", line)
+        if m and not (set(m.group(1).replace(",", "").split()) & (TITLES | NOT_A_NAME)) and judgements(m.group(2).lower()):
+            judged.add(m.group(1))
+    if len(judged) >= 3 and len(things) < 3:
+        yield "appraisal list", "names with judgements, line by line", LIKELY, "", len(judged)
+        return
+    if len(text) > 20000:
+        return
+    title = " ".join([x for x in lines[:12] if x.strip()][:3]).lower() + " " + file_words
+    said = set(judgements(low))
+    if SELF.search(title) and (said or MY_WORK.search(low)) and len(text) < 8000:
+        yield "appraisal of one person", "somebody's view of their own work", LIKELY, "", 1
+        return
+    body = NOT_SUBJECT.sub("", text)
+    body = re.sub(r"(?m)^\W?\[?\d[\d./:, \-]{4,22}\]?\s?[^\n:]{2,40}: ", "", body)  # who writes in a chat is not who is judged
+    people = [p for p in people_in(body, 60)]
+    if not said or not people:
+        return
+    worker, topic = WORKER.search(text[:4000]), ABOUT_WORK.search(title) or ABOUT_WORK.search(low)
+    if len(things) >= 2 and not worker and not ABOUT_WORK.search(title):
+        return
+    first = {re.split(r"[ ,]", p[2])[0] for p in people}
+    close = 0  # judgements in a line that also names the person, or right below the name
+    for start, end, name in people[:20]:
+        close += bool(judgements(body[start:end + 200].lower()))
+    again = any(judgements(x.lower()) for x in lines for f in first if re.search(r"\b" + re.escape(f) + r"\b", x)) if len(first) < 12 else False
+    if worker or topic and (close or again or people[0][0] < 160) or len(said) >= 2 and (again or people[0][0] < 160) and len(things) < 2:
+        yield "appraisal of one person", "judgements about one person's work", LIKELY, "", 1
+    elif close or again:
+        yield "appraisal of one person", "judgements about one person's work", LOOK, "", 1
+
+
+def judged_table(rows):
+    """A table with a column of people and a column of judgements, in words or as the same few grades."""
+    head, below = [c.strip().lower() for c in rows[0]], rows[1:200]
+    if len(below) < 3 or COURSE.search(" ".join(head)):
+        return
+    width = min(max(len(r) for r in rows[:50]), 40)
+    column = lambda i: [r[i].strip() if i < len(r) else "" for r in below]  # noqa: E731
+    names = [i for i in range(width) if not (i < len(head) and THINGS.search(head[i])) and sum(1 for v in column(i) if NAME.match(v) and not FIRM.search(v)) >= 0.6 * len(below)]
+    who = names or [i for i, h in enumerate(head) if re.search(r"(?<![^\W_])(?:emp(?:loyee)?|staff|last name|surname|nachname|personalnummer|mitarbeiter|matricule|nom|apellido\w*|cognome|achternaam|nazwisko|efternamn|pracownik|medarbetare)(?![^\W_])", h)]
+    if not who:
+        return
+    for i in range(width):
+        values = [v.lower() for v in column(i) if v]
+        if i in who or len(values) < 0.6 * len(below):
+            continue
+        if sum(1 for v in values if len(v) > 8 and judgements(v)) >= 0.5 * len(values):
+            yield "appraisal list", "table with names and judgements", LIKELY, "", len(values)
+            return
+    marked = [i for i, h in enumerate(head) if i not in who and re.search(r"(?<![^\W_])(?:score|rating|grade|note|bewertung|ocena|omdöme|calificación|classificação|giudizio|oordeel|performance|potential)(?![^\W_])", h)]
+    grades = [i for i in marked if column(i) and sum(1 for v in column(i) if re.match(r"^(?:[1-5](?:[.,]\d)?|[A-Ea-e][+\-]?|low|medium|high|niedrig|mittel|hoch)$", v)) >= 0.8 * len(below)]
+    if len(grades) >= 2 or grades and any(re.search(r"calibrat|kalibr|review|manager|chef|appraisal", h) for h in head):
+        yield "appraisal list", "table with people and grades", LIKELY, "", len(below)
+
+
 class Scan:
     def __init__(self, extra_words=None):
         words = {k: v + list((extra_words or {}).get(k, [])) for k, v in WORDS.items()}
@@ -1944,7 +2198,25 @@ class Scan:
                 add(*item)
             for item in self.numbers(text, low):
                 add(*item)
+            self.people(text, low, ctx, tables, found, add)
+        elif len(text) < 400000:
+            for item in pay_in_code(text, ctx):
+                add(*item)
         return found
+
+    def people(self, text, low, ctx, tables, found, add):
+        """The rules that start from a person. They speak only where the older ones have not named the same thing already."""
+        def open_still(kind):
+            return not any(k.startswith(kind) and spot["level"] >= LIKELY for (k, _), spot in found.items())
+        if open_still("pay"):
+            for item in itertools.chain(pay_of_people(text, low, ctx), pay_in_records(text, low, ctx)):
+                add(*item)
+        if open_still("appraisal"):
+            for rows in list(tables) + list(self.tables_in_text(text, ctx)):
+                for item in judged_table([r for r in rows if any(c.strip() for c in r)]) if len(rows) > 3 else ():
+                    add(*item)
+            for item in work_of_people(text, low, ctx) if open_still("appraisal") else ():
+                add(*item)
 
 
 def lines_with_option(text):
