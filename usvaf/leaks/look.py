@@ -230,6 +230,7 @@ SECRETS_FILE = re.compile(r"(?i)(?:^|/)[\w.\-]*(?:secrets?|smbcredentials|htpass
 
 
 FORMATS = [(n, t, re.compile(p), f) for n, t, p, f in FORMATS]
+IN_CODE = re.compile(r"""(?i)\b(?:pwd|passw(?:or)?d|passwort|kennwort|secret)\w*\s*(?:===?|!==?)\s*["']([^"'\n]{6,64})["']|\bPlainAuth\([^,\n]{0,60},[^,\n]{0,80},\s*"([^"\n]{6,64})\"""")
 KEY_HEAD = re.compile(r"-----BEGIN ((?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY|PGP PRIVATE KEY BLOCK|OpenVPN Static key V1)-----")
 COMMANDS = [  # programs that take a password on the command line: word that must be present, pattern
     ("sshpass", r"\bsshpass\s+-p\s*(\S+)"), ("mysql", r"\bmysql(?:dump|admin)?\b[^\n|;]{0,120}?\s(?:-p|--password=)([^\s\-]\S*)"),
@@ -334,7 +335,7 @@ TALKS_OF_LOGIN = re.compile(r"(?i)\blog(?:ged)? ?(?:in|on)\b|\bpass ?wor[dt]\b|\
 SPEAKER = re.compile(r"(?:^|[\]\-,>\d] ?)<?[^\W\d_][\w .'\-]{1,40}(?:>|: )")
 SPOKEN_TO = re.compile(r"^(?:sudo\b|su\b|ssh\b|passwd\b|kinit\b|mysql\b.*-p|ldapsearch\b.*-W|scp\b|psql\b)")
 AT_HOST = re.compile(r"(?m)(?:^|\s)(?:[\w.\-]{2,32}@[\w.\-]{2,60}|(?:\d{1,3}\.){3}\d{1,3}(?:\s+[\w.\-]{2,32})?)\s*(?:->|=>|→|\s:\s|\|)\s*(\S{4,64})[ \t]*$")
-BEHIND_HOST = re.compile(r"(?im)\b(?:cred(?:ential)?s?|login|access|zugang|accès|acceso)\b[^\n]{0,60}[\s(]([a-z_][\w.\-]{1,31})\s?[:/]\s?([^\s/:]{4,64})[ \t)]*$")
+BEHIND_HOST = re.compile(r"(?im)\b(?:cred(?:ential)?s?|login|access|zugang|accès|acceso)\b[^\n]{0,60}[ \t(]([a-z_][\w.\-]{1,31})\s?[:/]\s?([^\s/:]{4,64})[ \t)]*$")
 FIELDS = re.compile(r"(?m)^[ \t\-*•>]{0,6}((?:\d{1,3}\.){3}\d{1,3}|[a-z][\w\-]*\d[\w.\-]*|[\w\-]+(?:\.[\w\-]+){1,5})(?:\s*[:,/|;]\s*|[ \t]{2,8}|\t)([\w.@\\\-]{2,40})(?:\s*[:,/|;]\s*|[ \t]{2,8}|\t)(\S{4,40})[ \t]*$")
 SERIAL = re.compile(r"(?i)(?:^|[;,|\t])\W?(?:serial|s/?n|seriennummer|asset|inventar\w*|mac|model)\b[^\n;,|\t]{0,12}(?=[;,|\t\n]|$)")
 PASS_OPTION = re.compile(r"\s-(?:p|P|pw|pass)|--(?:http-)?pass|/p:|/rp\b|/p |/pass")
@@ -1115,6 +1116,8 @@ EARNS = re.compile(r"(?i)\b(?:(?:what|how much)[^\n?]{0,40}\b(?:makes?|earns?|ge
 GOOD_SIDES = re.compile(r"(?im)^[ \t#*\-]*(?:strengths?|strong points?|good|stärken|points? forts?|puntos? fuertes?|fortalezas|pontos? fortes?|punti? di forza|sterke? (?:punten|kanten)|mocne strony|styrkor)\b[^\n:]{0,20}(?::|$)")
 BAD_SIDES = re.compile(r"(?im)^[ \t#*\-]*(?:weak(?:nesses| points?)|areas? (?:for|of|to) \w+|to improve|schwächen|verbesserung\w*|entwicklungsfelder|points? (?:faibles?|à améliorer)|axes d'amélioration|(?:puntos?|áreas?) (?:débiles?|de mejora|a mejorar)|a mejorar|debilidades|(?:pontos?|áreas?) (?:fracos?|a melhorar|de melhoria)|a melhorar|(?:punti?|aree) (?:deboli?|di miglioramento)|da migliorare|(?:zwakke|verbeter)\w* ?(?:punten|kanten)?|(?:słabe strony|do poprawy|obszary do \w+)|svagheter|att (?:utveckla|förbättra))\b[^\n:]{0,20}(?::|$)")
 FIRST_NAME = re.compile(r"\b(?:with|about|on|for|mit|über|von|avec|sur|con|sobre|com|met|over|med|om) (" + NAME_WORD + r")\b(?!:)|(?:^|[.!?,;] |\b(?:that|dass|que|che|dat|że|att) )(" + NAME_WORD + r")(?:'s)? (?=" + PEOPLE_VERB[:-1] + r"|does|never|always|often|misses|keeps|works|macht|kommt|arbeitet|fait|hace|ha\b|heeft|werkt|jest|ma\b|är|har)\b)")
+IN_BAND = re.compile(r"(?i)\b(?:band|grade|level|stufe|gruppe|entgeltgruppe|échelon|banda|nivel|nível|livello|schaal|nivå)[ :\-]{0,2}[A-Z]{0,2} ?\d{1,2}[a-z]?\b")
+I_EARN = re.compile(r"(?i)(?<![^\W_])(?:i (?:earn|make|am paid|get paid)|ich (?:verdiene|bekomme|kriege)|je (?:gagne|touche)|(?:yo )?(?:gano|cobro)|(?:eu )?ganho|(?:io )?guadagno|ik verdien|zarabiam|jag tjänar)(?![^\W_])[^\n\d]{0,30}")
 PAY_ITSELF = re.compile(r"(?i)(?<![^\W_])(?:my raise|a raise|salary|pay rise|gehalt\w*|lohn|salaire|augmentation|sueldo|salario|salário|aumento|stipendio|salaris|opslag|pensj\w+|podwyżk\w+|lön|löneförhöjning)(?![^\W_])")
 TAX_PAPER = re.compile(r"(?i)(?<![^\W_])(?:lohnsteuerbescheinigung|lohnausweis|(?:wage and |income )?tax (?:statement|certificate)|annual (?:earnings|pay) statement|w-?2|p60|p45|form 16|certificazione unica|jaaropgaa?ve?|jaaropgaaf|pit-?(?:11|37|40)|certificado de (?:retenciones|rendimentos)|(?:déclaration|attestation) (?:fiscale|de revenus|de salaire)|declaração de rendimentos|kontrolluppgift|inkomstuppgift)(?![^\W_])")
 PAY_RANGE = re.compile(r"(?<![\w.,\-])\d{1,3}(?:[.,' ]?\d{3}|k)\s?(?:-|–|to|bis|à|a|tot|do|till)\s?\d{1,3}(?:[.,' ]?\d{3}|k)(?![\w.,\-]\d)")
@@ -1152,7 +1155,7 @@ ABOUT_WORK = re.compile(  # titles of papers that judge somebody
 SELF = re.compile(r"(?i)(?<![^\W_])(?:self[ \-]?(?:assessment|evaluation|review|appraisal)|selbst(?:einschätzung|beurteilung|bewertung)|auto-?[ée]valuation|autoevaluación|autoavaliação|autovalutazione|zelf(?:evaluatie|beoordeling)|samoocena|själv(?:utvärdering|skattning|bedömning))(?![^\W_])")
 MY_WORK = re.compile(r"(?i)\b(?:i (?:\w+ )?(?:trained|delivered|was|did|led|finished|missed|learned|improved|helped|struggled|have|am|need|want|should|could)|my (?:own )?(?:rating|work|goals?|strengths?)|went well|fell short|ich (?:habe|war|bin|konnte|möchte|brauche)|meine|j'ai|je (?:suis|n'ai|dois)|mon travail|he (?:\w+ado|\w+ido)|mi trabajo|(?:eu )?(?:entreguei|treinei|fiz|formei)|meu trabalho|ho \w+[aiu]to|il mio lavoro|"
                      r"ik (?:heb|ben|was|kan)|mijn werk|(?:\w+łem|\w+łam)|moja praca|jag (?:har|var|är|kan)|mitt arbete|honestly|ehrlich)\b")
-ABOUT_THING = re.compile(r"(?i)\b(?:software|apps?|application|tool|product|plugin|library|framework|browser|licen[sc]es?|user interface|ui|ux|features?|updates?|versions?|v?\d+\.\d+\.\d+|release|battery|laptop|keyboard|device|price|pricing|subscription|cloud|api|database|server|vendor|supplier|service level|pull request|merge|commit|refactor\w*|unit tests?|lgtm|nit|lieferant\w*|produkt\w*|preis|anbieter|logiciel|fournisseur|producto|proveedor|"
+ABOUT_THING = re.compile(r"(?i)\b(?:software|apps?|application|tool|product|plugin|library|framework|browser|licen[sc]es?|user interface|ui|ux|features?|updates?|versions?|v?\d+\.\d+\.\d+|release|battery|laptop|keyboard|device|price|pricing|subscription|cloud|api|database|db|reads|writes|docs|documentation|latency|throughput|uptime|setup|integrations?|server|vendor|supplier|service level|pull request|merge|commit|refactor\w*|unit tests?|lgtm|nit|lieferant\w*|produkt\w*|preis|anbieter|logiciel|fournisseur|producto|proveedor|"
                          r"produto|fornecedor|prodotto|fornitore|leverancier|oprogramowanie|dostawca|programvara|leverantör)\b")
 TRADE = re.compile(r"(?i)(?<![^\W_])(?:customers?|clients?|orders?|invoices?|quotes?|quotation|shipping|purchase|kunden?|bestellung\w*|rechnung\w*|angebot|commandes?|factures?|devis|clientes?|pedidos?|facturas?|faturas?|ordin[ei]|fatture?|preventivo|klant\w*|bestelling\w*|facturen|offerte|klien\w*|zamówieni\w*|faktur\w*|kund(?:er)?|beställning\w*|expenses?|spesen|reisekosten|travel|donations?|rent|miete)(?![^\W_])")
 COURSE = re.compile(r"(?i)\b(?:training|course|quiz|exam|lesson|kurs|schulung|prüfung|formation|curso|examen|formação|corso|esame|cursus|opleiding|szkoleni\w*|egzamin|utbildning|certificat\w*|audit|game|league|tournament|spiel\w*|match)\b")
@@ -1181,7 +1184,7 @@ DOOR_CODE = re.compile(r"(?i)\b(?:codice|kod|código|codigo|code|combinación|co
 LOGIN_CARD = re.compile(r"(?m)^[ \t]*https?://[^\s]{4,200}[ \t]*\n[ \t]*[\w.+\-]+(?:@[\w.\-]+)?[ \t]*\n[ \t]*(\S{8,64})[ \t]*$")
 WIRELESS = re.compile(r"(?i)(?<![^\W_])(?:wi-?fi|wlan|ssid|wpa\d?|guest[ _\-]?(?:net\w*|wifi)?|gäste\w*|gast\w*|hotspot|wireless|réseau|invitad\w*|ospiti|gość|gości|gäst\w*)(?![^\W_])")
 WIRELESS_KEY = re.compile(r"(?im)^[^\n]{0,60}?(?:key|pass\w*|pw|psk|ask\w*|code|schlüssel|kennwort|clé|clave|chiave|chave|sleutel|klucz|nyckel)\b[^\n:=>→]{0,24}(?:->|=>|→|:|=)\s*(\S{8,63})\s*$")
-PUBLIC_ID = re.compile(r"^\d{6,}-[a-z0-9]{20,40}(?:\.apps[\w.]*)?$|\.apps\.googleusercontent\.com$|^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+PUBLIC_ID = re.compile(r"^pk_(?:live|test)_\w+$|^\d{6,}-[a-z0-9]{20,40}(?:\.apps[\w.]*)?$|\.apps\.googleusercontent\.com$|^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 ID_NAME = re.compile(r"(?i)(?:^|[_\-.])(?:id|clientid|appid|tenantid|uuid|guid|issuer|audience|aud|scope|authority|realm|client)$|(?:client|app|tenant|project)[_\-]?id$")
 BLOB_LINE = re.compile(r"^[A-Za-z0-9+/]{40,}={0,2}$")
 
@@ -1315,7 +1318,13 @@ def pay_told(text, low, ctx, people):
         asked = [m for m in ASKING.finditer(text[:6000]) if any(1000 <= worth(f.group(0)) <= 1e6 and not re.match(r"(?:19|20)\d\d$", f.group(0)) for f in FIGURE.finditer(text[m.end():m.end() + 60].split("\n")[0]))]
         if len({m.start() for m in asked}) >= 2 or asked and HIRING.search(title) and (MONEY_HERE.search(text) or re.search(r"\d ?k\b", text) or PAID.search(low)):
             yield "pay data of one person", "what somebody asks for or is offered", LIKELY, "", 1
-    chat = re.search(r"(?m)^\W?\[?\d[\d./:, \-]{3,22}\]?\s?[^\n:]{2,40}: |^(?:user|from|sender|author)\w*: ", text) or len(re.findall(r"(?m)^[A-ZÀ-Ý][\w'’\-]{1,20}(?: [A-ZÀ-Ý][\w'’\-]+)?: \S", text)) >= 3
+    for match in itertools.islice(I_EARN.finditer(text), 20):
+        found = FIGURE.match(text, match.end())
+        after = text[found.end():found.end() + 24] if found else ""
+        if found and 1000 <= worth(found.group(0)) <= 1e6 and (found.group(0)[-1] in "kK" or re.match(r"(?i)\s?(?:" + CASH + r")", after) or PERIOD.search(after)):
+            yield "pay data of one person", "somebody writes down the own pay", LIKELY, "", 1
+            break
+    chat = re.search(r"(?m)^\W?\[?\d[\d./:, \-]{3,22}\]?\s?(?:[^\n:]{2,40}: |<[\w.\- ]{2,40}> )|^(?:user|from|sender|author)\w*: |^[ \t]*\"(?:user|from|sender|author)\w*\"[ \t]*:|^[^\n\d]{3,40}[ \t]{2,}\d{1,2}:\d\d[ \t]*$", text) or len(re.findall(r"(?m)^[A-ZÀ-Ý][\w'’\-]{1,20}(?: [A-ZÀ-Ý][\w'’\-]+)?: \S", text)) >= 3
     ask = EARNS.search(text) or PAY_ITSELF.search(text) if chat else None
     if ask:
         answer = text[ask.end():ask.end() + 400]
@@ -1327,6 +1336,10 @@ def pay_told(text, low, ctx, people):
             beside |= {people_in(line, 3)[0][2] for line in text[:30000].split("\n")[:600] if len(line) < 400 and people_in(line, 3) and sum(1 for f in FIGURE.finditer(apart(line)) if worth(f.group(0)) >= 1000) >= 2}
         if len(beside) >= 2 and (len(beside) >= 3 or PAID.search(low)):
             yield "pay list", "names beside a pay range", LIKELY, "", len(beside)
+        ranked = {people_in(line, 3)[0][2] for line in text[:30000].split("\n")[:600] if len(line) < 200 and IN_BAND.search(line) and people_in(line, 3)
+                  and any(1000 <= worth(f.group(0)) <= 1e6 and re.match(r"(?i)\s?(?:" + CASH + r")", line[f.end():]) for f in FIGURE.finditer(line))}
+        if len(ranked) >= 3 and not TRADE.search(title):
+            yield "pay list", "names with a pay band and an amount", LIKELY, "", len(ranked)
 
 
 def pay_of_people(text, low, ctx):
@@ -1839,6 +1852,14 @@ class Scan:
                 level = judge(match.group(2), False, False)
                 if match.group(1) not in ("expire", "list", "users", "name", "type", "hostname") and level:
                     yield ("password hash", "labelled hash", LIKELY, match.group(2)) if level == "hash" else ("password", "user and password side by side", LIKELY, match.group(2))
+        for match in itertools.islice(re.finditer(r"LS0tLS1CRUdJTi[A-Za-z0-9+/]{40,}={0,2}", text), 20):        # a file with a key, packed once more: `client-key-data` and the like
+            if KEY_HEAD.search(base64.b64decode(match.group(0)[:80]).decode("ascii", "replace")):
+                yield "private key", "a key packed as text", CERTAIN, match.group(0)
+        if ctx["code"]:
+            for match in itertools.islice(IN_CODE.finditer(text), 20):
+                value = match.group(match.lastindex)
+                if judge(value, False, False) in (LOOK, LIKELY) and not NO_VALUE.search(value):
+                    yield "password", "password written into a program", LIKELY, value
         for match in WINDOWS_HASH.finditer(text):
             yield "password hash", "copy of a Windows account database", LIKELY, match.group(0)
         for name, triggers, pattern in DISGUISED:

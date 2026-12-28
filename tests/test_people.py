@@ -20,6 +20,14 @@ def named(name, text):
 
 
 FOUND = [
+    ("talk.md", "Thursday talk\nI earn 61,300 EUR now, others here get more.\nI want at least 70k.\n", "pay"),
+    ("gespraech.md", "Für Donnerstag\nIch verdiene 4.150 EUR im Monat, das ist zu wenig.\n", "pay"),
+    ("map.txt", "Mapping, keep private\nGreta Solberg, band B3, 58.200 EUR\nJonas Ackermann, band B2, 49.900 EUR\nPetra Ahlgren, band C1, 81.300 EUR\n", "pay"),
+    ("me.md", "money\nsalary now 61,300\nafter raise 66,000\ngoal 70k\n", "pay"),
+    ("irc.log", "2026-03-02 11:02 <greta> how much does Jonas make?\n2026-03-02 11:03 <petra> 71k plus bonus\n", "pay"),
+    ("admin.conf", "users:\n- name: ops\n  user:\n    client-key-data: " + base64.b64encode(("-----BEGIN RSA PRIVATE KEY-----\n" + "Zm9vYmFy" * 40).encode()).decode() + "\n", "password"),
+    ("login.py", "def check(pwd):\n    if pwd == \"Quarz!7841b\":\n        return True\n", "password"),
+    ("mail.go", "auth := smtp.PlainAuth(\"\", \"robot\", \"Quarz!7841b\", host)\n", "password"),
     ("cand.txt", "Applicant: Greta Solberg\nWants 72k, currently on 65k. Notice period 3 months.\n", "pay"),
     ("bewerber.md", "Bewerbung Jonas Ackermann\nGehaltsvorstellung: 68.000 EUR\nEindruck gut, zweites Gespräch am Freitag.\n", "pay"),
     ("kandydat.txt", "Kandydat: Piotr Malinowski\nOczekiwania finansowe: 14 000 PLN brutto miesięcznie\n", "pay"),
@@ -144,6 +152,12 @@ FOUND = [
 ]
 
 HARMLESS = [
+    ("store.md", "Performance review of Birch DB\nRating: 3/5. Exceeds expectations on reads, needs improvement on writes. Strengths: easy setup.\n"),
+    ("public.json", "{\n \"client_id\": \"Rk1AXvM4QzW2R5Pq3qeJcWgNXQfFGBt\",\n \"token_uri\": \"https://login.birch.example/token\",\n \"publishable_key\": \"pk_live_Zk3JiLs0ZSZFMa2z4AvFYTFb\"\n}\n"),
+    ("seats.txt", "Concert, level 2 seats\nGreta Solberg, level 2, paid 48 EUR\nJonas Ackermann, level 2, paid 48 EUR\nPetra Ahlgren, level 1, paid 62 EUR\n"),
+    ("cost.md", "Oven report\nI make 4,000 rolls a day and earn praise for it.\n"),
+    ("chain.conf", "users:\n- name: ops\n  user:\n    client-certificate-data: " + base64.b64encode(("-----BEGIN CERTIFICATE-----\n" + "Zm9vYmFy" * 40).encode()).decode() + "\n"),
+    ("form.py", "if password == \"your password\" or password != \"\":\n    raise ValueError(\"password missing\")\n"),
     ("applicants.txt", "We are hiring a chemist. Salary range 60,000 to 70,000 EUR. Send your application to Greta Solberg.\n"),
     ("table.txt", "Collective agreement, valid from March\nGroup 1: 2,450 EUR per month\nGroup 2: 2,810 EUR per month\nGroup 3: 3,240 EUR per month\n"),
     ("explain.md", "# How to read your payslip\nGross pay: the amount before tax, for example 3,000 EUR.\nNet pay: what reaches your account, for example 2,050 EUR.\n"),
