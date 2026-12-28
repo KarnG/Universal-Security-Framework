@@ -23,7 +23,7 @@ def plc_secret(row, see) -> Judged | None:
         return None
     found = [f"{one['place'].removeprefix(row['label']).lstrip('/')} ({one['kind']})" for one in row["secrets"] if one["sure"] != "look"]
     if found:
-        return Judged(False, ", ".join(found[:12]) + (f" and {len(found) - 12} more" if len(found) > 12 else ""))
+        return Judged(False, ", ".join(found[:12]) + (f" and {len(found) - 12} more" if len(found) > 12 else "") + (". Only the names say so, no value was read" if row["names_only"] else ""))
     if row["secrets"]:
         raise NotProved(f"a person should look at {row['secrets'][0]['place']}" + (f" and {len(row['secrets']) - 1} more" if row["secrets"][1:] else ""))
     return Judged(True, _all_of_it(row))

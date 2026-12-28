@@ -187,9 +187,9 @@ def test_a_refused_address_names_both_commands(home):
 
 
 @pytest.mark.parametrize("answers,ok", [
-    ("[{question: 'Is it so?', answer: no, by: Ana Example, on: 2026-12-20}]", True), ("[{question: 'Is it so?', answer: maybe, by: Ana Example, on: 2026-12-20}]", False),
-    ("[{question: 'Is it so?', answer: no, on: 2026-12-20}]", False), ("[{question: 'Is it so?', answer: no, by: Ana Example, on: 2099-12-20}]", False),
-    ("[{question: 'Is it so?', answer: no, by: A, on: 2026-12-20}, {question: 'Is it so?', answer: yes, by: B, on: 2026-12-21}]", False)])
+    ("[{question: 'Is it so?', answer: false, by: Ana Example, on: 2026-12-20}]", True), ("[{question: 'Is it so?', answer: maybe, by: Ana Example, on: 2026-12-20}]", False),
+    ("[{question: 'Is it so?', answer: false, on: 2026-12-20}]", False), ("[{question: 'Is it so?', answer: false, by: Ana Example, on: 2099-12-20}]", False),
+    ("[{question: 'Is it so?', answer: false, by: A, on: 2026-12-20}, {question: 'Is it so?', answer: true, by: B, on: 2026-12-21}]", False)])
 def test_an_answer_of_the_owner_has_a_name_and_a_date(home, answers, ok):
     if ok:
         assert home(data=f"answers: {answers}\n").data["answers"][0]["answer"] is False

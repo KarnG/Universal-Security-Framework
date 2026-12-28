@@ -1,5 +1,6 @@
 """Known holes in packages: the bill, the comparison in the cage, and what is said when a part of it is missing."""
 
+import datetime as dt
 import hashlib
 import io
 import json
@@ -123,6 +124,17 @@ def test_when_the_decoys_go_unnoticed_nothing_is_proved(home):
     (known_holes.folder(home) / "knows").unlink()
     answer = known_holes.compare(named("other"), home)
     assert answer["state"] == "failed" and "did not notice" in answer["why"]
+
+
+@ordinary
+def test_a_list_that_was_just_fetched_is_not_asked_for_again(home, monkeypatch):
+    """The newest published list may be some days old itself. To fetch it once more brings the same one."""
+    monkeypatch.setattr(known_holes, "ages", lambda _: [("known holes in packages", now()), ("holes that attackers use", now() - dt.timedelta(days=5))])
+    said = known_holes.old_lists(home)
+    assert "The newest published list of holes that attackers use is of" in said and "usvaf admin lists" not in said
+    week = (now() - dt.timedelta(days=7)).timestamp()
+    os.utime(known_holes.folder(home) / "attacked.json", (week, week))
+    assert "usvaf admin lists" in known_holes.old_lists(home)
 
 
 @ordinary

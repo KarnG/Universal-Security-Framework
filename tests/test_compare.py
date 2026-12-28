@@ -15,6 +15,7 @@ from proving import company
 from usvaf import cli, outside
 from usvaf.reach import BROUGHT_BY, answer
 from usvaf.report import change_words, compare, events, metrics, page
+from usvaf.report.change import last_of_each
 from usvaf.report.feeds import EVENTS, FIELDS
 from usvaf.truth import finding_key
 from usvaf.util import UsvafError
@@ -283,6 +284,32 @@ def test_the_command(tmp_path, capsys):
     assert run(folder, "--standard", "pci") == 0 and "no certification" in capsys.readouterr().out
     for wrong in (("--since", "nothing"), (one["run"], "--since"), (one["run"], "--since", two["run"]), ("../../etc", "--metrics")):
         assert run(folder, *wrong) == 2
+
+
+def test_each_system_is_compared_with_the_last_run_that_had_it(tmp_path, capsys):
+    """The run before was about another server. Compared with that one alone, every fault would look new."""
+    one = result(1, fault(), fault("LNX-OLD", cls="old", thing="x"), targets=(target("a", part(passed=PASSED)),))
+    other = result(2, fault(name="b"), targets=(target("b"),))
+    new = result(3, fault("LNX-OLD", cls="old", thing="x"), targets=(target("a", part(passed=PASSED)),))
+    folder = home(tmp_path, one, other, new)
+    assert run(folder, "--since") == 0
+    told = capsys.readouterr().out
+    assert "0 new, 1 repaired, 1 still there, 0 unclear" in told
+    assert last_of_each([one, other], new)["targets"][0]["run"] == one["run"]
+    assert last_of_each([other], new) is None
+    (folder / "results" / one["run"] / "result.json").unlink()
+    assert run(folder, "--since") == 2 and "nothing to compare" in capsys.readouterr().err
+
+
+def test_a_run_of_the_same_depth_goes_first():
+    deep, fast = result(1, fault(), depth="deep"), result(2, depth="fast")
+    assert last_of_each([deep, fast], result(3, depth="deep"))["targets"][0]["run"] == deep["run"]
+    assert last_of_each([deep, fast], result(3, depth="standard"))["targets"][0]["run"] == fast["run"]
+
+
+def test_a_run_that_asked_less_is_not_taken_when_there_is_a_whole_one():
+    whole_one, part_only = result(1, fault(), targets=(target("a", part(), part("packages")),)), result(2, targets=(target("a", part("packages")),))
+    assert last_of_each([whole_one, part_only], result(3, targets=(target("a", part(), part("packages")),)))["targets"][0]["run"] == whole_one["run"]
 
 
 def test_a_result_of_another_release_is_named_and_not_guessed(tmp_path, capsys):
