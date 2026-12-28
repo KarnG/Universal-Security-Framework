@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, access, cage, config, engine, finding, imports, known_holes, passwords, policy, setup, tools
+from .asking import shown
 from .config import MAY, Config, Target
 from .gateway import Gateway, port_of
 from .keys import open_log, signer
@@ -714,7 +715,14 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
             if given.product in (None, adapter.name):
                 print(f"{adapter.name}: {adapter.title}")
                 if adapter.over == "passwords":
-                    print("".join(f"    {p.name}, account {pair.account}: {pair.says}\n" for p in passwords.published() for pair in p.pairs), end="")
+                    for product in passwords.published():
+                        print("".join(f"    {product.name}, account {pair.account}: {pair.says}\n" for pair in product.pairs) + "".join(f"        sends {line}\n" for way in product.ways for line in passwords.sends(way)), end="")
+                    continue
+                if adapter.over == "service":
+                    print("".join(f"    {name}: {line}\n" for name, lines in shown.sent().items() for line in lines), end="")
+                    continue
+                if adapter.over == "places":
+                    print("    Only where the look from outside got something without a login: the lists of names there, then the beginning of some files.\n    docs/open-places.md says how far it goes in each kind of place")
                     continue
                 print("".join(f"    {'(root) ' if q.root else ''}{q.line}{f'   for each of {q.each}, at most {q.most}' if q.each else ''}\n" for q in adapter.questions.values()), end="")
     return 0

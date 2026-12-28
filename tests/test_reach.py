@@ -8,6 +8,7 @@ import pytest
 
 from proving import company
 from usvaf.reach import answer
+from usvaf.report.words import data_line
 
 MOMENT = datetime(2026, 12, 25, tzinfo=timezone.utc)
 
@@ -160,3 +161,43 @@ def test_a_run_without_the_computer_of_the_data_promises_nothing():
     assert data["verdict"] == "none found" and data["asked"] == 2 and data["unread"] == ["other:/srv/hr"]
     assert data_line(data).startswith("Nobody knows yet who can reach hr: nobody read other:/srv/hr")
     assert data_line({**data, "unread": []}).startswith("No way found")
+
+
+# ---- answers of the owner
+
+
+def with_a_network():
+    export = {"server": "files", "export": "/data", "order": 0, "clients": ["10.77.0.0/24"], "read": ["sys"], "write": ["sys"], "root": False}
+    return small(volume=[{"place": "files:/data", "export": "/data"}], export=[export], asked=[{"way": "nfs", "about": "files", "state": "asked"}, {"way": "client_root", "about": "files", "state": "asked"}])
+
+
+def answered(word, day="2026-12-20", text="Can somebody connect an own computer and get an address in 10.77.0.0/24? An NFS export trusts every computer with such an address."):
+    wanted = {"data": [{"id": "plans", "places": ["files:/data"], "may": ["group:staff"]}], "answers": [{"question": text, "answer": word, "by": "Ana Example", "on": datetime.fromisoformat(day + "T00:00+00:00")}] if word is not None else []}
+    return answer(with_a_network(), wanted, MOMENT)
+
+
+def test_the_headline_names_the_people_who_are_possible_and_the_question_and_where_to_answer():
+    data = answered(None)["data"][0]
+    line, first = data_line(data), data["questions"][0]
+    assert data["people"] == [] and data["possible"] == ["nils at files"] and first["plain"]
+    assert "1 person perhaps: Can somebody connect an own computer and get an address in 10.77.0.0/24?" in line and f"usvaf data answer {first['key']} yes (or no)" in line
+
+
+def test_no_closes_the_way_and_yes_proves_it():
+    no, yes = answered(False), answered(True)
+    assert no["data"][0]["possible"] == no["data"][0]["people"] == [] and no["data"][0]["verdict"] == "none found"
+    assert yes["data"][0]["people"] == ["nils at files"] and yes["data"][0]["possible"] == [] and yes["plan"]
+    assert no["answered"] == [{"key": no["answered"][0]["key"], "question": no["answered"][0]["question"], "answer": "no", "by": "Ana Example", "on": "2026-12-20", "counts": True, "over": False}]
+
+
+def test_an_old_answer_and_one_to_another_question_change_nothing():
+    old, other = answered(False, "2025-12-01"), answered(False, text="Is the moon round?")
+    assert old["data"][0]["possible"] == other["data"][0]["possible"] == ["nils at files"]
+    assert old["answered"][0]["over"] and not old["answered"][0]["counts"] and not other["answered"][0]["counts"]
+
+
+def test_locked_accounts_are_not_in_the_headline_number():
+    facts = locked("jonas", "nils", becomes=[{"host": "files", "who": "nils", "kind": "account", "as": "root", "password": True, "full": True, "rule": "nils: ALL"}])
+    line = data_line(ask(facts))
+    assert line.startswith("No way found") and "Not counted: 2 locked accounts that could too, if somebody gives them a password or key." in line
+    assert data_line(ask(locked("nils", becomes=facts["becomes"]))).startswith("1 person who should not can reach plans. Not counted: 1 locked account")

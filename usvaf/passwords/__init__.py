@@ -91,6 +91,11 @@ def fitting(target: Target, seen: dict) -> list[Product]:
     return own + [p for p in published() if p not in own and any(form.fullmatch(mark) for form in p.seen for mark, _ in marks)]
 
 
+def sends(way: dict) -> list[str]:
+    """Every request of one way, first those that carry no password, for people who want to know before a run."""
+    return [line.replace("PATH", way.get("path", "")) for line in ways.SENDS[way["over"]]]
+
+
 def _marks(row: dict) -> list[tuple[str, int]]:
     """What one answer from outside says about the product, and at which port."""
     fields = row.get("fields") or {}
