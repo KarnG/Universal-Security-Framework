@@ -355,6 +355,71 @@ def _steps(who: Identity, see) -> list[Step]:
     return out
 
 
+EVERYTHING_ALLOWED = Rule(True, ("*",), False, ("*",), False, (), False, (), "")
+
+
+def _puts_on(who: Identity, row, **known: str | None) -> tuple[int, bool]:
+    """May this identity take on this role with sts:AssumeRole? And does one side name the other, so that somebody meant it?
+    A trust in the identity itself is enough. A trust in the whole account leaves it to the rights of the identity."""
+    arn, own = row["Arn"], _account(who.arn)
+    refusals = tuple(rule for rule in (*who.rules, *(who.boundary or ())) if not rule.allow)
+    allowed, unrefused = may(who, "sts:AssumeRole", arn, **known), may(who._replace(rules=(EVERYTHING_ALLOWED, *refusals), boundary=None), "sts:AssumeRole", arn, **known)
+    by_name = any(rule.allow and not rule.but_resources and _acts(rule, "sts:assumerole") and arn in rule.resources for rule in who.rules)
+    sure, named = NO, False
+    for trust in _trusts(row, **known):
+        if trust.kind != "AWS" or not _acts(trust.rule, "sts:assumerole"):
+            continue
+        itself = trust.name == who.arn or who.kind == "role" and trust.name.startswith(f"{who.arn.partition(':iam::')[0]}:sts::{own}:assumed-role/{who.name}/")
+        whole = trust.name == own or trust.name.endswith(f":iam::{own}:root")
+        got = min(trust.sure, unrefused if itself or trust.name == "*" else allowed if whole else NO)
+        if itself and who.boundary is not None and not allowed:
+            got = min(got, PERHAPS)
+        sure, named = max(sure, got), named or bool(got) and (itself or by_name)
+    return sure, named
+
+
+@lru_cache(maxsize=2)
+def _ways(see) -> dict[str, list[Step]]:
+    return {arn: _steps(who, see) for arn, who in _identities(see).items() if _strong(see).get(arn, (NO, ""))[0] != YES}
+
+
+class Taken(NamedTuple):
+    sure: int
+    named: bool     # every step of the way was written down with the name of the role or of the identity
+    text: str
+
+
+@lru_cache(maxsize=4)
+def takers(see, factor: bool = True) -> dict[str, Taken]:
+    """Who gets into the role of an administrator with sts:AssumeRole, also through other roles, by ARN. `factor`: signed in with a second one."""
+    known = {} if factor else {"aws__multifactorauthpresent": None}
+    best = {arn: sure for arn, (sure, _) in _strong(see).items()}
+    for arn, steps in _ways(see).items():
+        best[arn] = max([best.get(arn, NO), *(step.sure for step in steps)])
+    rows, out = {row["Arn"]: row for row in _role_rows(see)}, {}
+    todo = [(arn, Taken(sure, True, "")) for arn, sure in best.items() if sure and arn in rows]
+    while todo:
+        arn, onward = todo.pop(0)
+        for who in _identities(see).values():
+            if who.arn == arn or who.arn not in rows and who.kind == "role":
+                continue
+            sure, named = _puts_on(who, rows[arn], **known)
+            found = Taken(min(sure, onward.sure), named and onward.named, f"sts:AssumeRole: puts on the role {rows[arn]['name']}{', then ' + onward.text if onward.text else ''}")
+            if found.sure and (who.arn not in out or found[:2] > out[who.arn][:2]):
+                out[who.arn] = found
+                if who.kind == "role" and best.get(who.arn, NO) < found.sure:
+                    todo.append((who.arn, found))
+    return out
+
+
+def _onward(names: list[str], see) -> list[str]:
+    """These roles and those that they may put on for certain, one after the other."""
+    who, out = {one.name: one for one in _identities(see).values() if one.kind == "role"}, list(names)
+    for name in out:
+        out += [row["name"] for row in _role_rows(see) if row["name"] not in out and name in who and _puts_on(who[name], row)[0] == YES]
+    return out
+
+
 # ---- who may read the files in a bucket
 
 
@@ -470,12 +535,14 @@ def powers(row, see) -> dict | None:
     who, strong = _identities(see)[row["Arn"]], _strong(see)
     sure, how = strong.get(row["Arn"], (NO, ""))
     openly = bool(sure) and how.startswith("all rights")
-    more = [] if sure == YES else _steps(who, see)
+    more = [] if sure == YES else _ways(see)[row["Arn"]]
     for step in more:
         if not step.kind and step.sure > sure:
             sure, how, openly = step.sure, f"may become administrator: {step.text}", False
+    taken, bare = (takers(see, factor).get(row["Arn"]) if sure != YES else None for factor in (True, False))
     needs_factor = sure == YES and openly and _needs_factor(who)
     return {"kind": row["kind"], "name": row["name"], "arn": row["Arn"], "sure": sure, "how": how, "openly": openly, "needs_factor": needs_factor, "changes": [step._asdict() for step in more if step.kind],
+            "takes": [taken._asdict()] if taken else [], "takes_without_factor": [bare._asdict()] if bare else [],
             "commands": max(may(who, action) for action in ("ssm:SendCommand", "ssm:StartSession")) if sure != YES else NO}
 
 
@@ -486,9 +553,10 @@ class Trust(NamedTuple):
     rule: Rule
 
 
-def _trusts(row) -> list[Trust]:
+def _trusts(row, **known: str | None) -> list[Trust]:
     """Whom a role lets in, one entry for each name and each rule."""
     out, denied = [], False
+    facts = {**WITH_MFA, **{key.replace("__", ":"): value for key, value in known.items()}}
     for rule in rules(row["AssumeRolePolicyDocument"], f"of the role {row['name']}"):
         if not any(_acts(rule, action) for action in ("sts:assumerole", "sts:assumerolewithsaml", "sts:assumerolewithwebidentity")):
             continue
@@ -496,8 +564,8 @@ def _trusts(row) -> list[Trust]:
             denied = True
             continue
         if rule.but_who:
-            out.append(Trust(YES, "AWS", "*", rule))
-        out += [Trust(_holds(rule, WITH_MFA), kind, name, rule) for kind, name in ([] if rule.but_who else rule.who)]
+            out.append(Trust(_holds(rule, facts), "AWS", "*", rule))
+        out += [Trust(_holds(rule, facts), kind, name, rule) for kind, name in ([] if rule.but_who else rule.who)]
     return [t._replace(sure=min(t.sure, PERHAPS)) for t in out] if denied else out
 
 
@@ -709,12 +777,10 @@ def fact_member_role(row, see) -> list[dict]:
     if row["kind"] != "own":
         text = {"anybody": "everybody with an AWS account may ask for this role", "foreign": f"the account {_account(row['who'])} decides who gets it", "sign-in system": f"{row['who'].rpartition('/')[2]} decides who gets it"}
         return [{**here, "gap": text.get(row["kind"], "it trusts something unknown")}]
-    named = not row["who"].endswith(":root") and not row["who"].isdigit()
     out, perhaps = [], []
+    role = see.one("details", kind="role", Arn=row["arn"])
     for arn, who in _identities(see).items():
-        if named and not (arn == row["who"] or who.kind == "role" and row["who"].startswith(f"arn:aws:sts::{_account(arn)}:assumed-role/{who.name}/")) or arn == row["arn"]:
-            continue
-        if sure := min(row["sure"], YES if named else may(who, "sts:AssumeRole", row["arn"])):
+        if arn != row["arn"] and (sure := _puts_on(who, role)[0]):
             entry = {**here, "who": who.name if who.kind == "user" else f"role/{who.name}", "kind": "account" if who.kind == "user" else "group"}
             (out if sure == YES else perhaps).append(entry)
     if perhaps:
@@ -795,6 +861,7 @@ def fact_runs_bucket_role(row, see) -> dict | None:
     if not profile or row["State.Name"] == "terminated" or row["MetadataOptions.HttpEndpoint"] == "disabled":
         return None
     roles = [one["name"] for one in see.all("details", kind="role") if any(p["Arn"] == profile for p in one["InstanceProfileList"])]
+    roles = _onward(roles, see)
     places = [f"s3:/{one['bucket']}/{one['start']}" for one in see.all("readers", kind="role", sure=YES, denied=False) if one["name"] in roles]
     return {"system": _host_of(row), "kind": "storage", "places": sorted(set(places)), "by_anybody_there": True} if places else None
 
@@ -805,7 +872,7 @@ def fact_runs_back(row, see) -> dict | None:
     if not profile or row["State.Name"] == "terminated":
         return None
     roles = [one["name"] for one in see.all("details", kind="role") if any(p["Arn"] == profile for p in one["InstanceProfileList"])]
-    sure = max((one["sure"] for one in see.all("powers", kind="role") if one["name"] in roles), default=NO)
+    sure = max((step for one in see.all("powers", kind="role") if one["name"] in roles for step in (one["sure"], *(way["sure"] for way in one["takes"]))), default=NO)
     here = {"system": _host_of(row), "kind": "configuration", "hosts": [_here(see)]}
     return None if not sure else here if sure == YES else {**here, "gap": f"its role {some(roles)} may rule the account {_here(see)}"}
 
@@ -994,10 +1061,14 @@ def aws_person_unused(row, see) -> Judged | None:
 
 
 def aws_admin_key(row, see) -> Judged | None:
-    if row["kind"] != "user" or row["sure"] == NO:
+    if row["kind"] != "user" or row["sure"] == NO and not row["takes"]:
         return None
     keys = _active_keys(see, row["name"])
-    if not keys or row["needs_factor"]:
+    if keys and row["sure"] != YES and (way := next(iter(row["takes_without_factor"]), None)):
+        if way["sure"] == YES:
+            return Judged(False, f"{len(keys)} access key{'s' * (len(keys) > 1)}, {way['text']}, and nobody asks for a second factor")
+        raise NotProved(f"{row['name']}: {way['text']}, under conditions that were not followed")
+    if not keys or row["needs_factor"] or row["sure"] == NO:
         return Judged(True, "no key that works by itself")
     if row["sure"] == PERHAPS:
         raise NotProved(f"{row['name']}: {row['how']}, under conditions that were not followed")
@@ -1008,11 +1079,16 @@ def aws_admin_hidden(row, see) -> Judged:
     """Somebody who is no administrator by name and can become one."""
     ways = [row["how"]] if row["sure"] == YES and not row["openly"] else []
     ways += [f"{step['text']} on the {step['kind']} {step['name']}" for step in row["changes"] if step["sure"] == YES]
+    taken = row["takes"][0] if row["takes"] else None
+    if taken and not taken["named"] and taken["sure"] == YES:
+        ways.append(taken["text"])
     if ways:
         return Judged(False, some(ways))
+    if taken and not taken["named"]:
+        raise NotProved(f"{taken['text']}, under conditions that were not followed")
     if row["sure"] == PERHAPS or row["changes"]:
         raise NotProved("there is a way to all rights, under conditions that were not followed: " + (row["how"] or row["changes"][0]["text"]))
-    return Judged(True, "administrator by name" if row["openly"] else "no known way to all rights")
+    return Judged(True, "administrator by name" if row["openly"] else f"{taken['text']}, and its rules name it" if taken else "no known way to all rights")
 
 
 # ---- checks: trust

@@ -257,6 +257,7 @@ checks:
       - {what: the same without the machine, change: {details: ['"Action": "ec2:Describe*"', '"Action": ["iam:PassRole"]']}, want: pass}
       - {what: under a condition that nobody can follow, change: {details: ['"Action": "ec2:Describe*", "Resource": "*"', '"Action": "iam:AttachUserPolicy", "Resource": "*", "Condition": {"DateLessThan": {"aws:CurrentTime": "2027-01-01T00:00:00Z"}}']}, want: not proved}
       - {what: denied again, change: {details: ['"Action": "ec2:Describe*", "Resource": "*"}', '"Action": "iam:AttachUserPolicy", "Resource": "*"}, {"Effect": "Deny", "Action": "iam:*", "Resource": "*"}']}, want: pass}
+      - {what: "a trust in this one user, who needs no right for it", change: {details: ['"Service": "ec2.amazonaws.com"', '"AWS": "arn:aws:iam::111122223333:user/build"']}, want: pass}
       - {what: the key of an administrator, change: {details: ['"Action": "ec2:Describe*"', '"Action": "iam:CreateAccessKey"']}, want: fail}
       - {what: a policy that cannot be understood, change: {details: ['"Action": "ec2:Describe*"', '"Verb": "ec2:Describe*"']}, want: not proved}
   AWS-TRUST-ANYBODY:
