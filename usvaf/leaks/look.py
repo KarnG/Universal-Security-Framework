@@ -84,14 +84,18 @@ WORDS = {kind: [word.strip() for word in text.split("|")] for kind, text in WORD
 LABEL_WORDS = {word.lower() for word in WORDS["password"]}
 
 def words_pattern(words):
-    """Whole words, longest first. Scripts without spaces between words match anywhere."""
-    parts = []
-    for word in sorted(set(words), key=len, reverse=True):
+    """Whole words, longest first. Scripts without spaces between words match anywhere. The border is asked once for all words, which is much faster."""
+    whole, ending, free = [], [], []
+    for word in sorted(set(words), key=lambda w: (-len(w), w)):
         anywhere, word = word.startswith("*"), word.lstrip("*")  # *gehalt is also Jahresgehalt
-        body = (r"[^\W\d_]{0,20}" if anywhere else "") + r"[ _\-.]{0,2}".join(re.escape(piece) for piece in word.lower().split())
-        spaced = re.match(r"[\u0000-\u058f\u0900-\u0fff]", word)
-        parts.append(r"(?<![^\W_])" + body + r"(?![^\W_])" if spaced else body)
-    return re.compile("|".join(parts))
+        body = r"[ _\-.]{0,2}".join(re.escape(piece) for piece in word.lower().split())
+        (ending if anywhere else whole if re.match(r"[\u0000-\u058f\u0900-\u0fff]", word) else free).append(body)
+    first = collections.OrderedDict()
+    for body in whole:
+        first.setdefault(re.match(r"\\?.", body).group(0), []).append(body)
+    parts = [r"(?<![^\W_])(?=[^\W_])(?:%s)(?![^\W_])" % "|".join("%s(?:%s)" % (letter, "|".join(body[len(letter):] for body in bodies)) for letter, bodies in first.items())] if whole else []
+    parts += [r"(?<![^\W_])[^\W\d_]{0,20}(?:%s)(?![^\W_])" % "|".join(ending)] if ending else []
+    return re.compile("|".join(parts + free))
 
 # ---- is this value a real secret? ------------------------------------------------------------------------
 HOLDER = re.compile(r"""(?ix)^(?:
@@ -1072,7 +1076,7 @@ TITLES = set("""Interview Evaluation Internship Written Warning Record Meeting O
 Parties Allegation Outcome Grade Weak Strong Point Points Role Lead Leader Engineer Analyst Driver Accountant Coordinator Director Head Chief Officer Assistant Consultant Developer Designer Technician Clerk Buyer Nurse Senior Junior Principal Sales Finance Marketing
 Operations Warehouse Logistics Support Purchasing Production Quality Legal Research Development Engineering Product Project Customer Client Supplier Vendor Order Invoice Payment Total Amount Date Hourly Rate Rates Monthly Yearly Gross Net Base Bonus Salary Wage Wages
 Pay Payroll Payslip Budget Cost Costs Revenue Currency Name Names Subject Status Note Notes Summary Topics Feedback Goals Action Follow Next Open Good Right Left North South East West Street Road City Country Bank Tax Social Security Insurance Pension Health Life
-Data Center Central Cloud Network Windows Linux Office Microsoft Google Amazon Oracle Red Hat Git Hub Docker Python Java Visual Studio Active Directory Remote Desktop Best Practice Terms Conditions Privacy Rights Reserved Copyright License Version Release Change Log Read
+Data Center Central Cloud Network Windows Linux Office Microsoft Google Amazon Oracle Red Hat Git Hub Docker Python Java Visual Studio Active Directory Remote Desktop Best Practice Terms Conditions Privacy Rights Reserved Copyright License Version Release Change Log Read Threat Model Guide User Users Overview Introduction Getting Started Installation Setup Configuration Example Examples Usage Features Requirements Known Issues Security Source Code File Files Default Standard Common Public Private Local
 Eigene Bewertung Gut Nicht Vielen Dank Freundliche Sehr Geehrte Damen Herren Guten Tag Betreff Anlage Datum Vertrag Abteilung Mitteilung Buenos Días Saludos Asunto Fecha Puntos Pontos Punti Points Forts Cordiali Saluti Met Vriendelijke Groet Geachte Beste Med Vänliga Hälsningar
 Årligt Roczna Ocena Mocne Strony Avaliação Evaluación Entretien Valutazione Valutatore Avaliador Evaluador Plano Piano Your His Her Him She He New York San Los Santa United States Great Britain General Manager Team Works Council Human Resource Board Union Group
 Senhora Senhor Señor Señora Signor Signora Pan Pani Herr Frau Mr Mrs Ms Dr Prof Sig Sir Madam January Januar Februar März April Mai Juni Juli August Oktober Dezember Janvier Février Mars Avril Juin Juillet Août Septembre Octobre Novembre Décembre Enero Febrero Marzo Mayo Junio
@@ -1133,8 +1137,8 @@ ABOUT_THING = re.compile(r"(?i)\b(?:software|apps?|application|tool|product|plug
 TRADE = re.compile(r"(?i)(?<![^\W_])(?:customers?|clients?|orders?|invoices?|quotes?|quotation|shipping|purchase|kunden?|bestellung\w*|rechnung\w*|angebot|commandes?|factures?|devis|clientes?|pedidos?|facturas?|faturas?|ordin[ei]|fatture?|preventivo|klant\w*|bestelling\w*|facturen|offerte|klien\w*|zamówieni\w*|faktur\w*|kund(?:er)?|beställning\w*|expenses?|spesen|reisekosten|travel|donations?|rent|miete)(?![^\W_])")
 COURSE = re.compile(r"(?i)\b(?:training|course|quiz|exam|lesson|kurs|schulung|prüfung|formation|curso|examen|formação|corso|esame|cursus|opleiding|szkoleni\w*|egzamin|utbildning|certificat\w*|audit|game|league|tournament|spiel\w*|match)\b")
 FOR_ALL = re.compile(r"(?i)\b(?:polic(?:y|ies)|guide(?:lines?)?|template|how to|faq|leitfaden|richtlinie|vorlage|anleitung|modèle|plantilla|guía|modelo|guida|handleiding|sjabloon|szablon|instrukcja|mall|riktlinje\w*|all employees|every employee|each employee|we are hiring|job (?:opening|description|advert)|stellenanzeige|survey|umfrage)\b")
-INVENTED = re.compile(r"(?i)(?:^|[^a-z])(?:fixtures?|mock(?:s|ed|data)?|dummy|fake|sample|samples|seed(?:s|ers?)?|testdata|test[_\-]?(?:data|users?|accounts?|employees?|set)|demo(?:data)?|faker|factory|factories)(?:[^a-z]|$)")
-TEST_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:tests?|spec|example|stub|beispiel)(?:[^a-z]|$)")
+INVENTED = re.compile(r"(?i)(?:^|[^a-z])(?:fixtures?|mock(?:s|ed|data)?|dummy|fake|sample|samples|testdata|test[_\-]?(?:data|users?|accounts?|employees?|set)|faker)(?:[^a-z]|$)")
+TEST_NAME = re.compile(r"(?i)(?:^|[^a-z])(?:tests?|spec|example|stub|beispiel|seed(?:s|ers?)?|demo(?:data)?|factory|factories)(?:[^a-z]|$)")
 SAMPLE_DATA = re.compile(r"(?i)@(?:example|test|localhost|acme)\b|\b(?:john|jane|joe|janet) (?:doe|smith|q\.? public)|(?:max|erika) muster\w*|mustermann|juan p[ée]rez|mario rossi|jean dupont|jan (?:kowalski|jansen)|foo ?bar|lorem ipsum|\btest ?(?:user|person|employee)?[_\- ]?\d{1,3}\b|\buser[_\-]?\d{1,3}\b|\b(?:alice|bob)\b[^\n]{0,60}(?:\n[^\n]{0,200}){0,4}\b(?:alice|bob|carol|charlie)\b|secret123|password123|hunter2|letmein")
 
 
@@ -1146,8 +1150,8 @@ SEASON = re.compile(r"(?i)^(?:spring|summer|autumn|fall|winter|frühling|fruehli
 SYLLABLES = re.compile(r"^[a-z]{3,12}(?:[\-_.][a-z]{3,12}){1,5}[\-_.]?\d{1,4}[!?*#$]?$")
 SECRET_WORD = r"(?:pass ?wor[dt]|passwd|passphrase|passcode|pwd|pw|kennwort|passwort|mot de passe|mdp|contraseñ?n?a|clave|palavra[\- ]passe|senha|wachtwoord|hasło|lösenord|parola d'ordine|parola)"
 ASKED_AND_TOLD = re.compile(r"(?im)(?<![^\W_])" + SECRET_WORD + r"\s?\?+\s{1,3}(\S{8,64})\s*$")
-TOLD = re.compile(r"(?i)(?<![^\W_])" + SECRET_WORD + r"(?![^\W_])[^\n:=]{0,48}?\s?(?:\b(?:is|ist|lautet|est|es|är|jest|now|still)\b|\bé\b|\bè\b|[:=]|->|→)\s{1,3}[\"'`“„«]?([^\s\"'`”“»<>]{8,64})")
-LOGIN_THEN = re.compile(r"(?i)\b(?:log ?in|user(?:name)?|account|benutzer|anmeldung|konto|identifiant|utilisateur|connexion|accesso|utente|usuario|usuário|inloggen|gebruiker|użytkownik|logowanie|zaloguj|användare|logga in)\b[^\n]{1,48}?[\s,;](?:" + SECRET_WORD + r")\s+[\"'`]?([^\s\"'`<>]{6,64})")
+TOLD = re.compile(r"(?i)(?<![^\W_])" + SECRET_WORD + r"(?![^\W_])[^\n:=]{0,48}?\s?(?:\b(?:is|ist|lautet|est|es|är|jest|now|still)\b|\bé\b|\bè\b|[:=]|->|→)[ \t]{1,3}[\"'`“„«]?([^\s\"'`”“»<>]{8,64})")
+LOGIN_THEN = re.compile(r"(?i)\b(?:log ?in|user(?:name)?|account|benutzer|anmeldung|konto|identifiant|utilisateur|connexion|accesso|utente|usuario|usuário|inloggen|gebruiker|użytkownik|logowanie|zaloguj|användare|logga in)\b[^\n]{1,48}?[ \t,;](?:" + SECRET_WORD + r")[ \t]+[\"'`]?([^\s\"'`<>]{6,64})")
 SERVICE = re.compile(r"(?i)(?<![^\W_])(?:router|switch|firewall|nas|vpn|s?ftp|ssh|server|printer|drucker|imprimante|impresora|stampante|wi-?fi|wlan|admin\w*|panel|portal|database|datenbank|db|erp|crm|mail\w*|webmail|backup|shop|webshop|website|cms|wiki|jira|gitlab|git|jenkins|camera|video|alarm|clock|time clock|intranet|root|account|domain|hosting|cloud|cluster|proxy|monitoring|phone|telefon\w*|scanner|bank\w*|paypal|amazon|google|github|office)(?![^\W_])")
 SERVICE_LINE = re.compile(r"(?m)^[ \t\-*•\d.)]{0,6}([^\W\d_][\w /&.\-]{1,40}?)(?:\s[\-–]\s\w{1,12})?\s*(?:\.{3,}|:|=|->|=>|→|\||\t| - | – )\s*(?:[\w.@\-]{2,40}\s*(?:/|\||,)\s*)?([^\s/|,()<>]{8,64})(?:\s+\([^)\n]{2,60}\)|\s+#[^\n]*)?[ \t]*$")
 LOGIN_CARD = re.compile(r"(?m)^[ \t]*https?://[^\s]{4,200}[ \t]*\n[ \t]*[\w.+\-]+(?:@[\w.\-]+)?[ \t]*\n[ \t]*(\S{8,64})[ \t]*$")
@@ -1178,7 +1182,7 @@ def logins_in_words(text, ctx):
             if typed_by_people(value) and (re.search(r"\d", value) or classes(value) >= 3):
                 yield "password", how, LOOK if general else LIKELY, value
     for match in itertools.islice(PAIR.finditer(text), 200):
-        if ADMIN.match(match.group(1)) and typed_by_people(match.group(2)):
+        if ADMIN.match(match.group(1)) and not NOT_PAIR.search(match.group(2)) and typed_by_people(match.group(2)):
             yield "password", "user and password side by side", LIKELY, match.group(2)
     for match in itertools.islice(LOGIN_CARD.finditer(text), 40):
         if typed_by_people(match.group(1)):
@@ -1199,7 +1203,7 @@ def is_sample(text, ctx):
     if INVENTED.search(place):
         return True
     hits = len(SAMPLE_DATA.findall(text[:20000]))
-    return hits >= 1 and bool(TEST_NAME.search(place)) or hits >= 4 and not re.search(r"(?i)@(?!example\b|test\b|localhost\b|acme\b)[\w\-]+\.\w", text[:20000])
+    return hits >= 1 and bool(TEST_NAME.search(place)) or hits >= 4 and hits * 4 >= text.count("\n", 0, 20000) and not re.search(r"(?i)@(?!example\b|test\b|localhost\b|acme\b)[\w\-]+\.\w", text[:20000])
 
 
 def is_person(match):
@@ -1352,7 +1356,8 @@ def work_of_people(text, low, ctx):
     people = [p for p in people_in(body, 60)]
     if not said or not people:
         return
-    worker, topic = WORKER.search(text[:4000]), ABOUT_WORK.search(title) or ABOUT_WORK.search(low)
+    worker = WORKER.search(text[:4000])
+    topic = ABOUT_WORK.search(title) or any(len(m.group(0)) > 3 and m.group(0) not in ("potential", "performance", "restructuring", "succession", "shortlist", "praise", "talent") for m in ABOUT_WORK.finditer(low))
     if len(things) >= 2 and not worker and not ABOUT_WORK.search(title):
         return
     first = {re.split(r"[ ,]", p[2])[0] for p in people}
