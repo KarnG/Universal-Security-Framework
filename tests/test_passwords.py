@@ -98,7 +98,7 @@ def test_only_an_approval_that_says_it_for_this_very_system(place, sent):
     with pytest.raises(Denied, match="nobody has allowed anything on other"):
         passwords.allowed(settings, settings.targets["other"], True)
     place.at += dt.timedelta(days=60)
-    with pytest.raises(Denied, match="not valid now"):
+    with pytest.raises(Denied, match="ended on"):
         passwords.allowed(settings, settings.targets["box"], True)
 
 
@@ -129,7 +129,7 @@ def test_a_run_is_unattended_unless_somebody_says_otherwise():
     assert engine.Run.__init__.__kwdefaults__["attended"] is False
 
 
-@pytest.mark.parametrize("what,why", [("stop", "everything is stopped"), ("end", "not valid now")])
+@pytest.mark.parametrize("what,why", [("stop", "everything is stopped"), ("end", "ended on")])
 def test_a_stop_and_the_end_of_the_approval_count_between_two_tries(place, sent, what, why):
     settings = place.settings()
 

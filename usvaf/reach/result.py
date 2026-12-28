@@ -4,7 +4,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
-from usvaf.reach.names import GIVEN, Question, key_of
+from usvaf.reach.names import Question, key_of
 from usvaf.reach.rights import READ
 from usvaf.reach.sources import KIND_WAY, Sources
 from usvaf.reach.tables import Row, Tables, declared, tidy
