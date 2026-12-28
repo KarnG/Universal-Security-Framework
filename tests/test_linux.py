@@ -146,3 +146,75 @@ def test_a_right_on_a_language_reaches_the_data():
     assert reached(sudoers=rule("/usr/bin/python3"))["people"] == ["mara at practice"]
     perhaps = reached(sudoers=rule("/opt/practice/tool"))
     assert (perhaps["people"], perhaps["possible"]) == ([], ["mara at practice"]) and "/opt/practice/tool" in str(perhaps)
+
+
+# ---- sshd: rules for some people or some addresses
+
+
+def block(*lines_: str, **more) -> dict:
+    """The healthy sshd_config with a Match block at its end."""
+    return {"matches": HEALTHY["matches"] + "".join(f"/etc/ssh/sshd_config:{one}\n" for one in lines_), **more}
+
+
+def answers(name: str, old: str, new: str) -> dict:
+    return {"sshd_user": {**HEALTHY["sshd_user"], name: HEALTHY["sshd_user"][name].replace(old, new)}}
+
+
+SSH = ("LNX-SSH-PASSWORD", "LNX-SSH-EMPTY-PASSWORD", "LNX-SSH-ROOT-PASSWORD", "LNX-SSH-MATCH")
+
+
+@pytest.mark.parametrize("head", ["Match User mara", "Match User *", "Match=User mara", '"Match" Group project-a', "Match User mara Group project-a", "match all"])
+def test_a_password_allowed_to_some_people(head):
+    texts = block(head, "PasswordAuthentication yes", **answers("mara", "passwordauthentication no", "passwordauthentication yes"))
+    got = verdict("LNX-SSH-PASSWORD", **texts)
+    assert got.verdict == FAIL and "mara" in got.bad[0].seen and "jonas" not in got.bad[0].seen
+    assert {row["allow_users"][0]: row["password"] for row in facts("ssh_rule", **texts)} == {"root": False, "mara": True, "jonas": False}
+    assert [said(check, **texts) for check in SSH[1:]] == [PASS] * 3
+
+
+def test_no_password_at_all_for_some_people():
+    texts = block("Match User mara", "PermitEmptyPasswords yes", **answers("mara", "permitemptypasswords no", "permitemptypasswords yes"))
+    assert said("LNX-SSH-EMPTY-PASSWORD", **texts) == FAIL
+
+
+def test_root_by_a_block():
+    root = HEALTHY["sshd_user"]["root"].replace("without-password", "yes").replace("passwordauthentication no", "passwordauthentication yes")
+    texts = block("Match User root", "PermitRootLogin yes", "PasswordAuthentication yes", sshd_user={**HEALTHY["sshd_user"], "root": root})
+    assert said("LNX-SSH-ROOT-PASSWORD", **texts) == FAIL
+
+
+def test_a_block_for_people_that_changes_nothing_here():
+    assert [said(check, **block("Match User backup", "PasswordAuthentication yes")) for check in SSH] == [PASS] * 4
+    assert [said(check, **block("Match Group sftponly", "ChrootDirectory %h", "ForceCommand internal-sftp", "AllowTcpForwarding no", "X11Forwarding no")) for check in SSH] == [PASS] * 4
+
+
+def test_accounts_of_a_directory_were_not_asked_for():
+    texts = block("Match Group staff", "AuthenticationMethods any", lookup="passwd: files sss\ngroup: files sss\n")
+    assert said("LNX-SSH-PASSWORD", **texts) == NOT_PROVED
+    assert said("LNX-SSH-PASSWORD", **{**texts, "matches": block("Match Group staff", "PasswordAuthentication no")["matches"]}) == PASS
+
+
+@pytest.mark.parametrize("setting, match, password", [
+    ("PasswordAuthentication no", PASS, PASS), ("MaxAuthTries 3", PASS, PASS), ("PermitRootLogin no", PASS, PASS), ("AuthenticationMethods publickey,password", NOT_PROVED, NOT_PROVED), ("AuthenticationMethods any", FAIL, NOT_PROVED),
+    ("KbdInteractiveAuthentication yes", FAIL, NOT_PROVED), ("PermitEmptyPasswords yes", FAIL, PASS), ("PermitRootLogin yes", FAIL, PASS), ("AuthorizedKeysFile /srv/keys/%u", NOT_PROVED, PASS), ("AllowTcpForwarding yes", NOT_PROVED, PASS)])
+def test_a_block_for_addresses(setting, match, password):
+    texts = block("Match Address 203.0.113.0/24", setting)
+    assert (said("LNX-SSH-MATCH", **texts), said("LNX-SSH-PASSWORD", **texts)) == (match, password)
+
+
+def test_only_a_block_about_people_leaves_the_sign_in_open():
+    assert "gap" in facts("ssh_rule", **block("Match Address 203.0.113.0/24", "PasswordAuthentication no"))[0]
+    assert ["gap" in row for row in facts("ssh_rule", **block("Match Address 203.0.113.0/24", "X11Forwarding no"))] == [False]
+
+
+def test_files_that_sshd_includes():
+    drop = "/etc/ssh/sshd_config.d/50-local.conf:Match Address 192.0.2.0/24\n/etc/ssh/sshd_config.d/50-local.conf:PermitEmptyPasswords yes\n"
+    assert said("LNX-SSH-MATCH", matches=HEALTHY["matches"] + drop) == FAIL
+    assert said("LNX-SSH-MATCH", matches=HEALTHY["matches"] + drop.replace("sshd_config.d", "old")) == PASS          # nobody includes that one
+    assert said("LNX-SSH-MATCH", **block("Include /etc/crypto-policies/back-ends/opensshserver.config")) == PASS
+    assert {said(check, **block("Include /srv/ssh/*.conf")) for check in SSH} == {NOT_PROVED}
+    assert said("LNX-SSH-MATCH", matches=drop) == NOT_PROVED            # where is the main file?
+
+
+def test_keys_that_lie_elsewhere_for_some_people():
+    assert all("gap" in row for row in facts("key_login", **block("Match User mara", "AuthorizedKeysFile /srv/keys/%u")))

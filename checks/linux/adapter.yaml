@@ -22,7 +22,8 @@ ask:
   groups:    {ask: getent group, as: group}
   passwords: {ask: passwd -S -a, as: words, root: true}
   sshd:      {ask: sshd -T, as: keys, root: true}
-  matches:   {ask: "grep -rhiEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*match[[:space:]]' /etc/ssh", as: match_lines, root: true, none_if: 1}
+  # every line that is no comment: a Match block has to be read with its settings. The file holds no secrets
+  matches:   {ask: "grep -RHEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*[^#[:space:]]' /etc/ssh", as: match_blocks, root: true}
   sshd_user: {ask: "sshd -T -C user=<user>,host=probe.invalid,addr=192.0.2.1", as: keys, root: true, each: accounts, where: login, most: 300}
   sudoers:   {ask: cvtsudoers -f json -e /etc/sudoers, as: sudoers, root: true}
   # grep and not cat: a user can put a link to any file there, and root would read it out to us. So only lines with a key come back
@@ -42,8 +43,8 @@ facts:
   member:         {each: groups}
   ssh_rule:       {each: sshd, from: [matches, lookup]}
   ssh_rule.user:  {each: sshd_user, from: [matches]}
-  key_login:      {each: keys, from: [sshd]}
-  key_login.two:  {each: keys2, from: [sshd]}
+  key_login:      {each: keys, from: [sshd, matches]}
+  key_login.two:  {each: keys2, from: [sshd, matches]}
   becomes:        {each: sudoers, from: [name, addresses, groups, accounts, lookup]}
   becomes.elsewhere: {each: lookup}
   volume:         {each: exports}
@@ -83,7 +84,8 @@ checks:
     broken_by: {passwords: ["mara L ", "mara NP "]}
   LNX-SSH-ROOT-PASSWORD:
     each: sshd
-    from: [matches]
+    from: [matches, sshd_user, accounts, lookup]
+    excused_by: [sshd_user, accounts, lookup]      # only for a Match block
     object: root
     class: ssh.root_password
     weight: high
@@ -96,25 +98,30 @@ checks:
     broken_by: {sshd: ["permitrootlogin without-password\nusepam yes\npasswordauthentication yes\nauthenticationmethods publickey", "permitrootlogin yes\nusepam yes\npasswordauthentication yes\nauthenticationmethods any"]}
     also:
       - {what: root allowed but no password sign-in at all, change: {sshd: ["permitrootlogin without-password\nusepam yes\npasswordauthentication yes\nauthenticationmethods publickey", "permitrootlogin yes\nusepam yes\npasswordauthentication no\nauthenticationmethods any"]}, want: pass}
-      - {what: a rule for some people, change: {matches: [~, "Match User backup"]}, want: not proved}
+      - {what: a rule for another person, change: {matches: ["/etc/ssh/sshd_config:PrintMotd no", "/etc/ssh/sshd_config:Match User backup"]}, want: pass}
+      - {what: a rule for some addresses, change: {matches: ["/etc/ssh/sshd_config:PrintMotd no", "/etc/ssh/sshd_config:Match Address 10.0.0.0/8\n/etc/ssh/sshd_config:PermitRootLogin yes"]}, want: not proved}
   LNX-SSH-MATCH:
     each: matches
     from: [sshd]
     object: "{line}"
     class: ssh.match
     weight: medium
-    says: rules for some users or addresses change who may sign in over SSH, and they were not followed to their end
-    want: no Match line for addresses, or one that was looked at by a person
-    fix: Read the lines after this Match in sshd_config. They may allow what the general rules forbid.
-    breaks: Nothing. This is a question to you.
+    says: a rule for some addresses allows more over SSH than the general rule
+    want: Match blocks that only take away, or none
+    fix: Remove these settings from the Match block in sshd_config, or name the accounts that need them with Match User, then reload sshd.
+    breaks: Whoever signs in from these addresses in this way.
     confirm: sshd -T -C user=root,host=NAME,addr=ADDRESS
     empty: {pass_if: sshd}
     tried: {on: OpenSSH 9.6, grade: real, date: 2026-12-25}
-    broken_by: {matches: [~, "Match Address 10.0.0.0/8"]}
+    broken_by: {matches: ["/etc/ssh/sshd_config:PrintMotd no", "/etc/ssh/sshd_config:Match Address 10.0.0.0/8\n/etc/ssh/sshd_config:PermitRootLogin yes"]}
     also:
-      - {what: a rule for one user, change: {matches: [~, "Match User backup"]}, want: pass}
+      - {what: a rule for one user, change: {matches: ["/etc/ssh/sshd_config:PrintMotd no", "/etc/ssh/sshd_config:Match User backup"]}, want: pass}
+      - {what: a rule that only takes away, change: {matches: ["/etc/ssh/sshd_config:PrintMotd no", "/etc/ssh/sshd_config:Match Address 10.0.0.0/8\n/etc/ssh/sshd_config:PasswordAuthentication no"]}, want: pass}
+      - {what: other keys for some addresses, change: {matches: ["/etc/ssh/sshd_config:PrintMotd no", "/etc/ssh/sshd_config:Match Address 10.0.0.0/8\n/etc/ssh/sshd_config:AuthorizedKeysFile /srv/keys/%u"]}, want: not proved}
   LNX-SSH-EMPTY-PASSWORD:
     each: sshd
+    from: [matches, sshd_user, accounts, lookup]
+    excused_by: [sshd_user, accounts, lookup]      # only for a Match block
     object: sshd
     class: ssh.empty_password
     weight: high
@@ -127,6 +134,8 @@ checks:
     broken_by: {sshd: ["permitemptypasswords no", "permitemptypasswords yes"]}
   LNX-SSH-PASSWORD:
     each: sshd
+    from: [matches, sshd_user, accounts, lookup]
+    excused_by: [sshd_user, accounts, lookup]      # only for a Match block
     object: sshd
     class: ssh.password
     weight: medium

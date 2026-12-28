@@ -12,6 +12,7 @@ import struct
 
 from usvaf import sudo
 from usvaf.readers import Odd, lines
+from usvaf.shared import some
 from usvaf.truth import Judged, NotProved
 
 # ---- readers
@@ -80,12 +81,50 @@ def _defaults(entries: list[dict]) -> tuple[dict, list[dict]]:
     return general, [line for _, line in sorted(lines_, key=lambda one: one[0])]
 
 
-def read_match_lines(raw: str) -> list[dict]:
-    """grep ends with 1 when there is none, so an empty answer is odd."""
-    rows = lines(raw)
-    if not rows or not all(re.match(r"\s*match\s", row["line"], re.I) for row in rows):
-        raise Odd("no Match lines")
-    return rows
+SSHD, POLICY = "/etc/ssh/sshd_config", "/etc/crypto-policies/back-ends/opensshserver.config"     # Red Hat includes the second one, which holds ciphers only
+
+
+def read_match_blocks(raw: str) -> list[dict]:
+    """The Match blocks of sshd_config and of the files that it includes, each with its settings. The lines are `FILE:LINE`, without comments."""
+    files: dict[str, list[tuple[str, str]]] = {}
+    for row in lines(raw):
+        fits = re.fullmatch(r'(/etc/ssh/[^:]+):\s*"?([A-Za-z0-9]+)"?(?:\s*=\s*|\s+)(\S.*)', row["line"].rstrip())       # sshd takes `Match=User x` and "Match" too (tried)
+        if not fits:
+            raise Odd("a line that is no setting of sshd")
+        files.setdefault(fits[1], []).append((fits[2].lower(), " ".join(fits[3].replace('"', "").split())))
+    if SSHD not in files:
+        raise Odd("the settings of sshd are not where they usually are")
+    blocks: list[dict] = []
+    _walk(SSHD, files, None, blocks, 0)
+    return blocks
+
+
+def _walk(name: str, files: dict, block: dict | None, blocks: list[dict], depth: int) -> None:
+    """A block ends with the next Match or with its file. An included file inside a block counts only for that block."""
+    if depth > 16:
+        raise Odd("files that include each other")
+    for word, value in files[name]:
+        if word == "match":
+            words = value.lower().replace("=", " ").split()
+            names = [one for one in words if one in ("all", "invalid-user")] if words[0] in ("all", "invalid-user") else words[::2]
+            block = {"line": f"Match {value}", "by_name": set(names) <= {"user", "group", "all", "invalid-user"}, "settings": []}
+            blocks.append(block)
+        elif word == "include":
+            for pattern in value.split():
+                for inner in _included(pattern, files):
+                    _walk(inner, files, block, blocks, depth + 1)
+        elif block:
+            block["settings"].append([word, value])
+
+
+def _included(pattern: str, files: dict) -> list[str]:
+    path = pattern if pattern.startswith("/") else f"/etc/ssh/{pattern}"
+    folder, _, last = path.rpartition("/")
+    if path == POLICY:
+        return []
+    if not (folder + "/").startswith("/etc/ssh/") or "ssh_config.d" in folder.replace("sshd_config.d", "").split("/") or ".." in path or not (last.endswith(".conf") or last == "sshd_config") or last.startswith("ssh_config"):
+        raise Odd("sshd also reads files that were not looked at (Include)")
+    return sorted(name for name in files if name.count("/") == path.count("/") and fnmatch.fnmatchcase(name, path))
 
 
 def read_files(raw: str) -> list[dict]:
@@ -249,23 +288,61 @@ def _passwords(row) -> bool:
     return any(way in (["any"], ["password"], ["keyboard-interactive"], ["keyboard-interactive:pam"]) for way in ways)
 
 
-def _by_user_only(see) -> bool:
-    """Whether every Match line looks at the name of the user alone. Whether one fits an address, nobody can say from here."""
-    return all(re.fullmatch(r"\s*match\s+(user|group)\s+[^\s]+\s*", row["line"], re.I) for row in see.all("matches"))
+def _methods(text: str) -> bool:
+    return any(way in ("any", "password", "keyboard-interactive", "keyboard-interactive:pam") for way in text.split())
+
+
+LOGIN = {"passwordauthentication", "kbdinteractiveauthentication", "challengeresponseauthentication", "authenticationmethods"}
+# What sshd does by itself or what is no matter of access. Everything else in a Match block is about who gets in.
+ASIDE = {"maxauthtries", "maxsessions", "banner", "loglevel", "logverbose", "clientaliveinterval", "clientalivecountmax", "ipqos", "rekeylimit", "unusedconnectiontimeout", "channeltimeout",
+         "allowtcpforwarding", "x11forwarding", "x11displayoffset", "x11maxdisplays", "x11uselocalhost", "allowagentforwarding", "permittunnel", "gatewayports", "allowstreamlocalforwarding", "disableforwarding", "permitopen", "permitlisten", "acceptenv", "streamlocalbindmask"}
+ROOT_MAY = ("no", "forced-commands-only", "prohibit-password", "without-password", "yes")
+
+
+def _change(word: str, value: str, general) -> str:
+    """What one setting of a Match block does to the general rule: `less`, `more`, or `?` when nobody can say from here."""
+    value, now = value.lower(), general.maybe(word)
+    now = now.lower() if isinstance(now, str) else now
+    if value == now or word.startswith("deny") or word in ("refuseconnection", "maxauthtries", "maxsessions", "banner", "loglevel", "logverbose", "clientaliveinterval", "clientalivecountmax", "ipqos", "rekeylimit", "unusedconnectiontimeout", "channeltimeout"):
+        return "less"
+    if word == "permitrootlogin" and value in ROOT_MAY and now in ROOT_MAY:
+        return "more" if ROOT_MAY.index(value) > ROOT_MAY.index(now) else "less"
+    if word == "authenticationmethods":
+        return "more" if _methods(value) and not _methods(now or "any") else "less" if (now or "any") == "any" else "?"
+    if word in ("allowusers", "allowgroups"):       # a list in a block takes the place of the general one (tried)
+        return "?" if general.maybe(f"all.{word}") else "less"
+    if word in ("forcecommand", "chrootdirectory"):
+        return "less" if value != "none" else "?"
+    if word == "disableforwarding":
+        return "less" if value == "yes" else "?"
+    if value == "no" and word not in ("strictmodes", "exposeauthinfo", "usepam"):
+        return "less"
+    return "more" if value == "yes" and word in LOGIN | {"permitemptypasswords", "hostbasedauthentication"} else "?"
+
+
+def _looser(blocks, general, words: set[str]) -> list:
+    """The blocks that may allow more than the general rule in one of these settings."""
+    return [block for block in blocks if any(word in words and _change(word, value, general) != "less" for word, value in block["settings"])]
+
+
+def _about_people(see) -> list:
+    """The blocks that have a say in who signs in."""
+    return [block for block in see.all("matches") if any(word not in ASIDE for word, _ in block["settings"])]
 
 
 def fact_ssh_rule(row, see) -> dict | None:
-    """The general rule. With Match lines it does not hold for everybody, so each account is asked for by its name."""
-    here = see.one("target")["name"]
-    if see.all("matches"):
-        if _by_user_only(see) and _own_only(see):
+    """The general rule. With a Match block it does not hold for everybody, so each account is asked for by its name."""
+    here, blocks = see.one("target")["name"], _about_people(see)
+    if blocks:
+        if all(block["by_name"] for block in blocks) and _own_only(see):
             return None
         return {"host": here, "gap": "sshd has rules for some addresses or people (Match), which were not followed to their end"}
     return {"host": here, "password": _passwords(row), "key": row["pubkeyauthentication"] == "yes", "root": row["permitrootlogin"], **_lists(row)}
 
 
 def fact_ssh_rule_user(row, see) -> dict | None:
-    if not see.all("matches") or not _by_user_only(see):
+    blocks = _about_people(see)
+    if not blocks or not all(block["by_name"] for block in blocks):
         return None
     name, lists = row["asked_for.name"], _lists(row)
     if lists["allow_users"] is not None and not any(fnmatch.fnmatchcase(name, p) for p in lists["allow_users"]):
@@ -280,6 +357,8 @@ def fact_key_login(row, see) -> dict:
     for other in ("authorizedkeyscommand", "trustedusercakeys"):
         if (sshd.maybe(other) or "none") != "none":
             raise NotProved(f"sshd also takes keys from elsewhere ({other}), and that was not read")
+    if any(word.startswith("authorized") or word == "trustedusercakeys" for block in see.all("matches") for word, _ in block["settings"]):
+        raise NotProved("sshd looks for the keys of some people in another place (Match), and that was not read")
     return {"host": see.one("target")["name"], "account": row["asked_for.name"], "fingerprint": row["fingerprint"], "only_from": row["only_from"].split(",") if row.maybe("only_from") else None,
             "only_command": row.maybe("only_command")}
 
@@ -491,28 +570,55 @@ def lnx_no_password(row, see) -> Judged:
     return Judged(word != "NP", {"NP": "no password", "P": "a password", "PS": "a password"}.get(word, "locked"))
 
 
+def _for_everybody(row, see, words: set[str], bad, what: str, good: str) -> Judged:
+    """The general rule is good. Is it good for each account too? Match blocks can give some of them more."""
+    found = [one["asked_for.name"] for one in see.some("sshd_user") if bad(one)]
+    if found:
+        return Judged(False, f"{what} for {some(found)} (Match)")
+    blocks = _looser(see.all("matches"), row, words)
+    if any(not block["by_name"] for block in blocks):
+        raise NotProved(f"the general rule is good, but \"{blocks[0]['line'][:100]}\" may allow more for some addresses")
+    if blocks:
+        see.all("sshd_user")
+        if not _own_only(see):
+            raise NotProved("the general rule is good, but there are rules for some people (Match), and nobody asked about the accounts of the directory")
+    return Judged(True, good)
+
+
 def lnx_ssh_root_password(row, see) -> Judged:
-    root = row["permitrootlogin"]
-    if root not in ("yes", "no", "without-password", "prohibit-password", "forced-commands-only"):
+    if row["permitrootlogin"] not in ROOT_MAY:
         raise NotProved("a setting that we do not know")
-    good = root != "yes" or not _passwords(row)
-    if good and see.all("matches"):
-        raise NotProved("the general rule is good, but there are rules for some people or addresses (Match)")
-    return Judged(good, f"PermitRootLogin {root}")
+    bad = lambda one: one["permitrootlogin"] == "yes" and _passwords(one)  # noqa: E731
+    if bad(row):
+        return Judged(False, "PermitRootLogin yes")
+    return _for_everybody(row, see, LOGIN | {"permitrootlogin"}, lambda one: one["asked_for.name"] == "root" and bad(one), "a password is enough", f"PermitRootLogin {row['permitrootlogin']}")
 
 
 def lnx_ssh_match(row, see) -> Judged:
-    see.one("sshd")
-    return Judged(bool(re.fullmatch(r"\s*match\s+(user|group)\s+\S+\s*", row["line"], re.I)), row["line"].strip())
+    """Blocks for people are followed: every account was asked for by its name, and the other checks judge the answers."""
+    general = see.one("sshd")
+    if row["by_name"]:
+        return Judged(True, row["line"])
+    changes = {(word, value): _change(word, value, general) for word, value in row["settings"]}
+    more = [f"{word} {value}" for (word, value), change in changes.items() if change == "more"]
+    if more:
+        return Judged(False, f"{row['line']}: {', '.join(more)}")
+    if "?" in changes.values():
+        raise NotProved(f"does {', '.join(word for (word, _), change in changes.items() if change == '?')} in this block allow more than the general rule?")
+    return Judged(True, f"{row['line']}: it only takes away")
 
 
 def lnx_ssh_empty_password(row, see) -> Judged:
-    return Judged(row["permitemptypasswords"] == "no", f"PermitEmptyPasswords {row['permitemptypasswords']}")
+    text = f"PermitEmptyPasswords {row['permitemptypasswords']}"
+    if row["permitemptypasswords"] != "no":
+        return Judged(False, text)
+    return _for_everybody(row, see, {"permitemptypasswords"}, lambda one: one["permitemptypasswords"] != "no", "PermitEmptyPasswords yes", text)
 
 
 def lnx_ssh_password(row, see) -> Judged:
-    good = not _passwords(row)
-    return Judged(good, "a key or a second factor is needed" if good else "a password is enough")
+    if _passwords(row):
+        return Judged(False, "a password is enough")
+    return _for_everybody(row, see, LOGIN, _passwords, "a password is enough", "a key or a second factor is needed")
 
 
 def _concerns(row, see) -> bool:
