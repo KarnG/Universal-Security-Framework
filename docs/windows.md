@@ -2,7 +2,7 @@
 
 This program does not sign in to Windows. The administrator of the computer runs one script there, and you judge the file that it writes.
 
-1. Copy `scripts/windows-evidence.ps1` to the computer and read it. It has about 250 lines and says at the top what it reads, what it never reads and what it writes.
+1. Copy `scripts/windows-evidence.ps1` to the computer and read it. It has about 260 lines and says at the top what it reads, what it never reads and what it writes.
 2. Open PowerShell **as administrator** and run it. Name the folders with the important data:
 
    ```

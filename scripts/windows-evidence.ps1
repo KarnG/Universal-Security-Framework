@@ -66,8 +66,17 @@ function Program-Of([string] $Line) {
     if ($text -match '^"([^"]+)"') { return @{ path = $Matches[1]; quoted = $true } }
     if ($text -match '^([^"]+?\.exe)(\s|$)' -and $Matches[1] -notmatch '\s[-/]|=') { return @{ path = $Matches[1]; quoted = $false } }
     if ($text -match '^\S+$') { return @{ path = $text; quoted = $false } }
+    # Windows itself tries the line up to each space until a file is there. So does this, and it writes down only the name of a file that exists
+    if ($text -notmatch '^[\\/]{2}|"') {
+        for ($at = $text.IndexOf(' '); $at -gt 0; $at = if ($at -lt $text.Length) { $text.IndexOf(' ', $at + 1) } else { -1 }) {
+            foreach ($try in $text.Substring(0, $at), ($text.Substring(0, $at) + '.exe')) { if (Is-File $try) { return @{ path = $try; quoted = $false } } }
+        }
+        foreach ($try in $text, ($text + '.exe')) { if (Is-File $try) { return @{ path = $try; quoted = $false } } }
+    }
     @{ path = $null; quoted = $null }
 }
+
+function Is-File([string] $Path) { try { Test-Path -LiteralPath $Path -PathType Leaf } catch { $false } }
 
 # A path on another computer is not opened, because this script stays on this one
 function Rights-Of([string] $Path) {
@@ -216,6 +225,10 @@ Answer 'programs' -Admin {
     $paths | Where-Object { $_ -like '*\*' } | Sort-Object -Unique | ForEach-Object {
         [ordered]@{ path = $_; file = Rights-Of $_; folder = Rights-Of ($_ -replace '\\[^\\]*$', '\') }
     }
+    # Those of which nobody knows the program are named, so that they do not look as if they were judged
+    $unclear = @{ failed = 'it is not clear which program it starts' }
+    $names = @(Services-Here | Where-Object { -not $_.path } | ForEach-Object { 'service ' + $_.name }) + @(Tasks-Here | Where-Object { @($_.programs | Where-Object { -not $_ }).Count } | ForEach-Object { 'task ' + $_.name })
+    $names | ForEach-Object { [ordered]@{ path = $_; file = $unclear; folder = $unclear } }
 }
 
 Answer 'listening' {

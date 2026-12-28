@@ -94,7 +94,7 @@ def test_what_the_script_writes_is_what_the_checks_read(tmp_path):
     answers = {name: {"state": "ok", "code": 0, "bodies": [row["out"]], "why": ""} for name, row in wrote["answers"].items()}
     result = Bench(WINDOWS, FUNCTIONS, cases.target_of(WINDOWS), answers).judge()
     bad = {name for name, check in result["checks"].items() if any(good is False for _, good, _, _ in check["opinions"])}
-    assert bad == {"WIN-AUTO-LOGON"}, bad       # the stand-in keeps a password in the registry
+    assert bad == {"WIN-AUTO-LOGON", "WIN-UNQUOTED"}, bad       # the stand-in keeps a password in the registry, and two services have spaces and no quotation marks
     assert not {row[1].get("gap") for row in result["facts"] if row[0] == "share"} - {None}
     far = [row for row in json.loads(wrote["answers"]["programs"]["out"]) if row["path"].startswith("\\\\")]
     assert [row["file"] for row in far] == [{"failed": "it lies on another computer"}] and any("sddl" in why for _, _, _, why in result["checks"]["WIN-PROGRAM-WRITABLE"]["opinions"])
@@ -107,6 +107,25 @@ def test_the_script_never_writes_a_password_or_an_argument(tmp_path):
         assert word not in json.dumps(wrote) + said
     services = {row["name"]: row["path"] for row in json.loads(wrote["answers"]["services"]["out"])}
     assert services["InvoiceSync"].endswith("sync.exe") and services["Odd"] is None
+
+
+@needs_powershell
+def test_a_dash_in_a_folder_hides_no_program(tmp_path):
+    """The line is tried up to each space, as Windows does it. What stays unclear is named and is a question, never left out."""
+    wrote, _ = collect(tmp_path, "healthy")
+    services = {row["name"]: row for row in json.loads(wrote["answers"]["services"]["out"])}
+    assert services["Dash"]["path"] == r"C:\Program Files\Acme - Sync\svc.exe" and services["Dash"]["quoted"] is False
+    assert services["Dash2"]["path"] == r"C:\Tools\old - 2\run.exe"
+    programs = {row["path"]: row for row in json.loads(wrote["answers"]["programs"]["out"])}
+    assert {services["Dash"]["path"], services["Dash2"]["path"], "service Odd"} <= set(programs) and "failed" in programs["service Odd"]["file"]
+
+
+def test_a_service_whose_program_nobody_knows_is_a_question():
+    texts = dict(WINDOWS.cases["healthy"])
+    rows = json.loads(texts["programs"])
+    texts["programs"] = json.dumps([*rows, {"path": "service Odd", "file": {"failed": "it is not clear"}, "folder": {"failed": "it is not clear"}}])
+    answers = cases.answers_of(WINDOWS, FUNCTIONS, texts)
+    assert cases.verdict(WINDOWS, FUNCTIONS, "WIN-PROGRAM-WRITABLE", answers) == "not proved"
 
 
 @needs_powershell
@@ -133,7 +152,7 @@ def test_the_file_goes_through_a_whole_run(tmp_path):
     run = engine.Run(Config(tmp_path, {"fs1": target}, (), {}, ()), AuditLog(tmp_path / "log", Signer(Ed25519PrivateKey.generate())), {"windows": WINDOWS})
     result = run.go([target])
     part = result["targets"][0]["parts"][0]
-    assert part["state"] == "assessed" and [(f["check"], f["sure"]) for f in result["findings"]] == [("WIN-AUTO-LOGON", "to confirm")], part
+    assert part["state"] == "assessed" and [(f["check"], f["sure"]) for f in result["findings"]] == [("WIN-AUTO-LOGON", "to confirm"), *[("WIN-UNQUOTED", "to confirm")] * 2], part
     assert result["counts"]["pass"] == 0
 
 

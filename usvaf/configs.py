@@ -13,7 +13,7 @@ from typing import NamedTuple
 from .readers import Odd
 
 MOST_LINES, MOST_LETTERS, DEEPEST = 2_000_000, 4_000, 60
-_LEADS = re.compile(r"(?i)([a-z0-9-]*(password|passwd|passphrase|secret|pwd|psk|ppk|pre-shared|key-string|keystring|phash|token|auth-pass|passcode)|key|pre-shared-key|authentication-key|privacy-key|shared-key|private-key|wpa-key|"
+_LEADS = re.compile(r"(?i)([a-z0-9-]*(password|passwd|passphrase|secret|pwd|psk|ppk|pre-shared|key-string|keystring|phash|token|auth-pass|passcode)|key|server-key|pre-shared-key|authentication-key|privacy-key|shared-key|private-key|wpa-key|"
                     r"authkey|pass|community|community-name|ascii-text|hexadecimal|string|value|text|md5|sha|sha-?\d+|des|3des|aes|aes-?\d+|priv|auth|enc)")
 _KINDS = re.compile(r"(?i)(enc|ascii-text|ascii|hex|hexadecimal|encrypted|clear|cleartext|unencrypted|sha512|sha256|sha-?1?|scrypt|md5|des|3des|aes|set-key|local|remote|level|\d{1,3})")
 _HASH = re.compile(r"\$[0-9A-Za-z-]{1,14}\$")
@@ -134,6 +134,20 @@ def hits(lines: Iterable[Line], pattern: str) -> Iterator[tuple[re.Match, Line]]
 
 def first(lines: Iterable[Line], pattern: str) -> re.Match | None:
     return next((found for found, _ in hits(lines, pattern)), None)
+
+
+SERVER_KEY = re.compile(r"(?:^|\s)(?:server-)?key(?: (\d{1,2}))? hidden:\S+(?:\s|$)")
+
+
+def server_keys(top: list[Line]) -> list[dict]:
+    """IOS and NX-OS: one row for each key that the device shares with a TACACS+ or RADIUS server. `form` is the number in front of it, 0 when there is none.
+    None: the line has a key in a way that is not known."""
+    lines = [(re.sub(r" (?:auth-port|acct-port|key|timeout|single-connection|vrf|port)\b.*", "", line.text), line.text) for _, line in hits(top, r"(?:tacacs|radius)-server (?:.+ )?key .+")]
+    for found, at in hits(top, r"(tacacs server \S+|radius server \S+|aaa group server (?:tacacs\+|radius) \S+|aaa server radius dynamic-author)"):
+        for line in at.below:
+            if re.match(r"(key|server-key|server-private|client) ", line.text) and re.search(r"(^|\s)(server-)?key\s", line.text):
+                lines.append((" ".join([found[1], *line.text.split()[1:2]]) if line.text.startswith(("server-private", "client")) else found[1], line.text))
+    return [{"kind": "key", "name": name, "form": (kept[1] or "0") if (kept := SERVER_KEY.search(text)) else None} for name, text in lines]
 
 
 def switch(lines: Iterable[Line], command: str) -> bool | None:

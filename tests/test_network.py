@@ -271,6 +271,23 @@ def test_panos_does_not_take_a_zone_that_it_can_not_place_for_an_inner_one(zone,
     assert verdict("panos", "PAN-OPEN-INSIDE", (head + at + tail).replace("<zone>", f"<zone>{cable}", 1)) == want
 
 
+@pytest.mark.parametrize("line,name,form", [
+    ("tacacs-server key 7 0822", "tacacs-server", "7"), ("radius-server host 10.0.0.1 auth-port 1812 acct-port 1813 key 7 0822", "radius-server host 10.0.0.1", "7"), ("tacacs-server host 10.0.0.2 single-connection key word", "tacacs-server host 10.0.0.2", "0"),
+    ("tacacs server ISE\n address ipv4 10.0.0.2\n key 7 0822", "tacacs server ISE", "7"), ("radius server R\n key 6 Abc", "radius server R", "6"),
+    ("aaa group server radius G\n server-private 10.0.0.3 auth-port 1812 key 7 0822", "aaa group server radius G 10.0.0.3", "7"), ("aaa server radius dynamic-author\n client 10.0.0.4 server-key 7 0822", "aaa server radius dynamic-author 10.0.0.4", "7"),
+])
+def test_keys_of_sign_in_servers_are_found_wherever_they_stand(line, name, form):
+    from usvaf.configs import indented, server_keys
+
+    assert server_keys(indented(line.split("\n"))) == [{"kind": "key", "name": name, "form": form}]
+
+
+def test_a_server_without_a_key_has_none():
+    from usvaf.configs import indented, server_keys
+
+    assert server_keys(indented(["tacacs server T", " address ipv4 10.0.0.2", " timeout 5", "aaa group server radius G", " server name R", "tacacs-server timeout 5"])) == []
+
+
 def test_two_vdoms_may_use_one_name_for_a_zone():
     text = _forti(ZONE.format('"wan1"'), 'config vdom\n    edit "guests"\n        config system zone\n            edit "untrust"\n                set interface "internal"\n            next\n        end\n    next\nend\n', start="untrust")
     assert verdict("fortios", "FG-OPEN-INSIDE", text) == "fail"
