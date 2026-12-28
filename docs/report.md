@@ -3,7 +3,7 @@
 Each run writes a folder in `~/.usvaf/results`: `report.html` to read, `result.json` for programs, and for each Linux server `known-holes-NAME.csv` with every known hole of its packages.
 `usvaf report` shows the last result again, `usvaf report RUN` an older one. RUN is the name of its folder.
 
-`usvaf report --since` says what changed since the run before.
+`usvaf report --since` says what changed since the last run of the same systems.
 
 A report names people, computers and open doors. Treat it like a master key: do not mail it around.
 
@@ -18,13 +18,15 @@ A report names people, computers and open doors. Treat it like a master key: do 
 ## The headline
 
 ```text
-1 person who should not can reach the project files. 3 of 14 kinds of ways were asked. Not asked: smb, snapshot, copy, backup, ...
+1 person who should not can reach the project files, and 8 more perhaps: Can somebody connect an own computer and get an address in 192.0.2.0/24? An NFS export trusts every computer with such an address. Answer it with: usvaf data answer 3fa1c2d4 yes (or no) --by "YOUR NAME". Not counted: 2 locked accounts that could too, if somebody gives them a password or key. 3 of 14 kinds of ways were asked. Not asked: smb, snapshot, copy, backup, ...
 ```
 
 | It begins with | It means |
 |---|---|
 | "2 people who should not can reach ..." | proven, with each step and the answer behind it |
-| "Nobody is proven to reach ..., but for 2 people an answer is missing" | perhaps. The page lists the missing answers, the most useful first |
+| "..., and 8 more perhaps: ..." | for these people one answer is missing. The question that settles most stands there, the page lists the others. When a person has to answer it, the line says how |
+| "Nobody is proven to reach ..., but 2 people perhaps: ..." | the same, and nobody is proven |
+| "Not counted: 2 locked accounts ..." | their password is locked, they have no key, and the server asks no other service at a sign-in. So nobody can sign in with them today. A new password or key would change that |
 | "No way found to ..." | nothing was found in the kinds of ways that were asked. It is no promise about the others |
 | "Nobody knows yet who can reach ..." | the folder itself was not read in this run. Scan its system, with a login |
 
@@ -32,6 +34,11 @@ There are fourteen kinds of ways, such as NFS, sudo and keys, backup, batch jobs
 
 "Who should not" is everybody who is not under `--may` in `usvaf data add`. So a forgotten name on your list looks like an intruder. Correct the list in `~/.usvaf/data.yaml`.
 Administrators whom you name there under `administrators` are listed apart. Even the scan account can turn up, when a folder is open to every account.
+
+Whether an account can sign in is read from `passwd -S`, the lists of keys, the settings of the SSH server, and from PAM. Where one of these could not be read, or where a directory, Kerberos, certificates
+or an unknown PAM module may let somebody in, the account stays under "perhaps".
+
+What you answered with `usvaf data answer` stands under "answered by", with the name and the date. After a year the question is open again.
 
 ## The four verdicts
 
@@ -71,7 +78,7 @@ usvaf report --since
 usvaf report --since 20261225-190616-a396
 ```
 
-The first line compares the last run with the one before it, the second one with a run that you name. `usvaf report RUN --since OLDER` compares two older ones. It writes a page `since-OLDER.html` beside the report. With `--json` it prints the same for programs.
+The first line compares each system with the last run that had it, at the same depth and with the same products if there is one. The second one compares with a run that you name. `usvaf report RUN --since OLDER` compares two older ones. It writes a page `since-OLDER.html` beside the report. With `--json` it prints the same for programs.
 
 ```text
 Compared with the run 20261225-200217-9ee2: 0 new, 1 repaired, 0 still there, 0 unclear.
@@ -194,7 +201,8 @@ For PCI DSS these are 240 of 280 numbers. `--json` gives the table to programs, 
 | `findings[].accepted` | null, or by whom, why and until when. `over` is true when that time has passed |
 | `findings[].imported` | which other scanners said it too |
 | `counts` | how many checks had which verdict |
-| `reach.data[]` | for each data set `verdict` (`open`, `possible`, `none found`), `people`, `possible`, `administrators`, `allowed` (people on your list who get in), `ways`, `kinds`, `unread` |
+| `reach.data[]` | for each data set `verdict` (`open`, `possible`, `none found`), `people`, `possible`, `administrators`, `allowed` (people on your list who get in), `ways`, `kinds`, `unread`. `if_given`: locked accounts that could, with a new password or key. `questions`: what is missing, with the `key` for `usvaf data answer` |
+| `reach.answered` | what the owner answered, by whom and when. `counts` is false after a year |
 | `log` | number and digest of the last entry in the log |
 
 The program is young, so a field can still change. `usvaf` in the result is the release that wrote it.

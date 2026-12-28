@@ -40,6 +40,7 @@ class Offer:
     numbers: Gate | None = None      # who passes when the account may carry any user number
     also: tuple[str, ...] = ()       # what somebody needs besides
     mine: bool = False               # only for the own account, a borrowed one gives nothing here
+    own: str = ""                    # the realm whose password opens it: whoever comes as themselves needs one that is not locked
     second: Gate | None = None       # stops borrowed passwords: a second factor, or nobody knows whether there is one
 
 
@@ -140,8 +141,20 @@ class Joiner:
             rules = tuple(self.logins.rules[host][:1])
             self.step((EVERYBODY, *self._join(needed)), state, "", f"signs in on {host}" + self._after(needed), rules, (joined(self.logins.gate(host, "self"), needed),))
             for gate, scheduler, row in self.jobs.get(host, ()):
-                self.step((EVERYBODY, *self._join(needed)), state, "job", f"runs a job on {host} through {row['queue']} of {scheduler}", (row,), (joined(gate, needed),))
+                self.step((EVERYBODY, *self._join(needed)), state, "job", f"runs a job on {host} through {row['queue']} of {scheduler}", (row,), (joined(gate, needed), *self._submits(scheduler, host, needed)))
         return state
+
+    def _submits(self, scheduler: str, host: str, groups: frozenset[Group]) -> tuple[Gate, ...]:
+        """Who hands in a job: whoever has a password, or a key for one of the computers of the batch system."""
+        if not self.logins.locked:
+            return ()
+        key = f"{scheduler}|{host}", "submits"
+        if key not in self._signs:
+            self._signs[key] = one_of([(self.logins.knows(f"host:{host}"),), *((self.logins.gate(h, "self"),) for h in sorted(self.cluster[scheduler]))])
+        return (joined(self._signs[key], groups),)
+
+    def _knows(self, realm: str) -> tuple[Gate, ...]:
+        return (self.logins.knows(realm),) if realm and self.logins.locked else ()
 
     @staticmethod
     def _after(groups: frozenset[Group]) -> str:
@@ -153,7 +166,7 @@ class Joiner:
         if (state, groups) not in self._made:
             self._made.add((state, groups))
             for host, gate in window.hosts.items():
-                self.step((self.on(host, groups),), state, "nfs", "", (), (gate,))
+                self.step((self.on(host, groups),), state, "nfs", "", (), (gate, *(self._knows(f"host:{host}") if window.ticket else ())))
         return state
 
     # ---- taking offers ----
@@ -193,11 +206,11 @@ class Joiner:
         hosts = window.hosts if window else [offer.where] if offer.where else []
         for groups in self._look(hosts, offer.gates):
             state = self.seen(window, groups) if window else self.on(offer.where, groups) if offer.where else EVERYBODY
-            gates = tuple(joined(g, groups) for g in offer.gates)
+            gates = (*(joined(g, groups) for g in offer.gates), *self._knows(offer.own))
             needs = (state, *self._join(groups), *offer.also)
             self.step(needs, offer.gives, offer.way, offer.text + self._after(groups), offer.facts, gates)
             if offer.numbers and "number:own" in self.numbered:
-                self.step((*needs, "number:own"), offer.gives, "account_change", f"{offer.text} with a changed number", offer.facts, (joined(offer.numbers, groups),))
+                self.step((*needs, "number:own"), offer.gives, "account_change", f"{offer.text} with a changed number", offer.facts, (joined(offer.numbers, groups), *self._knows(offer.own)))
 
     def _places(self, hat: Hat) -> list[str]:
         if hat.how == "session":

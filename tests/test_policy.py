@@ -144,3 +144,55 @@ def test_a_switch_of_the_tests_is_no_switch_of_the_owner(home):
     """`_practice` sends signed requests to another address. Only a test may do that."""
     with pytest.raises(UsvafError, match="tests"):
         home(TARGETS.replace("at: 192.0.2.10}", "at: 192.0.2.10, options: {_practice: 'http://192.0.2.7'}}"))
+
+
+# ---- the approvals while a run goes on
+
+
+def test_an_approval_that_is_ended_or_taken_out_counts_at_once(home):
+    c = home()
+    target = c.targets["web1"]
+    approval = policy.permit(c, target, "login", "standard", NOW)
+    assert policy.current(c) is c.approvals
+    home(TARGETS, APPROVAL.replace("until: 2027-02-01", "until: 2026-12-02"))
+    with pytest.raises(Denied, match="ended on 2026-12-02.*usvaf approve web1"):
+        policy.permit(c, target, "login", "standard", NOW)
+    assert not policy.holds(c, approval)
+    home(TARGETS, APPROVAL.replace("web1, ", ""))
+    with pytest.raises(Denied, match="nobody has allowed anything"):
+        policy.permit(c, target, "login", "standard", NOW)
+    home()
+    assert policy.permit(c, target, "login", "standard", NOW) == approval
+
+
+@pytest.mark.parametrize("text,said", [("approvals: [", "cannot be read any more"), ("approvals:\n  - {id: a1}\n", "is missing"), (None, "nobody has allowed")])
+def test_approvals_that_nobody_can_read_allow_nothing(home, text, said):
+    c, file = home(), home.place / "approvals.yaml"
+    file.unlink() if text is None else file.write_text(text)
+    with pytest.raises(Denied, match=said):
+        policy.permit(c, c.targets["web1"], "login", "standard", NOW)
+
+
+def test_an_address_in_the_dress_of_ipv6_is_the_same_address(home):
+    assert home(TARGETS.replace("192.0.2.10", "'::ffff:192.0.2.10'")).targets["web1"].at == "192.0.2.10"
+
+
+def test_a_refused_address_names_both_commands(home):
+    c = home(TARGETS.replace("192.0.2.10", "127.0.0.9"))
+    with pytest.raises(Denied, match="usvaf approve --end a1, then usvaf approve web1 --network 127.0.0.0/24"):
+        policy.address_of(c.targets["web1"], c.approvals[0])
+    many = home(TARGETS.replace("192.0.2.10", "127.0.0.9"), APPROVAL, "{id: h1, by: Owner, from: 2026-12-01, until: 2027-02-01, targets: [web1], may: [homes], areas: [/home]}").approvals
+    with pytest.raises(Denied, match="usvaf homes approve web1 --area /home --network 127.0.0.0/24"):
+        policy.address_of(c.targets["web1"], many[1])
+
+
+@pytest.mark.parametrize("answers,ok", [
+    ("[{question: 'Is it so?', answer: false, by: Ana Example, on: 2026-12-20}]", True), ("[{question: 'Is it so?', answer: maybe, by: Ana Example, on: 2026-12-20}]", False),
+    ("[{question: 'Is it so?', answer: false, on: 2026-12-20}]", False), ("[{question: 'Is it so?', answer: false, by: Ana Example, on: 2099-12-20}]", False),
+    ("[{question: 'Is it so?', answer: false, by: A, on: 2026-12-20}, {question: 'Is it so?', answer: true, by: B, on: 2026-12-21}]", False)])
+def test_an_answer_of_the_owner_has_a_name_and_a_date(home, answers, ok):
+    if ok:
+        assert home(data=f"answers: {answers}\n").data["answers"][0]["answer"] is False
+    else:
+        with pytest.raises(UsvafError):
+            home(data=f"answers: {answers}\n")

@@ -4,6 +4,7 @@ The servers here are small stand-ins on 127.24.0.x. The real programs that this 
 
 import argparse
 import contextlib
+import dataclasses
 import datetime as dt
 import json
 import os
@@ -98,7 +99,7 @@ def test_only_an_approval_that_says_it_for_this_very_system(place, sent):
     with pytest.raises(Denied, match="nobody has allowed anything on other"):
         passwords.allowed(settings, settings.targets["other"], True)
     place.at += dt.timedelta(days=60)
-    with pytest.raises(Denied, match="not valid now"):
+    with pytest.raises(Denied, match="ended on"):
         passwords.allowed(settings, settings.targets["box"], True)
 
 
@@ -129,7 +130,7 @@ def test_a_run_is_unattended_unless_somebody_says_otherwise():
     assert engine.Run.__init__.__kwdefaults__["attended"] is False
 
 
-@pytest.mark.parametrize("what,why", [("stop", "everything is stopped"), ("end", "not valid now")])
+@pytest.mark.parametrize("what,why", [("stop", "everything is stopped"), ("end", "ended on")])
 def test_a_stop_and_the_end_of_the_approval_count_between_two_tries(place, sent, what, why):
     settings = place.settings()
 
@@ -435,6 +436,41 @@ def test_redfish_signs_in_and_out_and_does_nothing_else(server):
     assert go("Dell iDRAC", port) == ("accepted", "")
     assert [(m, p) for m, p, *_ in got] == [("GET", "/redfish/v1/"), ("POST", "/redfish/v1/SessionService/Sessions"), ("DELETE", place)]
     assert go("Dell iDRAC", port, "other") == ("refused", "")
+
+
+def test_what_is_sent_is_told_before(server):
+    """The list of `usvaf admin questions` against what really arrived."""
+    assert set(ways.SENDS) == set(ways.WAYS)
+    port, got = server(lambda method, path, headers, _: (200, [], b'"login":"admin"') if "Authorization" in headers else (401, [], b""))
+    go("Grafana", port)
+    way = next(p for p in passwords.published() if p.name == "Grafana").ways[0]
+    assert [line.partition(",")[0] for line in passwords.sends(way)] == [f"{m} {p}" for m, p, *_ in got] == ["GET /api/user"] * 2
+    port, got = server(lambda method, *_: (200, [], b'{"RedfishVersion": "1.1"}') if method == "GET" else (401, [], b""))
+    go("OpenBMC", port)
+    assert all(any(line.startswith(f"{m} {p}") for line in ways.SENDS["redfish"]) for m, p, *_ in got)
+
+
+def test_one_address_is_one_address_however_it_is_written(place, sent):
+    settings, log = place.settings(), place.log()
+    ledger = passwords.Ledger(log, "r1")
+    target, approval = settings.targets["box"], settings.approvals[0]
+    other = dataclasses.replace(target, name="twin")
+    for number in range(passwords.PER_TARGET):
+        assert ledger.take(target, HOST, approval, f"user{number}", SPOT, "x") == ""
+    assert "more are never made" in ledger.take(other, f"::ffff:{HOST}", approval, "root", SPOT, "x") and "more are never made" in ledger.take(other, "::ffff:7f18:28", approval, "root", SPOT, "x")
+    assert ledger.take(other, "127.24.0.41", approval, "root", SPOT, "x") == ""
+
+
+def test_an_approval_that_somebody_ends_stops_the_next_try(place, sent):
+    """`usvaf approve --end` runs in another terminal. The run holds the approvals from its beginning, so it has to look again."""
+    settings = place.settings()
+
+    def end(account, password):
+        place.settings(APPROVAL.replace("until: 2027-02-01", "until: 2026-12-25"))       # this is what --end does
+        return ways.Answer("refused")
+    sent.says = end
+    rows = look(place, settings)
+    assert len(sent) == 1 and "ended on" in rows[-1]["note"] + rows[0]["note"]
 
 
 def test_a_session_that_leads_elsewhere_is_not_followed(server):

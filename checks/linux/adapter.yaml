@@ -21,6 +21,9 @@ ask:
   accounts:  {ask: getent passwd, as: passwd}
   groups:    {ask: getent group, as: group}
   passwords: {ask: passwd -S -a, as: words, root: true}
+  password:  {ask: "passwd -S <user>", as: words, root: true, each: accounts, where: login, most: 300}      # Red Hat's passwd does not know -a
+  pam:       {ask: "grep -rhsE '^[[:space:]]*-?auth[[:space:]]' /etc/pam.d", as: lines}
+  company:   {ask: "find /etc -maxdepth 3 -path /etc/krb5.keytab -o -path '/etc/sssd/*.conf'", as: lines, root: true}
   sshd:      {ask: sshd -T, as: keys, root: true}
   # every line that is no comment: a Match block has to be read with its settings. The file holds no secrets
   matches:   {ask: "grep -RHEs --include=sshd_config '--include=*.conf' '--exclude=ssh_config*' --exclude-dir=ssh_config.d '^[[:space:]]*[^#[:space:]]' /etc/ssh", as: match_blocks, root: true}
@@ -38,11 +41,11 @@ ask:
 
 facts:
   host:           {each: name, from: [addresses, exports, lookup]}
-  account:        {each: accounts, from: [passwords, keys, keys2]}
+  account:        {each: accounts, from: [passwords, password, pam, company, keys, keys2]}
   group:          {each: groups}
   member:         {each: groups}
-  ssh_rule:       {each: sshd, from: [matches, lookup]}
-  ssh_rule.user:  {each: sshd_user, from: [matches]}
+  ssh_rule:       {each: sshd, from: [matches, lookup, company]}
+  ssh_rule.user:  {each: sshd_user, from: [matches, company]}
   key_login:      {each: keys, from: [sshd, matches]}
   key_login.two:  {each: keys2, from: [sshd, matches]}
   becomes:        {each: sudoers, from: [name, addresses, groups, accounts, lookup]}

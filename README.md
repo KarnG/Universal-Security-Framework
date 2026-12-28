@@ -27,35 +27,35 @@ Linux, or Windows with WSL, and Python 3.10 or newer. As yourself, not as root:
 
 ## A first scan in ten minutes
 
-Your own computer comes first. It needs an SSH server (`sudo apt install openssh-server`). 127.23.0.1 is the computer itself.
-We do not take 127.0.0.1, because services that listen there alone are not open to others. Name a folder and a group of your own.
+Your own computer comes first. It needs an SSH server (`sudo apt install openssh-server`). 127.23.0.1 is the computer itself:
+127.0.0.1 would also show services that nobody else can reach. Name a folder and group of your own. A look without login: [open places](docs/open-places.md).
 
+    mkdir -p -m 700 ~/.ssh
     ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf
     usvaf target add this-computer 127.23.0.1 --class ubuntu --login check --root
     usvaf approve this-computer --network 127.23.0.1 --by "Ana Example" --reference TICKET-1
     usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub > make-account.sh
 
-Read `make-account.sh`, then run it: `sudo sh make-account.sh`. Its account can ask the listed questions and nothing else. Then:
+Read `make-account.sh`, then run it: `sudo sh make-account.sh`. Its account can ask the listed questions and nothing else. Then choose a passphrase of 12 characters or more. Each scan asks for it:
 
     usvaf credential add check --kind key --for this-computer --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
     usvaf data add projects --title "the project files" --place this-computer:/srv/projects --may group:project-a
     usvaf doctor
     usvaf scan
 
-`usvaf doctor` asks whether the key of the SSH server is the right one. If its lock does not work, it prints the repair.
+`usvaf doctor` asks whether the server's key is the right one. If its lock does not work, it prints the repair.
 
 ## What comes out
 
-From a practice server, shortened. A web page with all of it lies in `~/.usvaf/results`.
+From a practice server, shortened. The whole page lies in `~/.usvaf/results`.
 
 ```text
-1 person who should not can reach the project files. 3 of 14 kinds of ways were asked. Not asked: smb, snapshot, copy, backup, ...
-5 things to repair:
+1 person who should not can reach the project files. Not counted: 2 locked accounts that could too, if somebody gives them a password or key. 3 of 14 kinds of ways were asked. ...
+4 things to repair:
   high this-computer: root may sign in over SSH with a password, so it can be guessed from everywhere
   high this-computer: an account becomes root without typing a password, so its key or its open session is enough
   medium this-computer: security updates are not installed (7 times)
   medium this-computer: people sign in over SSH with a password alone, which can be guessed or caught (2 times)
-  medium this-computer: this web server shows a list of the files in its folder to everybody
 1 check could not be decided. The report says why.
 ```
 

@@ -7,13 +7,17 @@ It is off until the owner allows it for a target.
 
 ## Step by step
 
-    usvaf target add files-1 192.0.2.20 --class server
+    usvaf target add files-1 192.0.2.20 --class server      # not needed when files-1 is on the list already
     usvaf approve files-1 --network 192.0.2.0/24 --may services --may open-places --by "Your Name"
     usvaf scan files-1 --only services --only places
     usvaf homes open        # pay lists, appraisals and the like: where they are. Only the owner's key opens this
 
 The places of passwords are in the ordinary report, because somebody has to change those passwords. The places of private data
 are not: the report gives their number, and the list is sealed for the owner.
+
+**Signed or not.** Once you have a passphrase, the scan asks for it and signs this list. The first `usvaf credential add` or `usvaf homes approve` lets you choose one. A scan before that works too,
+but then `usvaf homes open` says that nobody signed the result: somebody who can write into your folder `~/.usvaf` could have written it.
+Add `--reference` to the approval when there is a ticket or a contract. It is shown beside the result.
 
 ## Where it looks
 

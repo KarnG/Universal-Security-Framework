@@ -82,6 +82,8 @@ def test_without_root_the_answer_is_not_a_pass(box):
 def test_nobody_signs_in_before_the_key_was_compared(box):
     code, said = box("scan", "--only", "linux")
     assert code == 4 and "NOT ASSESSED" in said and "No check was made" in said
+    code, said = box("scan", "--depth", "fast", "--only", "services", "--only", "linux")          # the look at the ports finds the server, so the address is right
+    assert code == 4 and "is not known yet" in said and "usvaf doctor" in said and "nothing answered" not in said and "stumbled" not in said
 
 
 def test_a_scan_account_without_its_script_is_no_empty_server(usvaf, tmp_path):
@@ -139,8 +141,8 @@ def test_an_approval_that_ended_stops_everything(box):
     which = re.search(r"\d{8}-1", box("approve", "--list")[1])[0]
     assert box("approve", "--end", which)[0] == 0
     code, said = box("scan", "box")
-    assert code == 4 and "NOT ASSESSED" in said
-    assert result(box)["targets"][0]["ports"] == []
+    assert code == 3 and "ended on" in said and "usvaf approve box" in said and "Nothing was asked." in said
+    assert "failed" not in said and not any((box.home / "results").glob("*"))         # no lines of work that never began
 
 
 def test_a_stop_that_would_stop_nothing_says_so(usvaf):
@@ -161,7 +163,8 @@ def test_the_stop_switch_ends_a_long_look_at_open_ports(box, tmp_path):
 
 def test_the_stop_switch(box):
     box("admin", "stop")
-    assert box("scan", "box")[0] == 4 and result(box)["targets"][0]["ports"] == []
+    code, said = box("scan", "box")
+    assert code == 3 and "everything is stopped" in said and "usvaf admin go" in said and not any((box.home / "results").glob("*"))
     box("admin", "go")
 
 

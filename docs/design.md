@@ -148,6 +148,10 @@ A set is a folder `sets/NAME` with `set.yaml` (`title`, `says`, `class`: a list)
 The tables and their fields are in `usvaf/reach/facts.yaml`. A row that could not be read completely carries
 `gap: "why"`. Which of the fourteen kinds of ways were asked is a table too (`asked`), so silence shows itself.
 
+- `account.password` (yes, no, unknown) says whether a password opens an account, and `ssh_rule.elsewhere` names ways to sign in that are written down in another place. "No" needs an answer to every one
+  of these questions. A person whose accounts all say no, and who has no key, is not under "can reach": the walk is made once more as if somebody gave them a password, and the difference is `if_given`.
+- `answers` in `data.yaml` settles a question that no system can answer. It holds the exact words of the question, true or false, who said it and when. It counts for 366 days.
+- `usvaf/asking/sent.yaml` is the list of what the probes of open ports send. `usvaf admin questions` prints it, and the tests of the probes fail when one sends something that is not in there.
 - One computer given as two targets: `reach` joins them when the host key, an address, or `same_as: [NAME]` in `targets.yaml` says so. A clue that could mean two computers becomes a question.
 - Two networks of the owner with equal private addresses: give the targets of one of them `zone: NAME`. An address then means a computer of its own zone. Without `zone`, an address that two computers claim is a question and joins nothing.
 - `access` holds the entries of a Windows access list, by SID and in stored order. A `volume` with `list_decides` is opened only by that list and the rights of the share.

@@ -153,4 +153,4 @@ def host_key(address: str, port: int, through: str = "", seconds: float = 10) ->
             subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=seconds + 5, env={**ENV, "HOME": folder}, check=False)
             return " ".join(hosts.read_text().split()[1:3])
         except (OSError, subprocess.TimeoutExpired):
-            raise NotReached("not_reached", f"{address} port {port} shows no host key") from None
+            raise NotReached("not_reached", f"no SSH server answered at {address} port {port}. Check the address and the port, and that a firewall lets this computer in") from None

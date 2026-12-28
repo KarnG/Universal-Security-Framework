@@ -71,7 +71,7 @@ def test_an_odd_file_of_sets_is_refused(text, tmp_path):
 def test_a_target_of_a_set_that_is_off_is_not_assessed_and_says_why(tmp_path):
     target = Target("lic1", ("license-server",), "192.0.2.30")
     run = engine.Run.__new__(engine.Run)
-    run.known, run.only, run.say = {}, set(), print
+    run.known, run.only, run.say, run.refused = {}, set(), print, lambda _: ""         # approved
     part = run._target(target).parts[0]
     assert part.state == "not assessed" and "usvaf admin sets --on licenses" in part.why
 

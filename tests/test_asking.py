@@ -27,7 +27,7 @@ import yaml
 from proving import services
 from proving.services import CONNECTIONS, HOSTILE, PACKETS, StandIn, Talk
 from usvaf.asking import line as lines
-from usvaf.asking import questions, tls
+from usvaf.asking import questions, shown, tls
 from usvaf.asking.__main__ import Order, look
 from usvaf.asking.connect import connect_scan
 from usvaf.asking.line import Closed, Cut, Line, NotAsked, NotThis, Pace, Silent, ask_udp
@@ -51,6 +51,24 @@ def own_network() -> Iterator[None]:
         services.network({})
         yield
         libc.setns(home.fileno(), NEW_NETWORK)
+
+
+@pytest.fixture(autouse=True)
+def what_goes_out_stands_in_the_list(monkeypatch) -> Iterator[None]:
+    """`usvaf admin questions` promises every message. So each one that a test here sends has to be in the list."""
+    real, strange = questions.row, set()
+
+    def row(line, service, *more, **fields):
+        strange.update((service, text) for text in line.sent if not shown.listed(service, text))
+        return real(line, service, *more, **fields)
+    monkeypatch.setattr(questions, "row", row)
+    yield
+    assert not strange, "usvaf/asking/sent.yaml does not have it"
+
+
+def test_the_list_has_every_question_and_no_other():
+    assert set(shown.sent()) - {shown.EVERY} == set(ALL)
+    assert shown.listed("redis", "*1 | $6 | DBSIZE") and not shown.listed("redis", "*1 | $8 | FLUSHALL") and not shown.listed("tomcat", "GET /manager/text/stop HTTP/1.1 | Host: x")
 
 
 def ask(question: str, port: int, address: str = HERE, name: str = "") -> dict:

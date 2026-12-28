@@ -28,15 +28,31 @@ def data_line(data: dict) -> str:
     asked = data["asked"]
     unasked = [way for way, state in data["kinds"].items() if state == "not asked"]
     left = f" Not asked: {', '.join(way.replace('_', ' ') for way in unasked)}." if unasked else ""
+    given, many = data.get("if_given") or (), len(data["possible"])
+    locked = f" Not counted: {counted(len(given), 'locked account')} that could too, if somebody gives {'it' if len(given) == 1 else 'them'} a password or key." if given else ""
+    ways = f"{locked} {asked} of {WAYS} kinds of ways were asked.{left}"
     if data["verdict"] == "open":
-        return f"{counted(len(data['people']), 'person', 'people')} who should not can reach {data['title']}. {asked} of {WAYS} kinds of ways were asked.{left}"
+        return f"{counted(len(data['people']), 'person', 'people')} who should not can reach {data['title']}" + (f", and {many} more perhaps: {missing_answer(data)}" if many else ".") + ways
     if data["verdict"] == "possible":
-        return f"Nobody is proven to reach {data['title']} without being on its list, but for {counted(len(data['possible']), 'person', 'people')} an answer is missing. {asked} of {WAYS} kinds of ways were asked.{left}"
+        return f"Nobody is proven to reach {data['title']} without being on its list, but {counted(many, 'person', 'people')} perhaps: {missing_answer(data)}{ways}"
     if unread := data.get("unread"):
         return f"Nobody knows yet who can reach {data['title']}: nobody read {', '.join(unread[:3])}{' and more' if len(unread) > 3 else ''} in this run. Scan the system that holds it, with a login."
     if not asked:
         return f"Nobody knows yet who can reach {data['title']}: none of the {WAYS} kinds of ways was asked."
-    return f"No way found to {data['title']} for anybody who is not on its list, in {asked} of {WAYS} kinds of ways.{left}"
+    return f"No way found to {data['title']} for anybody who is not on its list, in {asked} of {WAYS} kinds of ways.{locked}{left}"
+
+
+def missing_answer(data: dict) -> str:
+    """The open question that settles most, and what to do about it."""
+    asked = data["questions"]
+    if not asked:
+        return "an answer is missing."
+    first, more = asked[0], len(asked) - 1
+    return first["question"] + how_to_answer(first) + (f" ({counted(more, 'more question')} in the report.)" if more else "")
+
+
+def how_to_answer(question: dict) -> str:
+    return f" Answer it with: usvaf data answer {question['key']} yes (or no) --by \"YOUR NAME\"." if question.get("plain") else ""
 
 
 def not_assessed(result: dict) -> list[tuple[str, str]]:
@@ -62,6 +78,8 @@ def words(result: dict) -> list[str]:
         out += [f"  {name}: {why}" for name, why in missing]
     if result["reach"]:
         out += [data_line(data) for data in result["reach"]["data"]]
+        out += [f"  answered by {row['by']} on {row['on']}: {row['question']} {row['answer'].capitalize()}." for row in result["reach"].get("answered", ()) if row["counts"]]
+        out += [f"  the answer of {row['by']} is older than a year and does not count any more: {row['question']}" for row in result["reach"].get("answered", ()) if row["over"]]
     found = groups(result)
     if found:
         out.append(f"{counted(len(found), 'thing')} to repair:")

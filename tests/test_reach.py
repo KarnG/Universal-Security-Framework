@@ -1,11 +1,14 @@
 """Who can reach the data: compared with invented companies whose truth is worked out in another way, and with small worlds by hand."""
 
+import random
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
 
 from proving import company
 from usvaf.reach import answer
+from usvaf.report.words import data_line
 
 MOMENT = datetime(2026, 12, 25, tzinfo=timezone.utc)
 
@@ -19,6 +22,24 @@ def test_invented_companies(seed):
         missed = right - set(said["people"])
         assert not missed - set(said["possible"]), "somebody was missed without a word"
         assert not set(said["people"]) - right, "somebody was named who cannot reach it"
+        given = company.if_given(world)[data["id"]] - company.on_list(world, data)
+        assert not set(said["if_given"]) - given, "a locked account was named that could not reach it with a password either"
+        assert said["possible"] or not given - set(said["if_given"]), "a locked account was forgotten"
+
+
+@pytest.mark.parametrize("seed", range(60))
+def test_accounts_of_which_nobody_knows_whether_they_are_locked(seed):
+    world = company.some_world(seed)
+    truth, told = company.truth(world), answer(company.forget_locks(company.facts(world), random.Random(seed)), company.wanted(world), MOMENT)
+    for data, said in zip(world.data, told["data"], strict=True):
+        right = truth[data["id"]] - company.on_list(world, data)
+        assert not right - set(said["people"]) - set(said["possible"]) and not set(said["people"]) - right
+        assert said["questions"] or not said["possible"], "somebody is possible, and nobody says why"
+
+
+def test_the_invented_companies_have_locked_accounts_that_matter():
+    worlds = [company.some_world(seed) for seed in range(60)]
+    assert sum(any(company.if_given(w).values()) for w in worlds) > 10 and sum(company.truth(w) != company.truth(replace(w, locked=set())) for w in worlds) > 10
 
 
 def test_the_invented_companies_have_windows_servers_that_matter():
@@ -67,6 +88,49 @@ def test_a_sudo_rule_opens_the_folder():
     assert any("sudo rule" not in step["text"] and "root" in step["text"] for step in said["ways"][0]["steps"])
 
 
+def locked(*names, word="no", **more):
+    facts = small(**more)
+    facts["account"] = [{**row, "password": word} if row["name"] in names else row for row in facts["account"]]
+    return facts
+
+
+def test_a_locked_account_without_a_key_reaches_nothing_and_is_told_apart():
+    said = ask(locked("jonas"))
+    assert said["people"] == [] and said["possible"] == [] and said["if_given"] == ["jonas at files"] and said["verdict"] == "none found"
+
+
+def test_a_locked_account_with_a_key_signs_in():
+    key = {"host": "files", "account": "jonas", "fingerprint": "SHA256:j"}
+    assert ask(locked("jonas", key_login=[key]))["people"] == ["jonas at files"]
+    only_keys = [{"host": "files", "password": False, "key": True, "root": "no"}]
+    assert ask({**locked("jonas"), "ssh_rule": only_keys})["people"] == [] and ask({**locked("jonas"), "ssh_rule": only_keys})["if_given"] == ["jonas at files"]
+
+
+def test_sudo_that_asks_for_a_password_gives_nothing_to_a_locked_account_with_a_key():
+    key, rule = {"host": "files", "account": "nils", "fingerprint": "SHA256:n"}, {"host": "files", "who": "nils", "kind": "account", "as": "root", "password": True, "full": True, "rule": "nils: ALL"}
+    assert ask(locked("nils", key_login=[key], becomes=[rule]), may=["group:staff"])["people"] == []
+    assert ask(locked("nils", key_login=[key], becomes=[{**rule, "password": False}]), may=["group:staff"])["people"] == ["nils at files"]
+
+
+def test_somebody_who_may_reset_the_password_of_a_locked_account_can_use_it():
+    said = ask(locked("jonas", may_change=[{"realm": "host:files", "who": "nils", "kind": "account", "what": "password", "name": "jonas", "how": "a role"}]))
+    assert said["people"] == ["nils at files"] and said["if_given"] == ["jonas at files"]
+
+
+def test_a_password_that_was_written_down_opens_no_locked_account():
+    note = {"place": "files:/open/note", "kind": "password", "locked": False, "opens": "account:jonas at files"}
+    more = {"volume": [{"place": "files:/open"}], "rights": [{"place": "files:/open", "uid": 0, "gid": 0, "mode": 0o755}, {"place": "files:/open/note", "uid": 0, "gid": 0, "mode": 0o755}], "secret": [note]}
+    assert ask(small(**more))["people"] == ["jonas at files", "nils at files"] and ask(locked("jonas", **more))["people"] == []
+
+
+@pytest.mark.parametrize("facts", [locked("jonas", word="unknown"),
+                                   {**locked("jonas"), "ssh_rule": [{"host": "files", "password": True, "key": True, "root": "no", "elsewhere": "a certificate"}]},
+                                   locked("jonas", key_login=[{"host": "files", "gap": "the homes were not readable"}])])
+def test_when_nobody_could_read_how_somebody_signs_in_it_stays_possible_with_a_question(facts):
+    said = ask(facts)
+    assert said["people"] == [] and "jonas at files" in said["possible"] and said["questions"] and said["if_given"] == []
+
+
 def test_a_missing_list_is_a_question_and_not_a_clean_answer():
     facts = small()
     facts["ssh_rule"] = [{"host": "files", "gap": "sshd -T was refused"}]
@@ -97,3 +161,43 @@ def test_a_run_without_the_computer_of_the_data_promises_nothing():
     assert data["verdict"] == "none found" and data["asked"] == 2 and data["unread"] == ["other:/srv/hr"]
     assert data_line(data).startswith("Nobody knows yet who can reach hr: nobody read other:/srv/hr")
     assert data_line({**data, "unread": []}).startswith("No way found")
+
+
+# ---- answers of the owner
+
+
+def with_a_network():
+    export = {"server": "files", "export": "/data", "order": 0, "clients": ["10.77.0.0/24"], "read": ["sys"], "write": ["sys"], "root": False}
+    return small(volume=[{"place": "files:/data", "export": "/data"}], export=[export], asked=[{"way": "nfs", "about": "files", "state": "asked"}, {"way": "client_root", "about": "files", "state": "asked"}])
+
+
+def answered(word, day="2026-12-20", text="Can somebody connect an own computer and get an address in 10.77.0.0/24? An NFS export trusts every computer with such an address."):
+    wanted = {"data": [{"id": "plans", "places": ["files:/data"], "may": ["group:staff"]}], "answers": [{"question": text, "answer": word, "by": "Ana Example", "on": datetime.fromisoformat(day + "T00:00+00:00")}] if word is not None else []}
+    return answer(with_a_network(), wanted, MOMENT)
+
+
+def test_the_headline_names_the_people_who_are_possible_and_the_question_and_where_to_answer():
+    data = answered(None)["data"][0]
+    line, first = data_line(data), data["questions"][0]
+    assert data["people"] == [] and data["possible"] == ["nils at files"] and first["plain"]
+    assert "1 person perhaps: Can somebody connect an own computer and get an address in 10.77.0.0/24?" in line and f"usvaf data answer {first['key']} yes (or no)" in line
+
+
+def test_no_closes_the_way_and_yes_proves_it():
+    no, yes = answered(False), answered(True)
+    assert no["data"][0]["possible"] == no["data"][0]["people"] == [] and no["data"][0]["verdict"] == "none found"
+    assert yes["data"][0]["people"] == ["nils at files"] and yes["data"][0]["possible"] == [] and yes["plan"]
+    assert no["answered"] == [{"key": no["answered"][0]["key"], "question": no["answered"][0]["question"], "answer": "no", "by": "Ana Example", "on": "2026-12-20", "counts": True, "over": False}]
+
+
+def test_an_old_answer_and_one_to_another_question_change_nothing():
+    old, other = answered(False, "2025-12-01"), answered(False, text="Is the moon round?")
+    assert old["data"][0]["possible"] == other["data"][0]["possible"] == ["nils at files"]
+    assert old["answered"][0]["over"] and not old["answered"][0]["counts"] and not other["answered"][0]["counts"]
+
+
+def test_locked_accounts_are_not_in_the_headline_number():
+    facts = locked("jonas", "nils", becomes=[{"host": "files", "who": "nils", "kind": "account", "as": "root", "password": True, "full": True, "rule": "nils: ALL"}])
+    line = data_line(ask(facts))
+    assert line.startswith("No way found") and "Not counted: 2 locked accounts that could too, if somebody gives them a password or key." in line
+    assert data_line(ask(locked("nils", becomes=facts["becomes"]))).startswith("1 person who should not can reach plans. Not counted: 1 locked account")

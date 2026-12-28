@@ -122,7 +122,7 @@ class _Watch(threading.Thread):
         while not self._done.wait(1):
             if policy.stopped(self.settings):
                 self.why = "it was stopped"
-            elif now() >= self.approval.ends:
+            elif not policy.holds(self.settings, self.approval):
                 self.why = "the approval ended"
             if self.why:
                 self.end()

@@ -20,7 +20,8 @@ host:        # a computer or a storage server
              # the address where it was asked, its SSH host key, the jump host, and the targets that the owner calls the same computer
 account:
   must: {realm: text, name: text}
-  may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno}
+  may: {uid: number, gid: number, sid: text, active: yesno, person: yesno, shell: yesno, password: text}
+             # password: `no` when no password opens the account (locked, or none set), `unknown` when that was not read. Without the field it is taken as `yes`
 group:
   must: {realm: text, name: text}
   may: {gid: number, sid: text}
@@ -32,7 +33,8 @@ netgroup:    # one row per computer or inner netgroup
 
 ssh_rule:    # what sshd itself decides, for one address of origin. Lists are null when the setting is absent
   must: {host: text, password: yesno, key: yesno, root: text}
-  may: {allow_users: list, deny_users: list, allow_groups: list, deny_groups: list}
+  may: {allow_users: list, deny_users: list, allow_groups: list, deny_groups: list, elsewhere: text}
+             # elsewhere: another way to sign in besides a password and authorized_keys that is switched on (a certificate, a command that hands over keys, Kerberos). Who can use it was not read
 gate:        # other rules before a login (pam_access, sssd, a scheduler that lets only job owners in). First match decides
   must: {host: text, order: number, allow: yesno}
   may: {who: list, groups: list, everyone: yesno}

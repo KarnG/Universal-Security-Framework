@@ -14,14 +14,17 @@ It is off until the owner allows it, and it is built so that the answer reaches 
 
     usvaf homes script --area /home --key-file ~/.ssh/usvaf-homes.pub --leave-out works-council > homes.sh
     # the administrator of the file server reads homes.sh and runs it there as root: sh homes.sh
-    usvaf target add files-1 192.0.2.20 --class ubuntu
+    usvaf target add files-1 192.0.2.20 --class ubuntu      # not needed when files-1 is on the list already
     usvaf credential add files-1-homes --kind key --for files-1 --until 2027-01-31 --user usvaf-look --key-file ~/.ssh/usvaf-homes
-    usvaf homes approve files-1 --area /home --by "Your Name" --reference "IT rules, section 7"
+    usvaf homes approve files-1 --area /home --network 192.0.2.0/24 --by "Your Name" --reference "IT rules, section 7"
     usvaf homes check files-1      # is the reader the right one? Looks at no home
     usvaf homes run files-1        # shows how many, not where
     usvaf homes open               # shows where, whose, and what to do
 
-Run it on the server that has the homes, not over a network file system. `sh homes.sh remove` takes everything away again.
+`--network` is needed when the system is written as a name, or with an address that begins with 127 (this computer itself). To change an approval, end the old one first:
+`usvaf approve --end ID`, then the line with `homes approve` again.
+
+Run the script on the server that has the homes, not over a network file system. `sh homes.sh remove` takes everything away again.
 
 ## Who can do what
 

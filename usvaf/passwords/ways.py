@@ -34,6 +34,16 @@ READY, OPEN = "ready", "open"
 LOCK = re.compile(rb"(?i)too many|lock(ed|out)\b|temporar|blocked|try again (later|in)|rate.?limit|exceeded")
 SYS_NAME = bytes.fromhex("2b06010201010500")  # 1.3.6.1.2.1.1.5.0
 SAYS = {"redfish": "Redfish session", "basic": "HTTP basic", "ssh": "SSH", "snmp": "SNMP", "cloudstack": "the CloudStack API", "zabbix": "the Zabbix API", "s3": "a signed S3 request"}
+# What each way sends, for `usvaf admin questions`. tests/test_passwords.py compares it with what arrives. ACCOUNT and PASSWORD are those of the maker's page
+SENDS = {
+    "basic": ["GET PATH", "GET PATH, with the header Authorization: Basic ACCOUNT:PASSWORD"],
+    "redfish": ["GET /redfish/v1/", 'POST /redfish/v1/SessionService/Sessions {"UserName": ACCOUNT, "Password": PASSWORD}', "DELETE of the session that was opened, when the password fits"],
+    "cloudstack": ["GET /client/api?command=listCapabilities&response=json", "POST /client/api command=login&username=ACCOUNT&password=PASSWORD&domain=/&response=json", "GET /client/api?command=logout, when the password fits"],
+    "zabbix": ["POST /api_jsonrpc.php method apiinfo.version", "POST /api_jsonrpc.php method user.login with ACCOUNT and PASSWORD", "POST /api_jsonrpc.php method user.logout, when the password fits"],
+    "s3": ["GET /", "GET /, signed with ACCOUNT and PASSWORD (AWS Signature Version 4). The password itself is not sent"],
+    "ssh": ["an SSH sign-in as ACCOUNT with the method none", "an SSH sign-in as ACCOUNT with PASSWORD. No shell is opened and no command is sent"],
+    "snmp": ["SNMP version 1, one GET for the name of the device (1.3.6.1.2.1.1.5.0) with PASSWORD as the community"],
+}
 REAL = {"basic", "ssh", "snmp", "s3"}      # tried on a real program. A refusal over another way is never a pass, because only a stand-in said it so far
 SECONDS = 30
 

@@ -20,10 +20,11 @@ import pytest
 import real
 from test_command import usvaf  # noqa: F401 - a fixture
 
-from usvaf import cage
+from usvaf import cage, cases, engine
 from usvaf.asking.line import Pace
 from usvaf.asking.web import lists_files
 from usvaf.config import Target
+from usvaf.judging import Bench, functions_of
 from usvaf.leaks import homes, open_places
 from usvaf.leaks.places import files, stores, walk, web
 
@@ -143,6 +144,17 @@ def test_redis_gives_names_only(start, monkeypatch):
     out, _ = visited(place, monkeypatch)
     assert out["names"] == 701 and out["opened"] == 0 and out["rows"][0]["place"] == "redis://cache/session*" and out["rows"][0]["count"] == 700
     assert "Xk9" not in json.dumps(out)
+
+
+def test_a_finding_from_names_alone_says_so():
+    adapter = engine.adapters()["places"]
+    healthy = json.loads(adapter.cases["healthy"]["visited"])
+    found = [{"place": "redis://cache/session*", "kind": "token", "how": "names that belong to sign-ins or secrets", "sure": "likely"}]
+    for names_only in (True, False):
+        row = {**healthy[0], "secrets": found, "names_only": names_only}
+        answers = cases.answers_of(adapter, functions_of(adapter.source), {**adapter.cases["healthy"], "visited": json.dumps([row])})
+        said = Bench(adapter, functions_of(adapter.source), cases.target_of(adapter), answers).judge()["checks"]["PLC-SECRET"]
+        assert "session*" in str(said) and ("Only the names say so, no value was read" in str(said)) is names_only
 
 
 # ---- servers that want us to do harm, or never let us go
@@ -360,6 +372,7 @@ def test_the_whole_way(usvaf, web_server):  # noqa: F811
     assert "raises" not in (usvaf.home / "log" / "log.jsonl").read_text()
     code, said = usvaf("homes", "open")
     assert code == 0 and "raises 2026.csv" in said and "Birkholm" not in said
+    assert "Allowed by Owner: no reference given" in said and "Nobody signed" not in said       # there is a passphrase, so the scan asked for it and signed
     assert homes.newest(usvaf.home) == []
 
 

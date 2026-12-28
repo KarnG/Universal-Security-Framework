@@ -10,6 +10,7 @@ First steps: usvaf target add, usvaf approve, usvaf credential add, usvaf doctor
 from __future__ import annotations
 
 import argparse
+import difflib
 import getpass
 import json
 import os
@@ -17,11 +18,13 @@ import sys
 from pathlib import Path
 
 from . import __version__, access, cage, config, engine, finding, imports, known_holes, passwords, policy, setup, tools
+from .asking import shown
 from .config import MAY, Config, Target
 from .gateway import Gateway, port_of
 from .keys import open_log, signer
 from .leaks import homes, script
-from .report import change_words, compare, events, metrics, page, standard_page, standards, words
+from .reach.names import key_of
+from .report import change_words, compare, events, last_of_each, metrics, page, standard_page, standards, words
 from .report.words import counted
 from .util import Denied, UsvafError, iso, now, plain, write_private
 from .vault import Vault, ask_passphrase
@@ -31,8 +34,26 @@ BEFORE = "the run before"        # --since without a name
 MOST_RUNS = 200                  # so many older results say what was open before
 
 
+class _Parser(argparse.ArgumentParser):
+    """Says which word was perhaps meant."""
+
+    def error(self, message: str) -> None:
+        unknown = message.partition("unrecognized arguments: ")[2].split()
+        close = [(word, near[0]) for word in unknown if word.startswith("-") and (near := difflib.get_close_matches(word.partition("=")[0], _options(self), 1, 0.7))]
+        super().error(message + "".join(f"\nDid you mean {near} instead of {word}?" for word, near in close))
+
+
+def _options(parser: argparse.ArgumentParser) -> list[str]:
+    out = []
+    for action in parser._actions:
+        out += [text for text in action.option_strings if text.startswith("--")]
+        for inner in dict.fromkeys(action.choices.values()) if isinstance(action, argparse._SubParsersAction) else ():
+            out += _options(inner)
+    return list(dict.fromkeys(out))
+
+
 def _parser() -> argparse.ArgumentParser:
-    top = argparse.ArgumentParser(prog="usvaf", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    top = _Parser(prog="usvaf", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     top.add_argument("--home", help="your folder, normally ~/.usvaf")
     top.add_argument("--passphrase-fd", type=int, help="read the passphrase from this open file, for runs without a person")
     top.add_argument("--version", action="version", version=f"usvaf {__version__}")
@@ -105,6 +126,7 @@ def _parser() -> argparse.ArgumentParser:
     new.add_argument("--until", required=True, metavar="DATE")
     new.add_argument("--user", default="")
     new.add_argument("--key-file", default="")
+    new.add_argument("--replace", action="store_true", help="put it in the place of the credential with this name")
     new.add_argument("--secret-fd", type=int, help="read the secret from this open file, for a secret manager")
     change = credential.add_parser("passphrase", help="change the passphrase. The old one opens nothing any more, except older copies of the file")
     change.add_argument("--new-fd", type=int, help="read the new one from this open file, for a password manager")
@@ -119,7 +141,11 @@ def _parser() -> argparse.ArgumentParser:
     more.add_argument("id")
     more.add_argument("--title", default="")
     more.add_argument("--place", dest="places", action="append", required=True, metavar="NAME:/FOLDER")
-    more.add_argument("--may", action="append", required=True, metavar="WHO", help="group:NAME or account:NAME")
+    more.add_argument("--may", action="append", default=[], metavar="WHO", help="group:NAME or account:NAME. Needed for new data")
+    reply = data.add_parser("answer", help="answer an open question of the report with yes or no, with your name")
+    reply.add_argument("key", help="the 8 signs behind the question in the report")
+    reply.add_argument("answer", choices=("yes", "no", "forget"), help="forget: the question is open again")
+    reply.add_argument("--by", default="", help="your own name: you answer for this. Needed for yes and no")
     data.add_parser("list")
 
     private = verbs.add_parser("homes", help="loose passwords and pay data in home directories. For the owner alone").add_subparsers(dest="what", required=True)
@@ -224,6 +250,14 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
         return 0
     imports.stored(home)        # a damaged one is named now, not after an hour of work
     needs = any(target.login for target in targets) and any(known[name].over not in engine.WITHOUT_LOGIN for name in only)
+    refused = {target.name: engine.Run(settings, log, known).refused(target) for target in targets}
+    if all(refused[target.name] and not target.file for target in targets):
+        log.write("refused", detail={"targets": [target.name for target in targets]}, outcome="not_approved")
+        raise Denied("not_approved", ". ".join(dict.fromkeys(refused.values())) + ". Nothing was asked.")
+    signs = "places" in only and any("open-places" in a.may and a.ends > now() for a in settings.approvals) and (home / "vault").exists() and (attended or given.passphrase_fd is not None)
+    if signs and not needs:
+        print("The passphrase signs what is found in open places. Without it nobody could tell later who wrote it.", file=sys.stderr)
+    needs = needs or signs
     run = engine.Run(settings, log, known, vault=_vault(given, home) if needs else None, depth=given.depth, only=only, say=lambda text: print(text, file=sys.stderr, flush=True), attended=attended)
     result = run.go(targets)
     folder = Path(given.output).expanduser() if given.output else home / "results" / run.name
@@ -234,7 +268,7 @@ def _scan(given: argparse.Namespace, home: Path) -> int:
     write_private(folder / "report.html", page(result))
     for name, text in run.whole_lists.items():
         write_private(folder / f"known-holes-{name}.csv", text)
-    print("\n".join(plain(line, 500) if not line.startswith("  ") else "  " + plain(line, 500) for line in words(result)))
+    print("\n".join(plain(line, 1200) if not line.startswith("  ") else "  " + plain(line, 1200) for line in words(result)))
     print(f"\nReport: {folder / 'report.html'}")
     return engine.exit_code(result)
 
@@ -313,7 +347,10 @@ def _show(given: argparse.Namespace, home: Path) -> int:
         before = _older(home, result)
         if given.since == BEFORE and not before:
             raise UsvafError("no_result", f"there is no result before {result['run']}, so there is nothing to compare")
-        found = compare(_load(before[-1]) if given.since == BEFORE else _read(home, given.since), result)
+        old = last_of_each([_load(path) for path in before[-MOST_RUNS:]], result) if given.since == BEFORE else _read(home, given.since)
+        if not old:
+            raise UsvafError("no_result", f"no older result has one of the systems of {result['run']}, so there is nothing to compare")
+        found = compare(old, result)
         path, html, lines = folder / f"since-{found['old']['run']}.html", page(result, found), change_words(found)
     else:
         found, path, html, lines = result, folder / "report.html", page(result), words(result)
@@ -321,7 +358,7 @@ def _show(given: argparse.Namespace, home: Path) -> int:
         print(json.dumps(found, indent=1, ensure_ascii=False))
         return 0
     write_private(path, html)
-    print("\n".join("  " * line.startswith("  ") + plain(line, 500) if not given.standard else line for line in lines) + f"\n\nReport: {path}")
+    print("\n".join("  " * line.startswith("  ") + plain(line, 1200) if not given.standard else line for line in lines) + f"\n\nReport: {path}")
     return 0
 
 
@@ -365,6 +402,10 @@ def _accept(given: argparse.Namespace, home: Path) -> int:
 def _target(given: argparse.Namespace, home: Path) -> int:
     if given.what == "add":
         config.make(home)
+        if strange := set(given.classes) - (classes := engine.known_classes()):
+            word = sorted(strange)[0]
+            near = difflib.get_close_matches(word, sorted(classes), 1)
+            raise UsvafError("unknown_class", f"no product knows the class {word}." + (f" Did you mean {near[0]}?" if near else "") + " All words are in docs/products.md. For a system that is none of these: --class other")
         ports = {}
         for text in given.port:
             way, _, number = text.partition("=")
@@ -388,7 +429,8 @@ def _target(given: argparse.Namespace, home: Path) -> int:
 def _approve(given: argparse.Namespace, home: Path) -> int:
     if given.list:
         for old in config.load(home).approvals:
-            print(f"{old.id:14} until {old.ends:%Y-%m-%d %H:%M}  by {old.by}: {', '.join(old.may)} on {', '.join(old.targets) or 'no system by name'}")
+            state = "ENDED" if old.ends <= now() else "not yet" if old.starts > now() else "valid"
+            print(f"{old.id:14} {state:7} until {old.ends:%Y-%m-%d %H:%M}  by {old.by}: {', '.join(old.may)} on {', '.join(old.targets) or 'no system by name'}")
         return 0
     if given.end:
         setup.end(home, given.end)
@@ -422,7 +464,14 @@ def _credential(given: argparse.Namespace, home: Path) -> int:
         settings = config.load(home)
         if unknown := set(given.targets) - set(settings.targets):
             raise UsvafError("unknown_target", f"{sorted(unknown)[0]} is not in targets.yaml")
-        vault.put(given.name, setup.ask_credential(given.kind, given.user, given.targets, given.until, given.key_file, given.secret_fd))
+        old = next((item for item in vault.names() if item["name"] == given.name), None)
+        if old and not given.replace:
+            raise UsvafError("already_there", f"there is a credential {given.name} already, for {', '.join(old['for'])}. Nothing was changed. If the same key also opens {given.targets[0]}: usvaf credential allow {given.name} {given.targets[0]}. "
+                             "If this is another one, give it another name, and write that name behind `login` in targets.yaml. To put it in the old one's place: --replace")
+        for name in given.targets:
+            _fits(home, settings.targets[name], given.kind)
+        pins = {name: pin for name, pin in ((old or {}).get("pins") or {}).items() if name.partition("/")[0] in given.targets}
+        vault.put(given.name, {**setup.ask_credential(given.kind, given.user, given.targets, given.until, given.key_file, given.secret_fd), **({"pins": pins} if pins else {})})
         print("Stored. Compare the keys of your systems next: usvaf doctor")
     elif given.what == "remove":
         vault.drop(given.name)
@@ -439,15 +488,62 @@ def _credential(given: argparse.Namespace, home: Path) -> int:
     return 0
 
 
+def _fits(home: Path, target: Target, kind: str) -> None:
+    """Said here and not after an hour, in the scan."""
+    takes = {word: None for adapter in _products(home).values() if set(adapter.serves) & set(target.classes) for word in adapter.sign_in}
+    if takes and kind not in takes:
+        raise UsvafError("wrong_kind", f"{target.name} is {', '.join(target.classes)}, and there we sign in with: {', '.join(takes)}. Not with: {kind}. Nothing was stored")
+
+
+def _answer(given: argparse.Namespace, home: Path) -> int:
+    """The owner answers what no system can tell. The next scan counts with it, and the report shows who said so."""
+    old = setup.load_yaml(home / "data.yaml") if (home / "data.yaml").exists() else {}
+    before, more = list(old.get("answers") or ()), {key: value for key, value in old.items() if key != "answers"}
+    known = {key_of(row["question"]): row["question"] for row in before}
+    reach = _read(home, None).get("reach") if _results(home) else None
+    asked = {q["key"]: q for data in (reach or {}).get("data", ()) for q in data["questions"] if "key" in q}
+    if given.key not in known and given.key not in asked:
+        raise UsvafError("unknown_key", f"the last report has no open question {given.key}. See: usvaf report")
+    if given.key in asked and not asked[given.key]["plain"] and given.answer != "forget":
+        raise UsvafError("no_yes_or_no", f"\"{asked[given.key]['question']}\" has no yes or no. Let the scan read it: {asked[given.key]['at'] or 'the system'} has to be in targets.yaml, with a login that may ask")
+    text = known.get(given.key) or asked[given.key]["question"]
+    left = [row for row in before if row["question"] != text]
+    if given.answer != "forget":
+        if not given.by.strip():
+            raise UsvafError("no_name", "somebody has to answer for this: say who, with --by NAME")
+        left.append({"question": text, "answer": given.answer == "yes", "by": given.by.strip(), "on": now().date().isoformat()})
+    elif given.key not in known:
+        raise UsvafError("unknown_key", f"nobody has answered {given.key} yet")
+    setup.store(home, "data", "answers", left, more)
+    open_log(home).write("question answered", by=given.by.strip() or getpass.getuser(), detail={"question": text, "answer": given.answer})
+    print(plain(f"{text}\n  {given.answer}" if given.answer != "forget" else f"This question is open again: {text}", 600))
+    print("It counts from the next scan on, for one year. The report shows it with your name.")
+    return 0
+
+
 def _data(given: argparse.Namespace, home: Path) -> int:
+    if given.what == "answer":
+        config.guard(home)
+        return _answer(given, home)
     if given.what == "add":
         old = setup.load_yaml(home / "data.yaml") if (home / "data.yaml").exists() else {}
-        rows = [*(old.get("data") or ()), {"id": given.id, **({"title": given.title} if given.title else {}), "places": given.places, "may": given.may}]
-        if len({row["id"] for row in rows}) < len(rows):
-            raise UsvafError("already_there", f"{given.id} is already in data.yaml")
+        rows = [dict(row) for row in old.get("data") or ()]
+        row = next((row for row in rows if row["id"] == given.id), None)
+        if row:         # one more place of the same data, or one more name on its list
+            new = [place for place in given.places if place not in row["places"]], [who for who in given.may if who not in row["may"]]
+            if not any(new):
+                raise UsvafError("already_there", f"{given.id} has this place and this list already. Nothing was changed. To take something out, edit {home / 'data.yaml'}")
+            row["places"], row["may"] = [*row["places"], *new[0]], [*row["may"], *new[1]]
+            print(f"{given.id} was there already." + (f" New place: {', '.join(new[0])}." if new[0] else "") + (f" New on its list, so no longer counted as a stranger: {', '.join(new[1])}." if new[1] else ""))
+        elif not given.may:
+            raise UsvafError("nobody", "say who should get in, with --may group:NAME or --may account:NAME. The report then names everybody else")
+        else:
+            rows.append({"id": given.id, **({"title": given.title} if given.title else {}), "places": given.places, "may": given.may})
         setup.store(home, "data", "data", rows, {key: value for key, value in old.items() if key != "data"})
     for row in config.load(home).data.get("data", ()):
         print(f"{row['id']}: {', '.join(row['places'])}, for {', '.join(row['may'])}")
+    for row in config.load(home).data.get("answers", ()):
+        print(plain(f"answered by {row['by']} on {row['on']:%Y-%m-%d}: {row['question']} {'Yes' if row['answer'] else 'No'}. [{key_of(row['question'])}]", 600))
     return 0
 
 
@@ -502,7 +598,7 @@ SURE = {"certain": "certain", "likely": "likely", "look": "please look"}
 
 
 def _show_homes(result: dict, everything: bool) -> None:
-    print("\n".join(homes.summary(homes.counts(result))) + f"\nAllowed by {plain(result['by'])}: {plain(result['reference'])}" + ("" if result["signed"] else "\nNobody signed this result, because it was made without the passphrase. Somebody who can write into the program's folder could have written it.") + "\n")
+    print("\n".join(homes.summary(homes.counts(result))) + f"\nAllowed by {plain(result['by'])}: {plain(result['reference']) or 'no reference given'}" + ("" if result["signed"] else "\nNobody signed this result, because it was made without the passphrase. Somebody who can write into the program's folder could have written it.") + "\n")
     for owner, rows in homes.by_owner(result):
         rows = [row for row in rows if everything or row["sure"] != "look"]
         if rows:
@@ -510,7 +606,7 @@ def _show_homes(result: dict, everything: bool) -> None:
         for row in rows:
             same = f", the same secret lies in {row['same_secret_in']} files" if row.get("same_secret_in") else ""
             print("  " + plain(f"{row['kind']} ({SURE[row['sure']]}): {result['area'] + '/' if result['area'] else ''}{row['place']}", 600))
-            print("      " + plain(f"{row.get('how', '')}, {row.get('readable_by', '?')} can read it, changed {row.get('changed', '?')}{same}", 300))
+            print("      " + plain(", ".join(part for part in (row.get("how", ""), f"{row.get('readable_by', '?')} can read it", f"changed {row['changed']}" if row.get("changed") else "") if part) + same, 300))
     for gap in result.get("gaps", ())[:200]:
         print("  Not looked through: " + plain(f"{gap['place']}: {gap['not_read']}", 300))
     print("\nWhat to do:" if result["area"] else "\nClose the places for strangers first. Then:")
@@ -619,7 +715,14 @@ def _admin(given: argparse.Namespace, home: Path) -> int:
             if given.product in (None, adapter.name):
                 print(f"{adapter.name}: {adapter.title}")
                 if adapter.over == "passwords":
-                    print("".join(f"    {p.name}, account {pair.account}: {pair.says}\n" for p in passwords.published() for pair in p.pairs), end="")
+                    for product in passwords.published():
+                        print("".join(f"    {product.name}, account {pair.account}: {pair.says}\n" for pair in product.pairs) + "".join(f"        sends {line}\n" for way in product.ways for line in passwords.sends(way)), end="")
+                    continue
+                if adapter.over == "service":
+                    print("".join(f"    {name}: {line}\n" for name, lines in shown.sent().items() for line in lines), end="")
+                    continue
+                if adapter.over == "places":
+                    print("    Only where the look from outside got something without a login: the lists of names there, then the beginning of some files.\n    docs/open-places.md says how far it goes in each kind of place")
                     continue
                 print("".join(f"    {'(root) ' if q.root else ''}{q.line}{f'   for each of {q.each}, at most {q.most}' if q.each else ''}\n" for q in adapter.questions.values()), end="")
     return 0

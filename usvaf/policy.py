@@ -5,11 +5,12 @@ from __future__ import annotations
 import datetime as dt
 import ipaddress
 import socket
+import os
 from collections.abc import Callable
 from typing import Any
 
-from .config import DEPTHS, Approval, Config, Target
-from .util import Denied, now
+from .config import DEPTHS, Approval, Config, Target, approvals_of, mark_of
+from .util import Denied, UsvafError, now
 
 STOP = "STOP"
 
@@ -19,20 +20,50 @@ def stopped(config: Config) -> bool:
     return (config.folder / STOP).exists()
 
 
+_LATER: dict[tuple[str, tuple], tuple[Approval, ...]] = {}       # the file as it was read again: folder and state of the file -> approvals
+
+
+def current(config: Config) -> tuple[Approval, ...]:
+    """The approvals as they are written down now. Somebody may end one while a run goes on, and then it has to stop."""
+    if config.mark is None:         # made by hand, not read from a folder
+        return config.approvals
+    try:
+        mark = mark_of(config.folder)
+        if mark == config.mark:
+            return config.approvals
+        key = os.fspath(config.folder), mark
+        if key not in _LATER:
+            _LATER[key] = approvals_of(config.folder)
+        return _LATER[key]
+    except UsvafError as error:
+        raise Denied("approvals_unclear", f"the approvals were changed and cannot be read any more, so nothing is allowed. {error.message}") from None
+
+
+def holds(config: Config, approval: Approval) -> bool:
+    """Is this approval still there, and is nothing stopped? For work that takes minutes."""
+    try:
+        return not stopped(config) and any(a.id == approval.id and a.starts <= now() < a.ends for a in current(config))
+    except Denied:
+        return False
+
+
 def permit(config: Config, target: Target, action: str, depth: str = "fast", moment: dt.datetime | None = None) -> Approval:
     """The one approval that allows this, or Denied with the reason. Called again before every question."""
     if stopped(config):
         raise Denied("stopped", f"everything is stopped. To go on: usvaf admin go (it removes {config.folder / STOP})")
     moment = moment or now()
-    named = [a for a in config.approvals if target.name in a.targets]
+    named = [a for a in current(config) if target.name in a.targets]
     if not named:
         raise Denied("not_approved", f"nobody has allowed anything on {target.name}. Add an approval: usvaf approve {target.name}")
     valid = [a for a in named if a.starts <= moment < a.ends]
     if not valid:
-        raise Denied("approval_over", f"the approval for {target.name} is not valid now ({named[-1].starts:%Y-%m-%d} to {named[-1].ends:%Y-%m-%d})")
+        last = max(named, key=lambda a: a.ends)
+        if last.starts > moment:
+            raise Denied("approval_over", f"the approval {last.id} for {target.name} only begins on {last.starts:%Y-%m-%d}")
+        raise Denied("approval_over", f"the approval {last.id} for {target.name} ended on {last.ends:%Y-%m-%d %H:%M} UTC. Make a new one: usvaf approve {target.name}")
     allowed = [a for a in valid if action in a.may]
     if not allowed:
-        raise Denied("not_in_approval", f"no valid approval for {target.name} says `{action}`")
+        raise Denied("not_in_approval", f"no valid approval for {target.name} says `{action}`. Allow it with: usvaf approve {target.name} --may {action}" if action != "homes" else f"nobody allowed a look at the home directories of {target.name}. Allow it with: usvaf homes approve {target.name}")
     if len(allowed) > 1:
         raise Denied("two_approvals", f"{' and '.join(a.id for a in allowed)} both allow `{action}` on {target.name}. Keep one, so that it is clear which counts")
     approval = allowed[0]
@@ -87,12 +118,20 @@ def address_of(target: Target, approval: Approval, resolve: Callable[[str], list
         elif any(ip.version == network.version and ip in network for network in approval.networks):
             return address
         elif approval.networks or not written:
-            reasons.append(f"{target.name} leads to {address}, which is not in the `networks` of {approval.id}")
+            reasons.append(f"{target.name} leads to {address}, which is not in the networks of its approval {approval.id}. {_again(target, approval, address)}")
         elif ip.is_loopback:
-            reasons.append(f"{address} is this computer itself. Its approval has to name it under `networks`")
+            reasons.append(f"{address} is this computer itself, and its approval {approval.id} does not name the network. {_again(target, approval, address)}")
         else:
             return address
     raise Denied("address_not_approved", reasons[0])
+
+
+def _again(target: Target, approval: Approval, address: str) -> str:
+    """The two commands that put it right."""
+    ip = inner(address)
+    network = ipaddress.ip_network(f"{ip}/{24 if ip.version == 4 else 64}", strict=False)
+    new = f"usvaf homes approve {target.name} --area {approval.areas[0]} --network {network} --by \"YOUR NAME\" --reference ..." if approval.areas else f"usvaf approve {target.name} --network {network}"
+    return f"If that is right: usvaf approve --end {approval.id}, then {new}"
 
 
 def network_for(config: Config, network: Any, moment: dt.datetime | None = None) -> Approval:
@@ -100,7 +139,7 @@ def network_for(config: Config, network: Any, moment: dt.datetime | None = None)
     if stopped(config):
         raise Denied("stopped", "everything is stopped. To go on: usvaf admin go")
     moment = moment or now()
-    for approval in config.approvals:
+    for approval in current(config):
         if "find" in approval.may and approval.starts <= moment < approval.ends and any(network.version == n.version and network.subnet_of(n) for n in approval.networks):
             return approval
     raise Denied("not_approved", f"no valid approval says `find` for {network}")

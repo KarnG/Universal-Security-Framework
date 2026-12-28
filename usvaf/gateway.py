@@ -127,6 +127,13 @@ class Gateway:
     def permit(self, target: Target, depth: str, action: str = "login") -> Approval:
         return policy.permit(self.config, target, action, depth)
 
+    def _ended(self, target: Target) -> bool:
+        """For a program that runs for minutes: was everything stopped, or the approval ended?"""
+        try:
+            return not self.permit(target, "fast", "services")
+        except Denied:
+            return True
+
     def address(self, target: Target, approval: Approval) -> str:
         return policy.address_of(target, approval, self._resolve)
 
@@ -147,7 +154,7 @@ class Gateway:
 
     def link(self, target: Target, address: str, adapter: Adapter, credential: dict, open_ports: frozenset[int] = frozenset()) -> Any:
         if adapter.over == "tool":
-            return connect("tool", Way(target.at, address, 0, adapter, seconds=adapter.calm.get("seconds", 120), options={"_home": self.config.folder, "_open": open_ports, "_stop": lambda: policy.stopped(self.config)}))
+            return connect("tool", Way(target.at, address, 0, adapter, seconds=adapter.calm.get("seconds", 120), options={"_home": self.config.folder, "_open": open_ports, "_stop": lambda: self._ended(target)}))
         port = port_of(target, adapter)
         options = dict(target.options)
         jump = None

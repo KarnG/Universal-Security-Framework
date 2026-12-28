@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from typing import NamedTuple
 
-from usvaf.reach.names import NUMBER, Computers, Look, Names, Question, Some
+from usvaf.reach.names import GIVEN, NUMBER, Computers, Look, Names, Question, Some
 from usvaf.reach.rights import ANY_NUMBER, Gate, matches, names_look
 from usvaf.reach.tables import Row, Tables
 
@@ -111,7 +111,8 @@ class Exports:
 
     def _pattern(self, client: str, server: str) -> tuple[int, int, list[Question], Question | None]:
         c, low = self.computers, client.lower()
-        unknown = Question(f"Do unknown computers get an address in {client}?", client, "client_root")
+        where = "get into your network" if low in EVERY_CLIENT else f"get an address in {client}"
+        unknown = Question(f"Can somebody connect an own computer and {where}? An NFS export trusts every computer {'that gets there' if low in EVERY_CLIENT else 'with such an address'}.", client, "client_root", True)
         if low in EVERY_CLIENT:
             return self._bits(c.order), 0, [], unknown
         try:
@@ -179,6 +180,24 @@ class Logins:
                 self.key_holes.add(computers.find(row["host"]))
         self.homes_from_afar = {computers.find(r["host"]) for r in tables.rows["mount"] if r["at"].startswith(("/home", "/users", "/u/"))}
         self._cache: dict[tuple[str, str], Gate] = {}
+        self.locked = any(names.password["no"].values()) or any(names.password["unknown"].values())       # else nobody asks about it, which saves time
+
+    def knows(self, realm: str) -> Gate:
+        """Who has a password of their own there: a locked account has none."""
+        def decide(look: Look) -> Some:
+            return Some(self.names.real, self.names.all) if GIVEN in look.off else self.names.with_password(realm)
+        return Gate(decide, frozenset({GIVEN}))
+
+    def in_use(self) -> tuple[int, int]:
+        """Accounts with which somebody can begin at all, for certain and perhaps: a password opens them somewhere, or they have a key."""
+        names, state = self.names, self.names.password
+        yes, unknown, no = (self._any(state[word].values()) for word in ("yes", "unknown", "no"))
+        sure, maybe = names.all & ~unknown & ~no | yes, names.all & ~no | yes | unknown
+        for host in self.computers.order if names.all & ~sure else ():
+            keys = self._own_keys(host, next((r["elsewhere"] for r in self.rules[host] if r.get("elsewhere")), ""))
+            sure, maybe = sure | keys.sure & names.at(host).sure, maybe | keys.maybe & names.at(host).maybe
+        unread = [names.who(f"host:{host}", r["account"]) for host in set(self.keys) - set(self.computers.order) for r in self.keys[host]]      # a computer that told nothing about itself
+        return sure, maybe | self._any(unread)
 
     def gate(self, host: str, how: str) -> Gate:
         """`how`: password, key (any key that sshd accepts for the account), self (own password or own key)."""
@@ -188,6 +207,8 @@ class Logins:
             named |= {n for r in self.gates[host] for n in r.get("groups") or ()}
             groups = {ANY_NUMBER} | {g for n in named for r in self.names.order(realm) for g in self._groups_like(r, n)}
             leaves = frozenset(f"leave:{g[0]}/{g[1]}" for g in groups if f"leave:{g[0]}/{g[1]}" in self.names.out)
+            if how == "self" and self.locked:
+                leaves |= {GIVEN}
             self._cache[host, how] = Gate(lambda look: self._decide(host, how, look), leaves, frozenset(groups))
         return self._cache[host, how]
 
@@ -198,11 +219,12 @@ class Logins:
         return [i for g in {*hits, *same} for i in self.names.inside(g)] + [(NUMBER, str(gid)) for g in hits for gid in self.names.gids.get(g, ())]
 
     def _decide(self, host: str, how: str, look: Look) -> Some:
-        known, look = self.names.at(host), names_look(look)
+        known, given = self.names.at(host), GIVEN in look.off
+        look = names_look(look)
         if not self.rules[host] or self.holes[host]:
             why = (self.holes[host] or ["No rules for signing in were read there."])[0]
             return Some(0, known.maybe, (Question(f"Who may sign in on {host}? {why}", host),))
-        parts = [self._sshd(host, row, how, look) for row in self.rules[host]]
+        parts = [self._sshd(host, row, how, look, given) for row in self.rules[host]]
         shells = ~self.names.without_shell(host)
         sure, maybe = known.sure & shells & self._any(p.sure for p in parts), known.maybe & shells & self._any(p.maybe for p in parts)
         after = self._first_match(host, look)
@@ -218,10 +240,10 @@ class Logins:
             out |= bits
         return out
 
-    def _sshd(self, host: str, row: Row, how: str, look: Look) -> Some:
+    def _sshd(self, host: str, row: Row, how: str, look: Look, given: bool = False) -> Some:
         """DenyUsers, AllowUsers, DenyGroups, AllowGroups: whoever is denied stays out, whoever is missing in a list too."""
         names = self.names
-        ways = [self._means(host, row, h) for h in (("password", "own key") if how == "self" else (how,))]
+        ways = [self._means(host, row, h, given) for h in (("own password", "own key") if how == "self" else (how,))]
         sure, maybe, open_ = self._any(w.sure for w in ways), self._any(w.maybe for w in ways), [q for w in ways for q in w.open]
         for field, find in (("users", self._users), ("groups", self._groups)):
             if row.get(f"deny_{field}"):
@@ -232,28 +254,33 @@ class Logins:
                 sure, maybe, open_ = sure & some.sure, maybe & some.maybe, open_ + list(some.open)
         return Some(sure & names.real, maybe, tuple(open_))
 
-    def _means(self, host: str, row: Row, how: str) -> Some:
+    def _means(self, host: str, row: Row, how: str, given: bool = False) -> Some:
         root, names = self.names.by_uid.get(0, 0), self.names
         word = row["root"].lower()
-        if how == "password":
-            some = Some(names.real, names.all) if row["password"] else Some(0, 0)
-            return some if word == "yes" else Some(some.sure & ~root, some.maybe & ~root)
-        some = Some(names.real, names.all) if how == "key" else self._own_keys(host)
+        if how in ("password", "own password"):
+            some = Some(0, 0) if not row["password"] else Some(names.real, names.all) if how == "password" or given or not self.locked else names.with_password(f"host:{host}")
+            return some if word == "yes" else Some(some.sure & ~root, some.maybe & ~root, some.open)
+        some = Some(names.real, names.all) if how == "key" else self._own_keys(host, row.get("elsewhere") or "")
+        if how == "own key" and given:
+            shut = ~names.with_password(f"host:{host}").maybe
+            some = Some(some.sure | names.real & shut, some.maybe | names.all & shut, some.open)
         if not row["key"]:
             return Some(0, 0)
         return some if word in ("yes", "prohibit-password", "without-password") else Some(some.sure & ~root, some.maybe & ~root, some.open)
 
-    def _own_keys(self, host: str) -> Some:
+    def _own_keys(self, host: str, elsewhere: str = "") -> Some:
         rows, realm = self.keys[host], f"host:{host}"
         free = self._any(self.names.who(realm, r["account"]) for r in rows if not r.get("only_from") and not r.get("only_command"))
         bound = self._any(self.names.who(realm, r["account"]) for r in rows if r.get("only_from") and not r.get("only_command"))
         open_, more = [], bound
         if bound & ~free:
             open_.append(Question(f"From where do people sign in on {host}? Some keys are only accepted from a few addresses.", host, "sudo_keys"))
+        if elsewhere:
+            open_, more = [*open_, Question(f"Who can sign in on {host} through {elsewhere}?", host, "sudo_keys")], self.names.all
         if host in self.key_holes or (not rows and not self.keys_read(host)):
             open_, more = [*open_, Question(f"Which keys open accounts on {host}?", host, "sudo_keys")], self.names.all
         elif host in self.homes_from_afar:
-            open_, more = [*open_, Question(f"Can people put a key into their home before they sign in on {host}? The homes come from a server.", host, "sudo_keys")], self.names.all
+            open_, more = [*open_, Question(f"Can people put a key into their home before they sign in on {host}? The homes come from a server.", host, "sudo_keys", True)], self.names.all
         return Some(free & self.names.real, free | more, tuple(open_))
 
     def _users(self, host: str, patterns: list[str], look: Look) -> Some:

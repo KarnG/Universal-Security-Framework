@@ -120,7 +120,7 @@ def test_the_stop_file_and_the_end_of_an_approval_work_in_the_middle(shell, worl
     (world.place / policy.STOP).unlink()
     later = policy.now().replace(year=policy.now().year + 1)
     monkeypatch.setattr(policy, "now", lambda: later)
-    with pytest.raises(Denied, match="not valid now"):
+    with pytest.raises(Denied, match="ended on"):
         shell.ask("accounts", ["getent passwd"])
 
 
@@ -346,7 +346,7 @@ def test_a_server_that_never_finishes_the_handshake(world):
         assert time.monotonic() - begun < 4
 
 
-@pytest.mark.parametrize("change,said", [({"may": "services"}, "login"), ({"found": ["192.0.2.7"]}, "not in the `networks`")])
+@pytest.mark.parametrize("change,said", [({"may": "services"}, "login"), ({"found": ["192.0.2.7"]}, "not in the networks of its approval")])
 def test_without_the_right_approval_nobody_signs_in(world, web, change, said):
     gateway, target = world(WEB, web[0], BASIC, web[1], **change)
     before = len(web[2])
