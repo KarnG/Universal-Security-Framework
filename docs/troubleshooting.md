@@ -24,11 +24,13 @@ imports and open places stay unread, and the report says so.
 | Message | Cause | What to do |
 |---|---|---|
 | `nobody has allowed anything on NAME` | no approval | `usvaf approve NAME` |
-| `the approval for NAME is not valid now` | it ended | write a new one |
+| `the approval ID for NAME ended on DATE` | its time is over, or somebody ended it. A running scan stops then too | `usvaf approve NAME`, as before with `--network`, `--by` and `--reference` |
+| `the approvals were changed and cannot be read any more` | somebody edited `approvals.yaml` during a run, with a slip | the message names the entry. Until it is repaired nothing is allowed |
+| `--days is a number from 1 to 365` | an approval has an end | choose a number in there |
 | `ID already allows this on NAME` | two approvals for the same thing would be unclear | `usvaf approve --end ID`, then the new one |
 | `ID allows the depth standard, not deep` | the approval is narrower than the scan | end it, and approve with `--depth deep` |
-| `NAME leads to ADDRESS, which is not in the networks of ID` | the name leads to an address that nobody approved | check the name service. If the address is right, approve with `--network ADDRESS` |
-| `ADDRESS is this computer itself` | an address that begins with 127 has to be named on purpose | approve with `--network ADDRESS` |
+| `NAME leads to ADDRESS, which is not in the networks of its approval ID` | the name leads to an address that nobody approved | check the name service. If the address is right, use the two commands in the message: end the old approval, make one with `--network` |
+| `ADDRESS is this computer itself` | an address that begins with 127 has to be named on purpose | the two commands in the message |
 | `everything is stopped` | somebody used the stop switch | find out why, then `usvaf admin go` |
 | `ID still allows something on NAME` | you want to remove a system that is approved | `usvaf approve --end ID` first |
 
@@ -42,6 +44,8 @@ imports and open places stay unread, and the report says so.
 | `the certificate of NAME cannot be checked` | it is signed by an authority of your own company | write `ca: /path/to/authority.pem` for that system into `targets.yaml`, or compare and store it with `usvaf doctor` |
 | `NAME did not accept the key of ACCOUNT` | the script for the account was not run, or with another key, or `--from` names another address | run the script again. `/var/log/auth.log` or `journalctl -u ssh` on the server has the reason |
 | `NAME did not accept the ...`, "account" or "token" | a wrong or old password, token or role | store it again. It is not tried twice, so that no account gets locked |
+| `there is a credential LOGIN already` | the name is taken. Nothing was changed | for the same key on one more system `usvaf credential allow LOGIN NAME`, for another key another name, and `--replace` to change the old one |
+| `there we sign in with: ...` | this product does not take this kind of credential | take one of the kinds that the message names. [products.md](products.md) says how to make it |
 | `there is no credential LOGIN for NAME` | the name after `--login` was never stored | `usvaf credential add LOGIN ...` |
 | `the credential LOGIN was not made for NAME` | each credential names its systems | `usvaf credential allow LOGIN NAME` |
 | `the credential LOGIN ended on DATE` | its end came | see below, "Change a key or a password" |
@@ -55,6 +59,7 @@ imports and open places stay unread, and the report says so.
 | Message | Cause | What to do |
 |---|---|---|
 | `NAME port ...`, and then "connection refused" or `no answer` | the service is off, or a firewall stands between | try `ssh` or `curl` from the same computer. For another port: `--port ssh=2222` in `usvaf target add` |
+| `no SSH server answered at ADDRESS port ...` | a wrong address or port, or a firewall | compare the address with `usvaf target list`, then the same as above |
 | `NAME did not answer on any port` | switched off, or a firewall drops everything | the same |
 | `the administrator does not allow this question` | the account on the server is older than your program | write the script with `usvaf admin access` again and run it there |
 | `the script of the scan account is not on the server any more` | somebody deleted `/usr/local/sbin/usvaf-read` | the same |
@@ -62,6 +67,8 @@ imports and open places stay unread, and the report says so.
 | `PROGRAM is not there` | the server lacks it, for example `getfacl` | install it there (package `acl`), or live with "not proved" |
 | `no product knows the class NAME` | a slip in `--class`, or it belongs to a set that is off | the classes are in [products.md](products.md), the sets come with `usvaf admin sets` |
 | `no end after 60 seconds` | a slow or busy system | ask again at a quiet time |
+| `the last report has no open question ...` | the key is from an older report, or the question was settled | `usvaf report` shows the questions of today |
+| `The newest published list of ... is of DATE, and it is here` | its publisher has no newer one | nothing. Fetching it again brings the same |
 | `the list of known holes is not here yet` | Trivy has nothing to compare with | `usvaf admin lists` |
 | `this check did not notice its own planted fault today` | the check does not work on this computer | please report it. It was not used, so it says nothing false |
 | `the program stumbled` | a mistake in the program | please report the name in brackets, never the answer of your system |
@@ -88,13 +95,13 @@ Every credential has an end, and it should be changed when somebody leaves who k
 ```sh
 ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf-2027
 usvaf admin access ubuntu --key-file ~/.ssh/usvaf-2027.pub > make-account.sh
-usvaf credential add check --kind key --for this-computer --for build-a --until 2027-12-31 --user usvaf --key-file ~/.ssh/usvaf-2027
+usvaf credential add check --replace --kind key --for this-computer --until 2027-12-31 --user usvaf --key-file ~/.ssh/usvaf-2027
 usvaf doctor
 ```
 
 1. Run the new `make-account.sh` as root on every server. It replaces the old key, so the old one is worth nothing there from that moment.
-2. `usvaf credential add` with a name that is there replaces it whole. Name **all** its systems again.
-3. The compared keys of the systems are forgotten with it. So `usvaf doctor` asks for each of them once more.
+2. `--replace` puts it in the place of the old one, whole. Name **all** its systems again. Without `--replace` a name that is there is refused.
+3. The compared keys of the systems that you name stay. `usvaf doctor` shows whether everything still fits.
 4. Delete the open key file afterwards. Passwords and tokens go the same way: change them at the product first.
 
 **The passphrase itself.** `usvaf credential passphrase` asks for the old one and twice for the new one. Credentials, compared keys, sealed results and approvals for home directories stay as they are.

@@ -48,11 +48,11 @@ usvaf admin tools
 ## 2. Name the first system
 
 ```sh
-usvaf target add build-a build-a.example --class ubuntu --login check --root
+usvaf target add build-a build-a.example --class ubuntu --login build-check --root
 ```
 
 - `--class` says what it is: `ubuntu`, `debian`, `rhel`, `sles` and so on. All classes are in [products.md](products.md).
-- `--login check` is the name of the credential from step 5. Leave it out for a look from outside only.
+- `--login build-check` is the name of the credential from step 5. Each key gets a name of its own. Leave it out for a look from outside only.
 - `--root` means that some of the listed questions go through `sudo` on the server.
 
 Nothing is asked yet.
@@ -65,20 +65,21 @@ usvaf approve --list
 ```
 
 ```text
-20261225-1     until 2027-03-25 00:00  by Ana Example: login, services on build-a
+20261225-1     valid   until 2027-03-25 00:00  by Ana Example: login, services on build-a
 ```
 
 - `services` is the look at open ports, `login` is signing in and reading settings. Both are the default. Say `--may services` for the first alone.
 - `default-passwords` is never part of the default. It tries the first password that a maker published, see [default-passwords.md](default-passwords.md) before you allow it.
 - `--network` is needed when the system is written as a name: the name may only lead to an address in there. So a changed name service cannot send the scan to a stranger.
-- Without `--days` it holds 30 days, and one year at most. `usvaf approve --end 20261225-1` ends it now. A new approval for the same thing needs that first.
+- Without `--days` it holds 30 days, and one year at most. `usvaf approve --end 20261225-1` ends it now, also for a scan that is running: it stops before its next question. A new approval for the same thing needs that first. The list marks what is over with ENDED.
 - This is a note for you and your auditors. The program does not ask the other person.
 
 ## 4. An account for the scan
 
 ```sh
-ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf
-usvaf admin access ubuntu --key-file ~/.ssh/usvaf.pub --from 127.0.0.1 > make-account.sh
+mkdir -p -m 700 ~/.ssh
+ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf-build
+usvaf admin access ubuntu --key-file ~/.ssh/usvaf-build.pub --from 127.0.0.1 > make-account.sh
 ```
 
 `--from` is the address of your own computer as the server sees it, here 127.0.0.1, because our practice server is the same computer. The key then works from nowhere else.
@@ -90,23 +91,26 @@ sh make-account.sh
 ```
 
 ```text
-Ready. The key can ask 26 questions and do nothing else.
+Ready. The key can ask 29 questions and do nothing else.
 ```
 
 The account has no password. Its key starts one small script, which answers the listed questions and refuses every other line. `sh make-account.sh remove` takes it all away.
+After an update of usvaf write the script again and run it there: a question that the old one does not know is refused, and the report then says "not proved" or "perhaps".
 For storage, databases and other products without such a script, [products.md](products.md) says which account is enough.
 
 ## 5. Store the credential
 
 ```sh
-usvaf credential add check --kind key --for build-a --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf
+usvaf credential add build-check --kind key --for build-a --until 2027-06-30 --user usvaf --key-file ~/.ssh/usvaf-build
 ```
 
 The first time you choose a passphrase with 12 characters or more. Nobody can restore it. Afterwards the private key lies encrypted in `~/.usvaf/vault`, so remove the open one:
 
 ```sh
-rm ~/.ssh/usvaf
+rm ~/.ssh/usvaf-build
 ```
+
+A name that is taken is refused. `usvaf credential allow build-check NAME` lets the same key also open another system, and `--replace` puts a new key in the place of the old one.
 
 ## 6. Is everything ready?
 
@@ -136,6 +140,21 @@ usvaf data add projects --title "the project files" --place build-a:/srv/project
 ```
 
 `--place` is the system and the folder on it. `--may` is who should get in: `group:NAME` or `account:NAME`, more than once if you like. Now the report begins with everybody else who gets in.
+
+The same data on a second server is the same line with the other place. It adds to what is there:
+
+```sh
+usvaf data add projects --place files-1:/srv/projects
+```
+
+Some things no system can tell, for example whether a stranger can get an address in your network. The report then asks you, with a key of 8 signs. Your answer counts from the next scan on:
+
+```sh
+usvaf data answer 3fa1c2d4 no --by "Ana Example"
+usvaf data list
+```
+
+It stands in `~/.usvaf/data.yaml` and in the report with your name and the date, counts for one year, and `forget` in the place of `no` takes it back.
 
 ## 8. See what would be asked
 
@@ -169,8 +188,8 @@ Tell the people who watch your network before you begin: open ports are tried on
 | 0 | nothing found in what was asked |
 | 1 | there are findings |
 | 2 | wrong use, or something is missing. The message says what |
-| 3 | refused: stopped, not approved, or not for this address |
-| 4 | at least one system was not assessed in full. The rest is not the whole truth |
+| 3 | refused, and nothing was asked: stopped, or none of the systems has a valid approval |
+| 4 | at least one system was not assessed in full, or not at all because it had no valid approval. The rest is not the whole truth |
 | 130 | you pressed Ctrl+C |
 
 ## 10. Stop at once
@@ -182,7 +201,7 @@ usvaf admin stop
 ```
 
 It lays the file `~/.usvaf/STOP`. Every run looks for it before each question. What was already sent runs to its end, so a run ends within some seconds.
-The systems that were cut off stand under "NOT ASSESSED", and the exit code is 4. Nothing runs again before `usvaf admin go`.
+The systems that were cut off stand under "NOT ASSESSED", and the exit code is 4. Nothing runs again before `usvaf admin go`: a new scan ends at once with 3.
 
 ## 11. Every week by itself
 
@@ -209,7 +228,7 @@ code=$?
 [ "$code" -le 1 ] || { echo "usvaf ended with $code" >&2; exit "$code"; }
 ```
 
-The line with `--since` writes what is new, what is repaired and who came or left since the run before. In the first week it only says that there is nothing to compare.
+The line with `--since` writes what is new, what is repaired and who came or left. It compares each system with the last run that had it. In the first week it only says that there is nothing to compare.
 For a SIEM or Prometheus add one of the lines from [report.md](report.md#for-a-siem-events) there.
 
 Make it executable with `chmod 700 ~/bin/usvaf-weekly` and run it once by hand. Then choose one of three ways.
@@ -253,7 +272,7 @@ program `wsl.exe`, arguments `-d Ubuntu -- /home/YOU/bin/usvaf-weekly`.
 
 We could not try three things here, for want of a Windows and of a running systemd: the task in Windows, `systemctl` and `loginctl`. Start each once by hand and look for a new folder in `~/.usvaf/results`.
 
-An approval ends. A weekly run after that ends with code 4 and says so, which is why the script passes the code on.
+An approval ends. A weekly run after that ends with code 3, or with 4 when other systems still have one, and says so. That is why the script passes the code on.
 
 ## 12. Update
 
