@@ -128,13 +128,13 @@ def _included(pattern: str, files: dict) -> list[str]:
 
 
 def read_files(raw: str) -> list[dict]:
-    """Rights in the octal form, a blank, the path."""
+    """`f` or `d`, the rights in the octal form, the path."""
     out = []
     for row in lines(raw):
-        fits = re.fullmatch(r"([0-7]{3,4}) (/.*)", row["line"])
+        fits = re.fullmatch(r"([fd]) ([0-7]{3,4}) (/.*)", row["line"])
         if not fits:
             raise Odd("a line that is no file")
-        out.append({"mode": int(fits[1], 8), "path": fits[2]})
+        out.append({"kind": fits[1], "mode": int(fits[2], 8), "path": fits[3]})
     return out
 
 
@@ -711,9 +711,26 @@ def lnx_export_everybody(row, see) -> Judged:
 
 
 def lnx_writable(row, see) -> Judged:
-    return Judged(not row["mode"] & 0o002, f"rights {row['mode']:o}")
+    """In a folder for everybody anybody adds a file or puts another one in its place. The sticky bit stops only the second, so it helps a
+    folder for temporary files of a program, and nothing under /etc or in the search path."""
+    mode, folder = row["mode"], row["kind"] == "d"
+    shared = folder and bool(mode & 0o1000) and row["path"].startswith("/opt/")
+    return Judged(not mode & 0o002 or shared, f"{'folder, ' if folder else ''}rights {mode:o}")
 
 
 def lnx_shadow(row, see) -> Judged:
-    mode = row["mode"]
-    return Judged(row["uid"] == 0 and not mode & 0o027, f"rights {mode:04o}, owner {row['uid']}")
+    """The group may read when it is root, or `shadow` without members."""
+    mode, gid = row["mode"], row["gid"]
+    text = f"rights {mode:04o}, owner {row['uid']}, group {gid}"
+    if row["uid"] != 0 or mode & 0o027:
+        return Judged(False, text)
+    if mode & 0o040 and gid != 0:
+        names = [group for group in see.all("groups") if group["gid"] == gid]
+        if not names or not see.all("accounts"):
+            raise NotProved(f"who is in the group {gid}? It has no name here, or the accounts were not read")
+        inside = [name for group in names for name in group["members"] if name != "root"] + [one["name"] for one in see.all("accounts") if one["gid"] == gid and one["uid"] != 0]
+        if [group["name"] for group in names] != ["shadow"] or inside:
+            return Judged(False, f"{text} ({some(inside or [group['name'] for group in names])})")
+    if row["list"]:
+        raise NotProved("it has an access list besides the usual rights. Who is on it? (getfacl)")
+    return Judged(True, text)

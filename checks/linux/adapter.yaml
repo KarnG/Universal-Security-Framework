@@ -33,7 +33,7 @@ ask:
   mounts:    {ask: "findmnt -J -l -t nfs,nfs4,cifs", as: json, rows: filesystems, none_if: 1}
   folders:   {ask: "ls -ldn <folder>", as: folder, root: true, each: places, most: 500, none_if: No such file or directory}
   lists:     {ask: "getfacl -c -p -n <folder>", as: access_list, root: true, each: places, most: 500, none_if: No such file or directory}
-  writable:  {ask: "find /etc /usr/local/bin /usr/local/sbin /opt -xdev -type f -perm -0002 -printf '%m %p\\n'", as: files, root: true, depth: standard}
+  writable:  {ask: "find /etc /usr/local/bin /usr/local/sbin /opt -xdev '(' -type f -o -type d ')' -perm -0002 -printf '%y %m %p\\n'", as: files, root: true, depth: standard}
   secrets:   {ask: "ls -ln /etc/shadow /etc/gshadow /etc/sudoers", as: folder, root: true}
 
 facts:
@@ -249,26 +249,32 @@ checks:
     object: "{path}"
     class: files.writable
     weight: high
-    says: everybody on this server may change a file that belongs to the system
+    says: everybody on this server may change a file that belongs to the system, or put one into a folder of the system
     want: only its owner may write
-    fix: "Remove the right to write for others: chmod o-w FILE."
+    fix: "Remove the right to write for others: chmod o-w PATH."
     breaks: Programs that write there under another account.
-    confirm: ls -l FILE
+    confirm: ls -ld PATH
     empty: {pass_if: accounts}
     depth: standard
     tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
-    broken_by: {writable: ["", "666 /etc/cron.d/clean-up\n"]}
+    broken_by: {writable: ["", "f 666 /etc/cron.d/clean-up\n"]}
     also:
-      - {what: a file that only its group may change, change: {writable: ["", "664 /etc/cron.d/clean-up\n"]}, want: pass}
+      - {what: a file that only its group may change, change: {writable: ["", "f 664 /etc/cron.d/clean-up\n"]}, want: pass}
+      - {what: a folder of the system, change: {writable: ["", "d 777 /etc/cron.d\n"]}, want: fail}
+      - {what: a folder for temporary files of a program, change: {writable: ["", "d 1777 /opt/practice/tmp\n"]}, want: pass}
   LNX-SHADOW:
     each: secrets
+    from: [groups, accounts]
     object: "{path}"
     class: files.password_hashes
     weight: critical
     says: other people on this server can read or change the file with the passwords or the sudo rules
-    want: no right for others, and nobody but root may write
-    fix: "Set the usual rights: chmod 640 for shadow, 440 for sudoers, owner root."
+    want: no right for others, none for a group but root and shadow, and nobody but root may write
+    fix: "Set the usual rights: chmod 640 for shadow, 440 for sudoers, owner root, group shadow or root. setfacl -b takes an access list away."
     breaks: Nothing that is meant to work.
     confirm: ls -l /etc/shadow /etc/gshadow /etc/sudoers
     tried: {on: Ubuntu 24.04, grade: real, date: 2026-12-25}
     broken_by: {secrets: ["-rw-r----- 1 0 42 1100 Dec 25 09:14 /etc/shadow", "-rw-r--r-- 1 0 42 1100 Dec 25 09:14 /etc/shadow"]}
+    also:
+      - {what: readable for another group, change: {secrets: ["1 0 42 1100", "1 0 2001 1100"]}, want: fail}
+      - {what: an access list, change: {secrets: ["-rw-r----- 1 0 42 1100", "-rw-r-----+ 1 0 42 1100"]}, want: not proved}

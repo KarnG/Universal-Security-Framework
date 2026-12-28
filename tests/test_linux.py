@@ -252,3 +252,22 @@ def test_the_facts_of_an_export_with_several_kinds():
 
 def test_an_export_that_makes_everybody_root_is_never_no_way():
     assert reached(exports=COMMON % ("10.77.0.0/24", "anonuid=0,sec=sys,rw,root_squash,all_squash"))["verdict"] != "none found"
+
+
+# ---- files
+
+
+@pytest.mark.parametrize("line_, want", [("d 777 /etc/cron.d", FAIL), ("d 1777 /etc/profile.d", FAIL), ("d 1777 /usr/local/bin", FAIL), ("d 777 /opt/practice", FAIL), ("d 1777 /opt/practice/tmp", PASS), ("f 666 /opt/practice/run", FAIL)])
+def test_a_folder_that_everybody_may_fill(line_, want):
+    assert said("LNX-WRITABLE", writable=line_ + "\n") == want
+    assert "-type d" in ADAPTER.questions["writable"].line
+
+
+@pytest.mark.parametrize("old, new, want", [
+    ("1 0 42 1100", "1 0 3001 1100", FAIL), ("1 0 42 1100", "1 0 100 1100", NOT_PROVED), ("1 0 42 1100", "1 0 0 1100", PASS), ("-rw-r----- 1 0 42 1100", "---------- 1 0 0 1100", PASS), ("-rw-r----- 1 0 42 1100", "-rw-r-----+ 1 0 42 1100", NOT_PROVED), ("-rw-r----- 1 0 42 1100", "-rw-r-----. 1 0 42 1100", PASS)])
+def test_who_reads_the_password_hashes(old, new, want):
+    assert said("LNX-SHADOW", secrets=HEALTHY["secrets"].replace(old, new)) == want
+
+
+def test_a_person_in_the_group_shadow():
+    assert said("LNX-SHADOW", groups=HEALTHY["groups"].replace("shadow:x:42:", "shadow:x:42:mara")) == FAIL

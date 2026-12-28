@@ -19,6 +19,7 @@ healthy:
     jonas:x:2002:2002::/home/jonas:/bin/bash
   groups: |
     root:x:0:
+    shadow:x:42:
     mara:x:2001:
     jonas:x:2002:
     project-a:x:3001:mara
