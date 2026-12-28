@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
-from tests.test_storage import MOMENT, facts_of
+from tests.test_storage import CHECKS, MOMENT, facts_of
+from usvaf import cases
+from usvaf.judging import functions_of
+from usvaf.manifest import load
 from usvaf.reach import answer
 
 PEOPLE = {"mara": 2001, "jonas": 2002, "dana": 2003, "pavel": 2004, "guest": 2005, "oldboy": 2007}
@@ -113,3 +118,43 @@ def test_lsf_the_administrators():
 def test_lsf_a_group_of_computers_that_nobody_knows_is_a_question():
     said = farm("lsf", "node02", {"host_groups": [("nodes  ", "other  ")]})
     assert "jonas" in " ".join(said["possible"] + said["people"]) and said["questions"], said
+
+
+# ---- further files with programs that Slurm starts
+
+
+def _files(**settings) -> dict[str, dict]:
+    adapter = load(CHECKS / "slurm")
+    raw = adapter.cases["healthy"]["config"]
+    for name, value in settings.items():
+        raw = re.sub(rf"(?m)^{name}(\s*)= .*$", lambda m, n=name, v=value: f"{n}{m[1]}= {v}", raw)
+    return {row["path"]: row for row in functions_of(adapter.source)["read_files"](raw)}
+
+
+def test_slurm_files_that_name_programs_for_root_are_looked_at():
+    assert not any(row["names"] for row in _files().values())
+    assert _files(BurstBufferType="burst_buffer/lua")["/etc/slurm/burst_buffer.lua"]["needed"]
+    assert "InitScript" in _files(NamespaceType="namespace/tmpfs")["/etc/slurm/job_container.conf"]["names"]
+    assert "user_ns_script" in _files(NamespaceType="namespace/linux")["/etc/slurm/namespace.yaml"]["names"]
+    assert _files(NodeFeaturesPlugins="node_features/helpers")["/etc/slurm/helpers.conf"]["names"] == "Helper"
+
+
+def test_slurm_the_helpers_that_the_controller_lists_are_looked_at():
+    lines = "\nNode Features Configuration:\nBootTime                = 300\nFeature                 = a1 Helper=/opt/site/helper.sh\n"
+    adapter = load(CHECKS / "slurm")
+    raw = re.sub(r"(?m)^NodeFeaturesPlugins\s*= .*$", "NodeFeaturesPlugins     = node_features/helpers", adapter.cases["healthy"]["config"])
+    raw = raw.replace("\n\nCgroup Support", "\n" + lines + "\nCgroup Support")
+    found = {row["path"]: row for row in functions_of(adapter.source)["read_files"](raw)}
+    assert found["/opt/site/helper.sh"]["use"] == "root" and "/opt/site" in found and not found["/etc/slurm/helpers.conf"]["names"]
+
+
+@pytest.mark.parametrize("answer,want", [("644 0 0 f /etc/slurm/job_container.conf\n", "not proved"), ("646 0 0 f /etc/slurm/job_container.conf\n", "fail"), (None, "not proved")])
+def test_slurm_programs_that_nobody_saw_are_a_question(answer, want):
+    adapter = load(CHECKS / "slurm")
+    texts = dict(adapter.cases["healthy"])
+    for name in ("config", "files"):
+        if name in texts:
+            texts[name] = re.sub(r"(?m)^NamespaceType(\s*)= .*$", r"NamespaceType\1= namespace/tmpfs", texts[name])
+    texts["stats"] = {**texts["stats"], "/etc/slurm/job_container.conf": answer}
+    functions = functions_of(adapter.source)
+    assert cases.verdict(adapter, functions, "SLURM-WRITABLE", cases.answers_of(adapter, functions, texts)) == want

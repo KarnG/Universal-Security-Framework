@@ -69,22 +69,26 @@ checks:
     broken_by: {config: ["slurm(64030)", "root(0)"]}
   SLURM-KEY:
     each: files
-    from: [stats]
+    from: [stats, config, accounts]
     object: "{path}"
     class: scheduler.key_readable
     weight: critical
-    says: other people can read the key by which the cluster knows its users, so they can be anybody in it, or the password of its accounting
-    want: only the owner may read and write
-    fix: "Take the rights away (chmod 600 FILE), then make a new key on all nodes, because the old one may be known (mungekey --create, or a new slurm.key)."
+    says: other people can read or replace the key by which the cluster knows its users, so they can be anybody in it, or the password of its accounting
+    want: only root, SlurmUser or the account of munge owns, reads and writes it
+    fix: "Give the file to the account of its daemon and take the rights of others away (chown munge FILE or chown slurm FILE, chmod 600 FILE), then make a new key on all nodes, because the old one may be known (mungekey --create, or a new slurm.key)."
     breaks: All daemons need the new key at the same time. Jobs that wait stay, programs that ask Slurm fail meanwhile.
     confirm: ls -lL FILE
     tried: {on: Slurm 25.11.8 and munge 0.5.15, grade: real, date: 2026-12-25}
     broken_by: {stats: ["600 113 113 f /etc/munge/munge.key", "644 113 113 f /etc/munge/munge.key"]}
     also:
       - {what: the password of the database can be read by a group, change: {stats: ["600 64030 64030 f /etc/slurm/slurmdbd.conf", "640 64030 64030 f /etc/slurm/slurmdbd.conf"]}, want: fail}
+      - {what: the key belongs to a person, change: {stats: ["600 113 113 f /etc/munge/munge.key", "600 2001 2001 f /etc/munge/munge.key"]}, want: fail}
+      - {what: the password of the database belongs to a person, change: {stats: ["600 64030 64030 f /etc/slurm/slurmdbd.conf", "600 2001 2001 f /etc/slurm/slurmdbd.conf"]}, want: fail}
+      - {what: the key belongs to SlurmUser, change: {stats: ["600 113 113 f /etc/munge/munge.key", "400 64030 64030 f /etc/munge/munge.key"]}, want: pass}
+      - {what: the key belongs to another account of the system, change: {stats: ["600 113 113 f /etc/munge/munge.key", "600 2 2 f /etc/munge/munge.key"]}, want: not proved}
   SLURM-WRITABLE:
     each: files
-    from: [stats, inside, config]
+    from: [stats, inside, config, accounts]
     object: "{path}"
     class: scheduler.writable
     weight: critical
@@ -97,6 +101,7 @@ checks:
     broken_by: {stats: ["755 0 0 f /etc/slurm/prolog.sh", "775 0 100 f /etc/slurm/prolog.sh"]}
     also:
       - {what: a folder of an ordinary account, change: {stats: ["755 0 0 d /etc/slurm\n", "755 2001 0 d /etc/slurm\n"]}, want: fail}
+      - {what: the folder of the key belongs to a person, change: {stats: ["700 113 113 d /etc/munge\n", "700 2001 2001 d /etc/munge\n"]}, want: fail}
       - {what: one of several scripts in a folder, change: {inside: ["755 0 0 f /etc/slurm/epilog.d/10-clean.sh", "757 0 0 f /etc/slurm/epilog.d/10-clean.sh"]}, want: fail}
       - {what: a script that is not on this computer, change: {stats: ["755 0 0 f /etc/slurm/prolog.sh", ""]}, want: not proved}
   SLURM-REST-ROOT:
