@@ -73,7 +73,8 @@ After learning from half of the kinds, on the other half:
 | harmless files marked "look" | 14.0 % | 15.7 % |
 
 On the half that it learned from it finds 97 to 99 % and names none wrongly, which says only that those gaps are closed. The other half is not a fresh set either:
-the same model wrote both, with the same invented names and often the same sentences about people, and the sums were counted several times during the work. **Expect less on real files**, above all for appraisals.
+the same model wrote both, the half that was read repeats its names and sentences about people from kind to kind, so the other half probably shares them. The names of its kinds were
+known, own examples were written for some of them, and the sums were counted about ten times during the work. **Expect less on real files**, above all for appraisals.
 
 What it still misses or gets wrong, by the count of the other half: notes about a pay negotiation and pay ranges with names (none of 16 found), chats about a colleague's work or pay,
 cost plans by person (only "look"), a password in program code or in a Kubernetes login file (5 of 13 found). It still takes every review of software (36 of 36) for an appraisal and every public
