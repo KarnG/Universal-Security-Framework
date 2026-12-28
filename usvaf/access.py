@@ -11,10 +11,11 @@ import shlex
 from collections.abc import Iterable
 
 from .manifest import Adapter, Question
+from .sudo import HELPER
 from .transports.ssh import BY_THE_ADMINISTRATOR, PREFIX
 from .util import UsvafError
 
-HELPER, ACCOUNT = "/usr/local/sbin/usvaf-read", re.compile(r"[a-z_][a-z0-9_-]{0,30}")
+ACCOUNT = re.compile(r"[a-z_][a-z0-9_-]{0,30}")
 KEY = re.compile(r"(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa|sk-ssh-ed25519@openssh\.com) [A-Za-z0-9+/]+={0,3}")
 
 

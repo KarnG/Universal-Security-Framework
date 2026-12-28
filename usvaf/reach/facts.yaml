@@ -41,6 +41,7 @@ key_login:   # a key that opens an account, by the fingerprint of its public hal
   may: {only_from: list, only_command: text}
 becomes:     # sudo, doas, a set-user-ID shell: `full` when any command may be run
   must: {host: text, who: text, kind: text, as: text, password: yesno, full: yesno, rule: text}
+  may: {perhaps: text}      # not `full`, and nobody knows whether these commands lead there all the same: the question
 job:         # a batch system starts programs as the person, without passing ssh_rule and gate
   must: {scheduler: text, queue: text, everyone: yesno, hosts: list}
   may: {who: list, groups: list}

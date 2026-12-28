@@ -236,10 +236,12 @@ class Sources:
     def _sudo(self) -> None:
         for row in self.rows["becomes"]:
             host = self.computers.find(row["host"])
-            if not row["full"]:
+            if not row["full"] and not row.get("perhaps"):
                 continue
             key = self.repair(f"sudo:{host}:{row['rule'][:200]}", f"Take back or limit the sudo rule \"{row['rule'][:120]}\" on {host}", "Work that is done through this rule.", host)
             who = self.people(f"host:{host}", row["who"], row["kind"], key, asleep=True)
+            if not row["full"]:
+                who = self._only_perhaps(who, Question(f"May {row['who'] or 'everybody'} become {row['as']} on {host}? {row['perhaps']}", host, "sudo_keys"))
             gives: str | Hat = f"root:{host}"
             if row["as"] not in ROOT:
                 gives = self._session(self.names.who(f"host:{host}", row["as"]), host)
@@ -250,6 +252,11 @@ class Sources:
         for host in self.computers.order:
             if not self.was_asked("sudo_keys", host) and not self.was_asked("client_root", host):
                 self._perhaps_root(host, "The sudo rules were not read.")
+
+    @staticmethod
+    def _only_perhaps(who: Gate, question: Question) -> Gate:
+        """The same people, but none of them for certain."""
+        return Gate(lambda look: Some(0, who.under(look).maybe, (question, *who.under(look).open)), who.repairs, who.groups)
 
     def _perhaps_root(self, host: str, why: str) -> None:
         self.join.offer(Offer(host, (self.ask(f"Who can become root on {host}? {why}", host, "client_root"),), f"root:{host}", "client_root", f"becomes root on {host}"))

@@ -44,7 +44,7 @@ facts:
   ssh_rule.user:  {each: sshd_user, from: [matches]}
   key_login:      {each: keys, from: [sshd]}
   key_login.two:  {each: keys2, from: [sshd]}
-  becomes:        {each: sudoers, from: [name, addresses, groups, lookup]}
+  becomes:        {each: sudoers, from: [name, addresses, groups, accounts, lookup]}
   becomes.elsewhere: {each: lookup}
   volume:         {each: exports}
   export:         {each: exports}
@@ -140,20 +140,23 @@ checks:
     broken_by: {sshd: ["authenticationmethods publickey", "authenticationmethods any"]}
   LNX-SUDO-NO-PASSWORD:
     each: sudoers
-    from: [name, addresses]
+    from: [name, addresses, groups, accounts, lookup]
+    excused_by: [groups, accounts, lookup]      # only for Defaults lines that name people
     object: "{who}: {rule}"
     class: account.becomes_root
     weight: high
-    says: an account becomes root without typing a password, so its key or its open session is enough
-    want: a password, or a rule for named commands
-    fix: Remove NOPASSWD from the rule, or name the commands that the job needs.
+    says: an account becomes root, or reads every file as root, without typing a password, so its key or its open session is enough
+    want: a password, or a rule for whole commands that do one thing
+    fix: Remove NOPASSWD, !authenticate or exempt_group, or name the commands that the job needs with all their arguments and without a wildcard.
     breaks: Unattended jobs of this account.
     confirm: sudo -l -U NAME
     empty: na
     tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
     broken_by: {sudoers: ['"authenticate": true', '"authenticate": false']}
     also:
-      - {what: only one harmless command, change: {sudoers: ['"command": "/usr/bin/uptime"', '"command": "/usr/bin/last"']}, want: pass}
+      - {what: only one harmless command, change: {sudoers: ['"command": "/usr/bin/uptime"', '"command": "/usr/bin/systemctl restart nginx"']}, want: pass}
+      - {what: a language, change: {sudoers: ['"command": "/usr/bin/uptime"', '"command": "/usr/bin/python3"']}, want: fail}
+      - {what: a program that nobody here knows, change: {sudoers: ['"command": "/usr/bin/uptime"', '"command": "/opt/practice/tool"']}, want: not proved}
   LNX-SUDO-EVERYBODY:
     each: sudoers
     from: [name, addresses]
@@ -174,14 +177,17 @@ checks:
     object: "{who}: {rule}"
     class: account.sudo_way_out
     weight: medium
-    says: a sudo rule names a program from which one gets a root shell, so it is a rule for everything
-    want: programs that do one thing
-    fix: Replace the program by one without a shell or an editor inside, or use sudoedit for a named file.
+    says: a sudo rule names a program from which one gets a root shell, or reads or writes any file as root, so it is a rule for everything
+    want: whole commands that do one thing, without a wildcard
+    fix: Write the whole command with its arguments and without a wildcard, replace the program by one without a shell or an editor inside, or use sudoedit for one named file.
     breaks: Whoever uses this rule needs the new command.
     confirm: sudo -l -U NAME
     empty: na
     tried: {on: sudo 1.9.15, grade: real, date: 2026-12-25}
     broken_by: {sudoers: ['"/usr/bin/uptime"', '"/usr/bin/vim /etc/motd"']}
+    also:
+      - {what: every program of a folder, change: {sudoers: ['"/usr/bin/uptime"', '"/usr/bin/*"']}, want: fail}
+      - {what: a program that nobody here knows, change: {sudoers: ['"/usr/bin/uptime"', '"/opt/practice/tool"']}, want: not proved}
   LNX-KEY-WEAK:
     each: keys
     object: "{asked_for.name}: {comment} {fingerprint}"

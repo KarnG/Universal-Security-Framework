@@ -1,0 +1,148 @@
+"""Linux: what looks harmless and is not, and its honest twin beside it. The sudo rules went through the real cvtsudoers 1.9.15."""
+
+from __future__ import annotations
+
+import json
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from usvaf import cases
+from usvaf.judging import Bench, functions_of
+from usvaf.manifest import load
+from usvaf.reach import answer
+from usvaf.truth import FAIL, NOT_PROVED, PASS, REAL, Opinion, decide
+
+ADAPTER = load(Path(__file__).resolve().parent.parent / "checks" / "linux")
+FUNCTIONS, HEALTHY = functions_of(ADAPTER.source), ADAPTER.cases["healthy"]
+
+
+def bench(target: dict | None = None, **texts) -> Bench:
+    return Bench(ADAPTER, FUNCTIONS, {**cases.target_of(ADAPTER), **(target or {})}, cases.answers_of(ADAPTER, FUNCTIONS, {**HEALTHY, **texts}))
+
+
+def verdict(check: str, **texts):
+    found = bench(**texts).judge(check)["checks"][check]
+    return decide([Opinion(*one) for one in found["opinions"]], found["gaps"], grade=REAL, empty=ADAPTER.checks[check].get("empty", ""), shown=found["shown"])
+
+
+def said(check: str, **texts) -> str:
+    return verdict(check, **texts).verdict
+
+
+def facts(name: str, **texts) -> list[dict]:
+    return [row for table, row in bench(**texts).judge()["facts"] if table == name]
+
+
+# ---- sudo
+
+
+def rule(command: str, who='{"username": "mara"}', run_as='[{"username": "root"}]', options='[{"authenticate": false}]', defaults='[{"Options": [{"env_reset": true}]}]') -> str:
+    commands = command if command.startswith("[") else json.dumps([{"command": command}])
+    return (f'{{"Defaults": {defaults}, "User_Specs": [{{"User_List": [{who}], "Host_List": [{{"hostname": "ALL"}}], '
+            f'"Cmnd_Specs": [{{"runasusers": {run_as}, "Options": {options}, "Commands": {commands}}}]}}]}}')
+
+
+AS_ROOT = ["/usr/bin/python3", "/usr/bin/python3.12", "/usr/bin/perl", "/usr/bin/vim.tiny", "/usr/bin/vim /etc/motd", "/usr/bin/less /var/log/syslog", "/usr/bin/systemctl", "/usr/bin/apt-get", "/usr/bin/apt-get install *", "/usr/bin/docker",
+           "/usr/bin/docker run *", "/usr/bin/tar", "/usr/bin/tar -cf /backup/*.tar /srv", "/usr/bin/cp", "/usr/bin/tee /srv/*", "/usr/bin/find", "/usr/bin/chmod", "/usr/bin/chown mara /srv/*", "/usr/bin/mount", "/usr/sbin/visudo", "/usr/bin/*", "/usr/bin/",
+           "/usr/bin/py*", "/*/python3", "/usr/bin/passwd", "/usr/bin/passwd *", "/usr/bin/passwd [A-Za-z]*", "/usr/bin/su -", "/usr/bin/su - root", "/bin/bash", '/bin/bash ""', "sudoedit", "sudoedit /etc/*", "sudoedit /etc/sudoers.d/local", "/opt/python/bin/python3"]
+NOBODY_KNOWS = ["/opt/practice/tool", "/home/mara/uptime", "/usr/local/bin/uptime", "/opt/tools/", "/opt/tools/*", "/usr/bin/su - oracle", "/bin/bash /opt/practice/job.sh", "/usr/bin/tar -cf /backup/a.tar /srv", "/usr/bin/systemctl status nginx", "/usr/bin/systemctl restart *",
+                "/usr/bin/docker restart web", "sudoedit /srv/www/*", "^/usr/bin/.*$", "/usr/bin/python3 ^-c.*$", "/usr/bin/tail -f /var/log/../../etc/shadow", "/usr/sbin/dmidecode --dump-bin /etc/practice"]
+FINE = ["/usr/bin/uptime", '/usr/bin/uptime ""', "/usr/bin/systemctl restart nginx", "/usr/bin/systemctl reload nginx postgresql@14-main.service", "/usr/bin/tail -f /var/log/syslog", "/usr/bin/apt-get update", "/usr/sbin/reboot", "sudoedit /etc/motd",
+        "/usr/sbin/dmidecode -t memory", "/usr/bin/journalctl --no-pager -u nginx", "/usr/local/sbin/usvaf-read"]
+
+
+@pytest.mark.parametrize("command", AS_ROOT)
+def test_a_program_that_makes_root(command):
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule(command)) == FAIL
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule(command, options="[]")) == FAIL
+    assert said("LNX-SUDO-EVERYBODY", sudoers=rule(command, '{"username": "ALL"}', options="[]")) == FAIL
+    assert [row["full"] for row in facts("becomes", sudoers=rule(command))] == [True]
+
+
+@pytest.mark.parametrize("command", NOBODY_KNOWS)
+def test_a_command_that_nobody_knows_is_a_question(command):
+    got = verdict("LNX-SUDO-WAY-OUT", sudoers=rule(command))
+    assert got.verdict == NOT_PROVED and got.open[0].endswith(("?", "is root"))
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule(command)) == NOT_PROVED
+    assert [(row["full"], "?" in row["perhaps"]) for row in facts("becomes", sudoers=rule(command))] == [(False, True)]
+
+
+@pytest.mark.parametrize("command", FINE)
+def test_a_command_that_does_one_thing(command):
+    assert {said(check, sudoers=rule(command)) for check in ("LNX-SUDO-NO-PASSWORD", "LNX-SUDO-WAY-OUT")} == {PASS}
+    assert not facts("becomes", sudoers=rule(command))
+
+
+def test_a_program_that_shows_every_file():
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/cat /var/log/*")) == FAIL
+    assert "reads every file" not in verdict("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/cat /var/log/syslog")).open
+
+
+def test_a_library_of_the_caller_makes_every_program_a_way():
+    """Tried with sudo 1.9.15: `sudo LD_PRELOAD=... uptime` runs the library as root."""
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/uptime", options='[{"setenv": true}]')) == FAIL
+    kept = '[{"Options": [{"operation": "list_add", "env_keep": ["%s"]}]}]'
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/uptime", defaults=kept % "LD_PRELOAD")) == FAIL
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/uptime", defaults=kept % "LANG")) == PASS
+
+
+def test_what_an_exclusion_is_worth():
+    """`!` takes a name away and no program: whoever runs everything makes a copy. Only a later `!ALL`, or the same command again, takes it all."""
+    without = '[{"command": "%s"}, {"command": "%s", "negated": true}]'
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule(without % ("ALL", "/usr/bin/su"))) == FAIL
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule(without % ("ALL", "ALL"))) == PASS
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule(without % ("/usr/bin/passwd [A-Za-z]*", "/usr/bin/passwd *root*"))) == NOT_PROVED
+
+
+@pytest.mark.parametrize("run_as, want", [('[{"username": "ALL"}]', FAIL), ('[{"userid": 0}]', FAIL), ('[{"username": "ALL"}, {"username": "root", "negated": true}]', PASS), ('[{"username": "oracle"}]', PASS),
+                                          ('[{"username": ""}]', PASS), ('[{"usergroup": "wheel"}]', NOT_PROVED)])
+def test_whom_a_rule_leads_to(run_as, want):
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule("ALL", run_as=run_as)) == want
+
+
+def line(bound: str = "", option: str = '"authenticate": false') -> str:
+    return '[{%s"Options": [{%s}]}]' % (f'"Binding": [{bound}], ' if bound else "", option)
+
+
+@pytest.mark.parametrize("defaults, want", [
+    (line(), FAIL), (line('{"username": "root"}'), FAIL), (line('{"username": "mara"}'), FAIL), (line('{"username": "jonas"}'), PASS), (line('{"hostname": "practice"}'), FAIL), (line('{"hostname": "other"}'), PASS),
+    (line('{"command": "ALL"}'), FAIL), (line('{"command": "/usr/bin/vim"}'), FAIL), (line('{"command": "/usr/bin/uptime"}'), PASS), (line('{"usergroup": "project-a"}'), FAIL), (line('{"usergroup": "admins"}'), PASS),
+    (line('{"usergroup": "admins"}, {"username": "mara", "negated": true}'), PASS), (line('{"netgroup": "ops"}'), NOT_PROVED), (line(option='"exempt_group": "project-a"'), FAIL), (line(option='"exempt_group": "admins"'), PASS),
+    (line()[:-1] + ", " + line('{"username": "mara"}', '"authenticate": true')[1:], PASS)])
+def test_passwords_switched_off_by_defaults(defaults, want):
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule("ALL", options="[]", defaults=defaults)) == want
+
+
+def test_exempt_group_beats_a_rule_that_asks():
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule("ALL", options='[{"authenticate": true}]', defaults=line(option='"exempt_group": "project-a"'))) == FAIL
+    assert [row["password"] for row in facts("becomes", sudoers=rule("ALL", options="[]", defaults=line('{"username": "root"}')))] == [False]
+
+
+def test_the_rule_of_suse_for_everybody_wants_the_password_of_root():
+    everybody = dict(who='{"username": "ALL"}', run_as='[{"username": "ALL"}]')
+    assert said("LNX-SUDO-EVERYBODY", sudoers=rule("ALL", options="[]", **everybody)) == FAIL
+    assert said("LNX-SUDO-EVERYBODY", sudoers=rule("ALL", options="[]", defaults=line(option='"targetpw": true'), **everybody)) == PASS
+    assert said("LNX-SUDO-EVERYBODY", sudoers=rule("ALL", defaults=line(option='"targetpw": true'), **everybody)) == FAIL
+
+
+# ---- who reaches the data
+
+
+def reached(**texts) -> dict:
+    """Who gets to a folder that belongs to a group in which nobody is. Mara and Jonas sign in with a key."""
+    got, tables = bench(**{"exports": None, "groups": HEALTHY["groups"].replace("project-a:x:3001:mara", "project-a:x:3001:"), "lists": {**HEALTHY["lists"], "/srv/projects/alpha": "user::rwx\ngroup::rwx\nother::---\n"}, **texts}).judge(), defaultdict(list)
+    for table, row in got["facts"]:
+        tables[table].append(row)
+    tables["asked"] = [{"way": way, "about": "practice", "state": "no" if why else "asked", "why": why or None} for way, why in got["ways"].items()]
+    return answer(tables, {"data": [{"id": "alpha", "places": ["practice:/srv/projects/alpha"], "may": ["account:jonas"]}]}, datetime(2026, 12, 25, tzinfo=timezone.utc))["data"][0]
+
+
+def test_a_right_on_a_language_reaches_the_data():
+    closed = reached()
+    assert (closed["people"], closed["verdict"]) == ([], "none found"), closed
+    assert reached(sudoers=rule("/usr/bin/python3"))["people"] == ["mara at practice"]
+    perhaps = reached(sudoers=rule("/opt/practice/tool"))
+    assert (perhaps["people"], perhaps["possible"]) == ([], ["mara at practice"]) and "/opt/practice/tool" in str(perhaps)
