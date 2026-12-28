@@ -45,7 +45,7 @@ def store(place: Path, name: str, top: str, new: list[dict], more: dict | None =
 def add(place: Path, name: str, top: str, key: str, row: dict) -> None:
     now_there = rows(place, name, top)
     if any(old.get(key) == row[key] for old in now_there):
-        raise UsvafError("already_there", f"{row[key]} is already in {name}.yaml. Edit the file, or remove it first")
+        raise UsvafError("already_there", f"{row[key]} is already in {place / name}.yaml. " + ("Take it out first, or choose another name: usvaf target remove " + str(row[key]) if name == "targets" else "Edit the file, or remove it first"))
     store(place, name, top, [*now_there, row])
 
 
@@ -74,6 +74,8 @@ def end(place: Path, which: str) -> None:
 
 
 def approve(place: Path, targets: list[str], may: list[str], days: int, depth: str, reference: str, networks: list[str], by: str, more: dict | None = None) -> dict:
+    if not 1 <= days <= 365:
+        raise UsvafError("days", "--days is a number from 1 to 365")
     today = now().date()
     row: dict[str, Any] = {"id": _free(place, f"{today:%Y%m%d}"), "by": by or getpass.getuser(), "from": today.isoformat(), "until": (today + dt.timedelta(days=days)).isoformat(),
                            "may": may, "depth": depth}
@@ -81,7 +83,7 @@ def approve(place: Path, targets: list[str], may: list[str], days: int, depth: s
     for old in here.approvals:
         same = set(old.targets) & set(targets)
         if same and set(old.may) & set(may) and old.ends > now():
-            raise UsvafError("already_there", f"{old.id} already allows this on {', '.join(sorted(same))}. End it first: usvaf approve --end {old.id}")
+            raise UsvafError("already_there", f"{old.id} already allows this on {', '.join(sorted(same))}, until {old.ends:%Y-%m-%d}. For another one, end it first: usvaf approve --end {old.id}")
     row |= {key: value for key, value in (("targets", targets), ("networks", networks), ("reference", reference)) if value} | (more or {})
     add(place, "approvals", "approvals", "id", row)
     return row

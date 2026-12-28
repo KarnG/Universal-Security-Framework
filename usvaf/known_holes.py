@@ -202,5 +202,14 @@ def _fetch_database(lists: Path, registry: str, tickets: str, name: str) -> None
 
 def old_lists(home: Path) -> str:
     """One line for people when a list is missing or old."""
-    missing = [what for what, made in ages(home) if made is None or now() - made > dt.timedelta(days=3)]
-    return f"The list of {' and of '.join(missing)} is missing or older than three days: usvaf admin lists" if missing else ""
+    limit, missing, said = now() - dt.timedelta(days=3), [], []
+    for (what, made), file in zip(ages(home), (folder(home) / "db" / "metadata.json", folder(home) / "attacked.json"), strict=True):
+        if made is None or made <= limit:
+            fetched = made and dt.datetime.fromtimestamp(file.stat().st_mtime, dt.timezone.utc)
+            if fetched and fetched > limit:         # to fetch it again brings the same one
+                said.append(f"The newest published list of {what} is of {made:%Y-%m-%d}, and it is here.")
+            else:
+                missing.append(what)
+    if missing:
+        said.insert(0, f"The list of {' and of '.join(missing)} is missing or older than three days: usvaf admin lists")
+    return " ".join(said)

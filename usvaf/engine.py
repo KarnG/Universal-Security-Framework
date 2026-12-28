@@ -17,11 +17,11 @@ from . import __version__, cage, known_holes, outside, passwords, policy, reach
 from .audit import AuditLog
 from .config import DEPTHS, SETS, Approval, Config, Target, all_sets
 from .evidence import Evidence
-from .gateway import Gateway, Session
+from .gateway import Gateway, Session, port_of
 from .judging import Judge, about
 from .leaks import homes, open_places
 from .manifest import Adapter, load
-from .transports import NotReached
+from .transports import NotReached, SignInFailed
 from .truth import FAIL, NOT_APPLICABLE, NOT_PROVED, PASS, TO_CONFIRM, Verdict, decide, finding_key
 from .util import Denied, UsvafError, iso, load_yaml, now, plain
 from .vault import Vault
@@ -89,6 +89,15 @@ def about_set(name: str) -> dict:
     return load_yaml(SETS / name / "set.yaml")
 
 
+GENERAL = {"server", "other"}        # for systems that no product of ours knows: they only get the look from outside
+
+
+def known_classes() -> set[str]:
+    """Every word that means something behind --class, also those of sets that are switched off."""
+    ours = {word for adapter in adapters().values() for word in adapter.serves} | {word for product in passwords.published() for word in product.classes}
+    return (ours | {word for name in all_sets() for word in about_set(name)["class"]} | GENERAL) - {"any"}
+
+
 def _set_for(classes: Iterable[str]) -> str:
     """A hint for a target whose class belongs to a set."""
     names = [name for name in all_sets() if set(classes) & set(about_set(name)["class"])]
@@ -128,6 +137,16 @@ class Run:
                 out.append(row)
         return out
 
+    def refused(self, target: Target) -> str:
+        """Why nothing at all may be asked there, or nothing. A file that somebody collected needs no approval."""
+        if not target.at:
+            return ""
+        try:
+            policy.permit(self.config, target, "services")
+        except Denied as error:
+            return error.message if error.code in ("stopped", "not_approved", "approval_over", "approvals_unclear") else ""
+        return ""
+
     def _adapters(self, target: Target) -> list[Adapter]:
         fits = [a for a in self.known.values() if "any" in a.serves or set(a.serves) & set(target.classes)]
         fits = [a for a in fits if (not self.only or a.name in self.only) and (a.over in WITHOUT_LOGIN) == ("any" in a.serves) and (target.file if a.over == "file" else target.at)]
@@ -148,8 +167,14 @@ class Run:
         return result
 
     def _target(self, target: Target) -> Seen:
-        seen = Seen(target)
+        seen, no = Seen(target), self.refused(target)
+        if no:          # one line and no steps, so that nobody thinks something was asked
+            self.say(f"{target.name}: not asked. {no}")
+            self.log.write("refused", run=self.name, target=target.name, outcome="not_approved")
+            seen.parts.append(Part("", "", "not assessed", no))
         for adapter in self._adapters(target):
+            if no and adapter.over != "file":
+                continue
             self.say(f"{target.name}: {adapter.title}")
             part = Part(adapter.name, adapter.title)
             try:
@@ -161,7 +186,7 @@ class Run:
             seen.parts.append(part)
         hint = _set_for(target.classes)
         everything = not self.only or self.only == set(self.known)
-        if not seen.parts or everything and (target.login or hint) and not any(set(a.serves) & set(target.classes) for a in self.known.values()):       # somebody expects more than open ports
+        if not seen.parts or everything and (target.login or hint or not set(target.classes) & known_classes()) and not any(set(a.serves) & set(target.classes) for a in self.known.values()):       # somebody expects more than open ports
             seen.parts.append(Part("", "", "not assessed", f"no product knows the class {', '.join(target.classes)}, so nobody looked inside{hint}"))
         return seen
 
@@ -274,7 +299,14 @@ class Run:
         if not target.login:
             part.state, part.why = "left out", "no credential is named for this target, so only the look from outside was done. Add one with: usvaf credential add"
             return
-        with Judge(adapter) as judge, self.gateway.session(target, adapter, self.depth) as session:
+        try:
+            session = self.gateway.session(target, adapter, self.depth)
+        except SignInFailed as error:
+            port = port_of(target, adapter)
+            if error.code == "no_pin" and not target.via and seen.answers and port not in {row["port"] for row in seen.ports if row["state"] == "open"}:
+                raise NotReached("not_reached", f"nothing answered at {target.at} port {port}: check the address, and that the port is open for this computer") from None
+            raise
+        with Judge(adapter) as judge, session:
             part.broken = judge.self_test()
             answers = self._ask_all(target, adapter, session, judge, part)
             seen.address, seen.key = session.address, session.pin if adapter.over == "ssh" else seen.key
