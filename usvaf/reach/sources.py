@@ -164,7 +164,7 @@ class Sources:
         """Everybody whom a row means, as long as the account is in use. sudo does not ask whether an account was switched off."""
         names, groups = self.names, set()
         if kind != "account":
-            by_name = [(r, who) for r in names.order(realm)] if kind != "number" else []
+            by_name = [*((r, who) for r in names.order(realm)), *names.groups_of(realm, who)] if kind != "number" else []         # `who` may be a SID
             gids = {g for n in by_name for g in names.gids.get(n, ())} | ({int(who)} if kind == "number" and who.isdigit() else set())
             same = [(r, n) for r in names.order(realm) for gid in gids for n in names.named.get((r, gid), ())]
             groups = {i for g in {*by_name, *same} for i in names.inside(g)} | {(NUMBER, str(gid)) for gid in gids} | {ANY_NUMBER}
@@ -325,6 +325,8 @@ class Sources:
             if row["kind"] in HOLDS_FILES and (row["kind"] == "backup" or system not in self.computers.order):
                 self.give((f"ctl:{system}",), "everything", way, f"{text} everything", row)
             hosts |= set(self.computers.order) if row["kind"] not in HOLDS_FILES else {system}
+            for server in self._strange_servers() if row["kind"] not in HOLDS_FILES else ():
+                self.give((f"ctl:{system}",), f"{gives}:{server}", way, f"{text} {server}", row, self.ask(f"Does {system} hold {server} too? Nothing tells what kind of computer it is.", system, way))
         for host in sorted(hosts):
             self.give((f"ctl:{system}",), f"{gives}:{host}", way, f"{text} {host}", row)
         for place in row.get("places") or ():
@@ -332,6 +334,12 @@ class Sources:
                 self.give((f"ctl:{system}",), f"holds:{one}", way, f"{text} {place}", row)
         if not hosts and not row.get("places") and not row.get("everything"):
             self.give((f"ctl:{system}",), "everything", way, text, row, self.ask(f"What does {system} hold? Nobody has listed it.", system, way))
+
+    def _strange_servers(self) -> list[str]:
+        """Names in front of folders of which no answer says what they are: no computer that was asked, and no system that holds files."""
+        known = {*self.computers.order, *(self.computers.find(r["system"]) for part in (self.rows, self.gaps) for n in ("runs", "admin") for r in part[n] if r.get("system"))}
+        named = {self.computers.place(r["place"]).partition(":/")[0] for part in (self.rows, self.gaps) for n in ("rights", "access", "volume") for r in part[n] if ":/" in (r.get("place") or "")}
+        return sorted(named - known)
 
     def _behind(self, place: str) -> list[str]:
         """The place, and what lies there from elsewhere: a folder of a computer may be a folder of a file server that is mounted there."""

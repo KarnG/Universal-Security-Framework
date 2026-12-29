@@ -141,7 +141,19 @@ class Joiner:
             rules = tuple(self.logins.rules[host][:1])
             self.step((EVERYBODY, *self._join(needed)), state, "", f"signs in on {host}" + self._after(needed), rules, (joined(self.logins.gate(host, "self"), needed),))
             for gate, scheduler, row in self.jobs.get(host, ()):
-                self.step((EVERYBODY, *self._join(needed)), state, "job", f"runs a job on {host} through {row['queue']} of {scheduler}", (row,), (joined(gate, needed), *self._submits(scheduler, host, needed)))
+                text = f"runs a job on {host} through {row['queue']} of {scheduler}"
+                self.step((EVERYBODY, *self._join(needed)), state, "job", text, (row,), (joined(gate, needed), *self._submits(scheduler, host, needed)))
+                if self.logins.locked and len(self.cluster[scheduler]) > 1:
+                    self.step((self._inside(scheduler, groups), *self._join(needed)), state, "job", text, (row,), (joined(gate, needed),))
+        return state
+
+    def _inside(self, scheduler: str, groups: frozenset[Group]) -> str:
+        """The state "sits on some computer of this batch system": from there a job can go to all the others, also without a password for them."""
+        state = f"inside:{scheduler}" + "".join(sorted(f"+{r}/{g}" for r, g in groups))
+        if (state, groups) not in self._made:
+            self._made.add((state, groups))
+            for host in sorted(self.cluster[scheduler]):
+                self.step((self.on(host, groups),), state, "job", "")
         return state
 
     def _submits(self, scheduler: str, host: str, groups: frozenset[Group]) -> tuple[Gate, ...]:

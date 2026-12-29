@@ -588,34 +588,35 @@ def play(w: World, person: str, home: str) -> list[Play]:
         world, known, joined, number = todo.pop()
         p = Play(world, person, home, known).run()
         plays.append(p)
-        if home:
+        mine = sorted(n for realm, n in p.has["password"] if not realm) if home else [person]      # somebody from one computer's own list uses the accounts whose passwords turned up
+        if not mine:
             continue
         keep = {k: frozenset(v) for k, v in p.has.items() if k not in ("session", "own")}
-        for new_joined, new_number in _edits(w, p, joined, number):
+        for new_joined, new_number in _edits(w, p, joined, number, bool(home)):
             key = new_joined, new_number, tuple(sorted((k, v) for k, v in ((k, tuple(sorted(map(str, v)))) for k, v in keep.items())))
             if key not in seen:
                 seen.add(key)
-                todo.append((_edited(w, person, new_joined, new_number), keep, new_joined, new_number))
+                todo.append((_edited(w, mine, new_joined, new_number), keep, new_joined, new_number))
     return plays
 
 
-def _edits(w: World, p: Play, joined: frozenset, number: tuple | None):
+def _edits(w: World, p: Play, joined: frozenset, number: tuple | None, home: bool):
     groups = {n for what, n in p.has["edit"] if what == "group"}
     groups = set(w.groups) if "*" in groups else groups & set(w.groups)
     for size in range(1, len(groups) + 1):
         for some in combinations(sorted(groups), size):
             if joined < frozenset(some) or not joined:
                 yield frozenset(some), number
-    if ("number", p.person) in p.has["edit"] and number is None:
+    if not home and ("number", p.person) in p.has["edit"] and number is None:
         uids = {n.uid for n in w.folders.values()} | {u for n in w.folders.values() for u, _ in n.users} | {49999, w.accounts[p.person][0]}
         for uid in uids - {0}:
             for gid in {w.accounts[p.person][1], *(g[0] for g in w.groups.values())}:
                 yield joined, (uid, gid)
 
 
-def _edited(w: World, person: str, joined: frozenset, number: tuple | None) -> World:
-    groups = {g: (gid, sorted({*people, person}) if g in joined else people, inner) for g, (gid, people, inner) in w.groups.items()}
-    return replace(w, groups=groups, accounts={**w.accounts, person: number or w.accounts[person]})
+def _edited(w: World, mine: list[str], joined: frozenset, number: tuple | None) -> World:
+    groups = {g: (gid, sorted({*people, *mine}) if g in joined else people, inner) for g, (gid, people, inner) in w.groups.items()}
+    return replace(w, groups=groups, accounts={**w.accounts, **({mine[0]: number} if number else {})})
 
 
 def truth(w: World, only: str = "") -> dict[str, set[str]]:
@@ -642,7 +643,7 @@ def begins(w: World, name: str, home: str) -> bool:
     mine = entries(w, name, home)
     with_password = any(e not in w.locked and (e[0] or name not in w.disabled) for e in mine)
     p = Play(w, "", "")
-    return with_password or any(account == name and not command and p.same(h, home, name) for h in w.hosts.values() for account, _, _, command in h.keys)
+    return with_password or any(account == name and not command and p.same(h, home, name) and p.awake(h, name) for h in w.hosts.values() for account, _, _, command in h.keys)
 
 
 def if_given(w: World) -> dict[str, set[str]]:

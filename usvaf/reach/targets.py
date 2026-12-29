@@ -253,11 +253,17 @@ class Targets:
         for host, whys in self.unread_mounts.items():
             silent |= {host: why for why, servers in whys if not servers or server in servers}
         bottom = spot.place if self._volume(spot.place) else (volumes or [""])[0]
-        if bottom and silent:
-            self._window(spot, bottom, [bottom], sorted(silent), None, silent)
+        for top in self._tops(spot, bottom) if bottom and silent else ():
+            self._window(spot, top, [top], sorted(silent), None, silent)
         for realm in self.s.maps if bottom else ():
             asking = [h for h in self.s.computers.order if h != server and realm in self.s.names.order(f"host:{h}")]
-            self._window(spot, bottom, [bottom], asking, None, also=(f"maps:{realm}",))
+            for top in self._tops(spot, bottom):
+                self._window(spot, top, [top], asking, None, also=(f"maps:{realm}",))
+
+    def _tops(self, spot: Spot, bottom: str) -> list[str]:
+        """What a computer may have mounted of which nobody told it: the place, or a folder inside, past the rights of the folders above. One folder stands for all with the same rights."""
+        inner = {self._facts(row): place for place, row in sorted(self.nodes.items(), reverse=True) if place != bottom and under(place, bottom)} if spot.want == SEARCH and bottom == spot.place else {}
+        return [bottom, *sorted(inner.values())]
 
     def _chain(self, spot: Spot, top: str) -> list[str]:
         """The folders that somebody passes from a mounted folder. Empty: this mount does not lead there."""
@@ -401,7 +407,7 @@ class Targets:
     def _pass(self, chain: list[str], realm: str, spot: Spot, windows: str = "") -> tuple[list[Gate], Gate | None]:
         """A gate for every folder of the way, and one gate for somebody who may choose the own user number. `windows`: the person comes as a
         Windows account, over the network or at the computer itself. Over NFS a Windows list stays a question, because the server translates names."""
-        gates, folders = [], []
+        gates, folders, unknown = [], [], []
         if windows and any(place in self.lists for place in chain):
             last = chain[-1]
             if last in self.lists:
@@ -419,9 +425,12 @@ class Targets:
                 gates.append(gate)
                 folders.append(folder)
             elif place.rpartition("/")[2] not in SNAPSHOT_NAMES and not self._list_decides(place):
-                gates.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or "nfs"))
-        complete = self.join.numbered and folders and len(folders) == len(gates)
-        return gates, any_number(folders, self.s.names.local(realm[5:])) if complete else None
+                unknown.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or "nfs"))
+                gates.append(unknown[-1])
+        if not self.join.numbered or not folders or len(folders) + len(unknown) != len(gates):
+            return gates, None
+        chosen = any_number(folders, self.s.names.local(realm[5:]))         # somebody who may choose the own number gets past the folders that were read
+        return gates, self._all(chosen, unknown) if unknown else chosen
 
     # ---- over SMB, on the server itself, forged ----
 
