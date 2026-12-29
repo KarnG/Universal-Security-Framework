@@ -428,7 +428,7 @@ class Targets:
                 gates.append(gate)
                 folders.append(folder)
             elif place.rpartition("/")[2] not in SNAPSHOT_NAMES and not self._list_decides(place):
-                unknown.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or "nfs"))
+                unknown.append(self.s.ask(f"Who may {'read' if want == READ else 'enter'} {place}? {self._unread(place)}", place.partition(":")[0], spot.way or ("" if windows == "here" else "nfs")))
                 gates.append(unknown[-1])
         if not self.join.numbered or not folders or len(folders) + len(unknown) != len(gates):
             return gates, None
