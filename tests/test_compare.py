@@ -17,6 +17,7 @@ from usvaf.reach import BROUGHT_BY, answer
 from usvaf.report import change_words, compare, events, metrics, page
 from usvaf.report.change import last_of_each
 from usvaf.report.feeds import EVENTS, FIELDS
+from usvaf.report.page import _proof, _seen
 from usvaf.truth import finding_key
 from usvaf.util import UsvafError
 
@@ -342,3 +343,14 @@ def test_in_an_invented_company_nobody_leaves_because_a_question_was_not_asked(s
         for one in compare(result(1, data=before), result(2, data=after_))["reach"]:
             wrong += [(way, one["id"], row["who"]) for row in one["left"] if row["who"] in truth[one["id"]]]
     assert not wrong
+
+
+@pytest.mark.parametrize(("where", "seen", "shown"), [
+    ("mara: (root) NOPASSWD: /usr/bin/less /var/log/a", "(root) NOPASSWD: /usr/bin/less /var/log/a: one opens a shell", " one opens a shell"), ("tcp/22", "publickey, password", " publickey, password"),
+    ("mara: (root) ALL", "(root) ALL", ""), ("/srv/open for *", "*, sec=sys", " *, sec=sys")])
+def test_the_page_says_nothing_twice(where, seen, shown):
+    assert _seen({"object": where, "seen": seen}) == shown
+
+
+def test_a_step_without_a_proof_of_its_own_shows_no_empty_box():
+    assert _proof({"seen": "", "at": "", "asked": ""}) == "" and "<code>mode 0755" in _proof({"seen": "mode 0755", "at": "a", "asked": "stat"})

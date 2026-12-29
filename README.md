@@ -6,7 +6,7 @@ A read-only security check for a company's own servers, storage, directories and
 2. **What is weak and what lies open**, the worst first, with the repair and what the repair can break.
 3. **What could not be checked.** That stands on top and never counts as fine.
 
-**State: under construction.** Many checks were only tried on makers' examples: see [docs/products.md](docs/products.md).
+**State: first complete version, not yet used in a real company.** Many checks were only tried on makers' examples: see [docs/products.md](docs/products.md).
 
 ## What it never does
 

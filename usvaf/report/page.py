@@ -134,7 +134,7 @@ def _reach(result: dict) -> str:
             out.append(f"<p class=soft>Locked accounts, which nobody can sign in with today. They could reach it too, if somebody gives them a password or key: {_some(data['if_given'])}</p>")
         for number, way in enumerate(data["ways"]):
             out.append(f"<details{'' if number else ' open'}><summary>{t(counted(len(way['people']), 'person', 'people'))}: {t(', '.join(way['people'][:4]))}{' ...' if len(way['people']) > 4 else ''}, in {counted(len(way['steps']), 'step')}</summary><ol>"
-                       + "".join(f"<li>{t(step['text'])}<br><span class=soft>seen: <code>{t(step['seen'], 400)}</code>{' at ' + t(step['at']) if step['at'] else ''}{', asked: <code>' + t(step['asked'], 300) + '</code>' if step['asked'] else ''}</span></li>" for step in way["steps"]) + "</ol></details>")
+                       + "".join(f"<li>{t(step['text'])}{_proof(step)}</li>" for step in way["steps"]) + "</ol></details>")
         if data["questions"]:
             out.append("<details><summary>Answers that are missing</summary><ul>" + "".join(f"<li>{t(q['question'])}<span class=soft>{t(how_to_answer(q))}</span></li>" for q in data["questions"][:15]) + "</ul></details>")
         if data["administrators"]:
@@ -181,9 +181,20 @@ def _belongs(cls: str) -> str:
     return f"<dt>Belongs to</dt><dd class=soft>{t(said)}</dd>" if said else ""
 
 
+def _proof(step: dict) -> str:
+    """Some steps follow from the one before, and there is nothing to show."""
+    if not step["seen"]:
+        return ""
+    return f"<br><span class=soft>seen: <code>{t(step['seen'], 400)}</code>{' at ' + t(step['at']) if step['at'] else ''}{', asked: <code>' + t(step['asked'], 300) + '</code>' if step['asked'] else ''}</span>"
+
+
 def _seen(place: dict) -> str:
-    """What was seen, unless the name of the place says it already."""
-    return "" if place["seen"] in place["object"] else " " + t(place["seen"])
+    """What was seen, without what the name of the place says already."""
+    where, seen = place["object"], place["seen"]
+    if seen in where:
+        return ""
+    again = next((n for n in range(min(len(where), len(seen)), 7, -1) if where.endswith(seen[:n])), 0)
+    return " " + t(seen[again:].lstrip(" :,"))
 
 
 def _homes(result: dict) -> str:
