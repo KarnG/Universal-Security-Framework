@@ -316,6 +316,7 @@ class Names:
         self.builtin: dict[tuple[str, str], str] = {}                     # realm, sid -> the name of a group that every Windows has
         self.gids: dict[Group, set[int]] = defaultdict(set)
         self.named: dict[tuple[str, int], set[str]] = defaultdict(set)    # realm, gid -> group names
+        self.numberless: dict[str, set[str]] = defaultdict(set)          # realm -> groups whose number was lost with the rest of the answer
         self.direct: dict[Group, list] = {}                               # people, inner groups
         self.holes: dict[Group, list[Question]] = defaultdict(list)
         self.out: dict[str, int] = {}                                     # repair -> who it takes out of its group
@@ -424,6 +425,8 @@ class Names:
                 self.sid[row["sid"].upper()] = ("group", *group)
             if row.get("gap"):
                 self.holes[group].append(Question(f"Who is in the group {group[1]}? {row['gap']}", row["at"]))
+                if row.get("gid") is None and not row.get("sid"):
+                    self.numberless[group[0]].add(group[1])
 
     def _members(self) -> None:
         for row in self.tables.rows["member"]:
@@ -647,6 +650,11 @@ class Names:
             maybe = self.all if open_ else sure | self._join(p.maybe for p in parts) | self.no_primary | (self.ghosts if str(gid) in changed else 0)
             if self.no_primary & ~sure and not open_:
                 open_.append(Question("Which first group do accounts have whose group number was not read?", realm))
+            nameless = [(r, n) for r in self.order(realm) for n in sorted(self.numberless.get(r, ())) if not self.gids.get((r, n))]
+            others = self._join(self._swapped(self.members(g, look), realm).maybe for g in nameless)
+            if others & ~maybe:
+                maybe |= others
+                open_.append(Question(f"Which number do these groups have: {', '.join(sorted({n for _, n in nameless})[:5])}? It was not read.", realm))
             self._cache[key] = Some(sure & self.real, maybe, tuple(open_))
         return self._cache[key]
 

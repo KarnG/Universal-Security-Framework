@@ -186,6 +186,7 @@ class Sources:
     def read(self) -> None:
         self._jobs()
         self._sudo()
+        self._two_with_one_name()
         self._changes()
         self._systems()
         self._keys()
@@ -252,6 +253,22 @@ class Sources:
         for host in self.computers.order:
             if not self.was_asked("sudo_keys", host) and not self.was_asked("client_root", host):
                 self._perhaps_root(host, "The sudo rules were not read.")
+
+    def _two_with_one_name(self) -> None:
+        """The computer's own account hides the directory's account of the same name, but many computers take the password of either."""
+        names, root = self.names, self.names.by_uid.get(0, 0)
+        for host in self.computers.order:
+            gate = self.logins.gate(host, "password")
+            for realm in names.order(f"host:{host}")[1:]:
+                for theirs in sorted({t for t, own in names.swaps(host) if t in names.account[realm].values()}):
+                    own = names._join(o for t, o in names.swaps(host) if t == theirs) & ~root
+                    question = Question(f"Does {host} also take the password from {realm} for its own account {', '.join(names.list(theirs))}? The two have different numbers.", host, "sudo_keys", True)
+
+                    def decide(look, theirs=theirs, own=own, gate=gate, question=question) -> Some:
+                        some = gate.under(look)
+                        return Some(0, theirs if some.maybe & own else 0, (question, *some.open))
+                    if own:
+                        self.join.offer(Offer("", (Gate(decide, gate.repairs, gate.groups),), self._session(own, host), "sudo_keys", f"signs in on {host}, which has an account of its own with this name", (), password=True, own=realm))
 
     @staticmethod
     def _only_perhaps(who: Gate, question: Question) -> Gate:

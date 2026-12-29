@@ -221,13 +221,14 @@ class Session:
 class Play:
     """What one person has. Everything is tried again until nothing new turns up."""
 
-    def __init__(self, w: World, person: str, home: str, known: dict[str, set] | None = None, asked_groups: frozenset = frozenset()):
+    def __init__(self, w: World, person: str, home: str, known: dict[str, set] | None = None, asked_groups: frozenset = frozenset(), before: World | None = None):
+        self.before = before or w         # a new number in the directory does not make somebody the owner of another key or password
         self.w, self.person, self.home, self.asked_groups = w, person, home, asked_groups
         self.has: dict[str, set] = {k: set(v) for k, v in (known or {}).items()}
         for kind in ("password", "home", "key", "rules", "root", "disk", "holds", "session", "file", "edit"):
             self.has.setdefault(kind, set())
         self.has["session"] = set()
-        self.has["password"] |= {(realm, name) for realm, name in entries(w, person, home) if (realm, name) not in w.locked and (realm or self.alive(name))}
+        self.has["password"] |= {(realm, name) for realm, name in entries(self.before, person, home) if (realm, name) not in w.locked and (realm or self.alive(name))}
         self.has["own"] = {(home, person)}
 
     def get(self, kind: str, thing) -> None:
@@ -250,10 +251,11 @@ class Play:
             return (*h.local[name], h.name)
         return (*self.w.accounts[name], "") if name in self.w.accounts else None
 
-    def same(self, h: Host, realm: str, name: str) -> bool:
+    def same(self, h: Host, realm: str, name: str, w: World | None = None) -> bool:
         """Is the account `name` of `realm` the one that this computer means by the name?"""
-        here = self.entry(h, name)
-        there = self.w.hosts[realm].local.get(name) if realm else self.w.accounts.get(name)
+        w = w or self.w
+        here = h.local.get(name) or w.accounts.get(name)
+        there = w.hosts[realm].local.get(name) if realm else w.accounts.get(name)
         return here is not None and there is not None and here[0] == there[0]
 
     def groups_in_directory(self, name: str) -> set[str]:
@@ -319,7 +321,7 @@ class Play:
                 if self.same(h, realm, name) and self.lets_in(h, name, "key"):
                     self.enter(h, name, False)
             for account, print_, origin, command in h.keys:
-                mine = self.same(h, *next(iter(self.has["own"]))) and account == self.person
+                mine = account == self.person and self.same(h, *next(iter(self.has["own"])), self.before)
                 if (print_ in self.has["key"] or mine) and not command and self.entry(h, account) and self.lets_in(h, account, "key") and self.near(origin):
                     self.enter(h, account, self.knows(h, account))
 
@@ -369,7 +371,7 @@ class Play:
     def administer(self) -> None:
         for system, who, kind, second in self.w.admins:
             for realm, name in self.has["password"]:
-                if not realm and self.alive(name) and self.means(who, kind, name) and (not second or name == self.person):
+                if not realm and self.alive(name) and self.means(who, kind, name) and (not second or ("", name) in self.has["own"]):
                     self.get("rules", system)
         for system, kind, hosts, places, everything in self.w.systems:
             if system in self.has["root"]:
@@ -586,7 +588,7 @@ def play(w: World, person: str, home: str) -> list[Play]:
     plays, seen, todo = [], set(), [(w, {}, frozenset(), None)]
     while todo:
         world, known, joined, number = todo.pop()
-        p = Play(world, person, home, known).run()
+        p = Play(world, person, home, known, before=w).run()
         plays.append(p)
         mine = sorted(n for realm, n in p.has["password"] if not realm) if home else [person]      # somebody from one computer's own list uses the accounts whose passwords turned up
         if not mine:

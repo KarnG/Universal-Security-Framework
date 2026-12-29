@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from usvaf.reach.doors import Logins
 from usvaf.reach.names import NUMBER, Group, Look, Names, Some
-from usvaf.reach.rights import Gate, matter
+from usvaf.reach.rights import ANY_NUMBER, Gate, matter
 from usvaf.reach.tables import Row
 from usvaf.reach.walk import EVERYBODY, Step
 
@@ -125,6 +125,8 @@ class Joiner:
             return [frozenset()]
         near = {g for gate in gates for g in gate.groups} | {g for h in hosts for g in self.sign(h, "self").groups}
         useful = sorted(near & self.joinable)
+        if ANY_NUMBER in near:         # a number that means nothing here still takes the old first group away, and with it what that group is denied
+            useful += [g for g in sorted(self.joinable - near) if g[0] == NUMBER][:1]
         most = 3 if len(useful) <= 6 else 2 if len(useful) <= 20 else 1
         return [frozenset(c) for n in range(most + 1) for c in combinations(useful, n) if sum(r == NUMBER for r, _ in c) < 2]
 
