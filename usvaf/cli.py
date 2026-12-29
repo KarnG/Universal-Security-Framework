@@ -521,25 +521,31 @@ def _answer(given: argparse.Namespace, home: Path) -> int:
     return 0
 
 
+def _add_data(given: argparse.Namespace, home: Path) -> None:
+    old = setup.load_yaml(home / "data.yaml") if (home / "data.yaml").exists() else {}
+    rows = [dict(row) for row in old.get("data") or ()]
+    row = next((row for row in rows if row["id"] == given.id), None)
+    if row:         # one more place of the same data, or one more name on its list
+        new = [place for place in given.places if place not in row["places"]], [who for who in given.may if who not in row["may"]]
+        if not any(new):
+            raise UsvafError("already_there", f"{given.id} has this place and this list already. Nothing was changed. To take something out, edit {home / 'data.yaml'}")
+        row["places"], row["may"] = [*row["places"], *new[0]], [*row["may"], *new[1]]
+        print(f"{given.id} was there already." + (f" New place: {', '.join(new[0])}." if new[0] else "") + (f" New on its list, so no longer counted as a stranger: {', '.join(new[1])}." if new[1] else ""))
+    elif not given.may:
+        raise UsvafError("nobody", "say who should get in, with --may group:NAME or --may account:NAME. The report then names everybody else")
+    else:
+        rows.append({"id": given.id, **({"title": given.title} if given.title else {}), "places": given.places, "may": given.may})
+    setup.store(home, "data", "data", rows, {key: value for key, value in old.items() if key != "data"})
+
+
 def _data(given: argparse.Namespace, home: Path) -> int:
     if given.what == "answer":
         config.guard(home)
-        return _answer(given, home)
+        with setup.changing(home):
+            return _answer(given, home)
     if given.what == "add":
-        old = setup.load_yaml(home / "data.yaml") if (home / "data.yaml").exists() else {}
-        rows = [dict(row) for row in old.get("data") or ()]
-        row = next((row for row in rows if row["id"] == given.id), None)
-        if row:         # one more place of the same data, or one more name on its list
-            new = [place for place in given.places if place not in row["places"]], [who for who in given.may if who not in row["may"]]
-            if not any(new):
-                raise UsvafError("already_there", f"{given.id} has this place and this list already. Nothing was changed. To take something out, edit {home / 'data.yaml'}")
-            row["places"], row["may"] = [*row["places"], *new[0]], [*row["may"], *new[1]]
-            print(f"{given.id} was there already." + (f" New place: {', '.join(new[0])}." if new[0] else "") + (f" New on its list, so no longer counted as a stranger: {', '.join(new[1])}." if new[1] else ""))
-        elif not given.may:
-            raise UsvafError("nobody", "say who should get in, with --may group:NAME or --may account:NAME. The report then names everybody else")
-        else:
-            rows.append({"id": given.id, **({"title": given.title} if given.title else {}), "places": given.places, "may": given.may})
-        setup.store(home, "data", "data", rows, {key: value for key, value in old.items() if key != "data"})
+        with setup.changing(home):
+            _add_data(given, home)
     for row in config.load(home).data.get("data", ()):
         print(f"{row['id']}: {', '.join(row['places'])}, for {', '.join(row['may'])}")
     for row in config.load(home).data.get("answers", ()):
@@ -650,17 +656,22 @@ def _products(home: Path) -> dict:
 
 def _sets(given: argparse.Namespace, home: Path) -> None:
     config.make(home)
-    before = config.load(home).sets
     if given.on or given.off:
-        after = [name for name in dict.fromkeys([*before, *given.on]) if name not in given.off]
-        if unknown := set(given.off) - set(config.all_sets()):
-            raise UsvafError("unknown_set", f"{sorted(unknown)[0]} is no set of this program. There is: {', '.join(config.all_sets())}")
-        setup.store(home, "sets", "sets", after)
-        open_log(home).write("sets changed", by=getpass.getuser(), detail={"before": list(before), "after": after})
+        with setup.changing(home):
+            _switch(given, home)
     now_on = config.load(home).sets
     for name in config.all_sets():
         about = engine.about_set(name)
         print(f"{name:12} {'on ' if name in now_on else 'off'}  {about['title']}. For targets of the class {' or '.join(about['class'])}")
+
+
+def _switch(given: argparse.Namespace, home: Path) -> None:
+    before = config.load(home).sets
+    after = [name for name in dict.fromkeys([*before, *given.on]) if name not in given.off]
+    if unknown := set(given.off) - set(config.all_sets()):
+        raise UsvafError("unknown_set", f"{sorted(unknown)[0]} is no set of this program. There is: {', '.join(config.all_sets())}")
+    setup.store(home, "sets", "sets", after)
+    open_log(home).write("sets changed", by=getpass.getuser(), detail={"before": list(before), "after": after})
 
 
 def _admin(given: argparse.Namespace, home: Path) -> int:

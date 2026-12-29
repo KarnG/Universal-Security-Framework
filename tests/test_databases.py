@@ -130,7 +130,7 @@ def test_postgresql_ipv6_and_odd_networks():
 APP = '"host": "10.20.0.%", "kind": "set", "user": "app"'
 # What MariaDB 10.11.14 of Ubuntu 24.04 answered just after it was installed by hand, with one program and one administrator added
 MARIADB = {
-    "server": '{"version": "10.11.14-MariaDB-0ubuntu0.24.04.1", "comment": "Ubuntu 24.04", "me": "usvaf@localhost", "bind": "10.20.0.12", "port": 3306, "data": "/var/lib/mysql/", "name": "db2", "require_tls": "OFF", "local_infile": "ON", "tls": "DISABLED", "files": ""}\n',
+    "server": '{"version": "10.11.14-MariaDB-0ubuntu0.24.04.1", "comment": "Ubuntu 24.04", "me": "usvaf@localhost", "bind": "10.20.0.12", "port": 3306, "data": "/var/lib/mysql/", "name": "db2", "require_tls": "OFF", "local_infile": "ON", "tls": "DISABLED", "files": "", "for_everybody": ""}\n',
     "accounts": """{"user": "mariadb.sys", "host": "localhost", "plugin": "mysql_native_password", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "N", "role": "N", "more": []}
 {"user": "root", "host": "localhost", "plugin": "mysql_native_password", "all_tables": "Y", "changes_all": "Y", "files": "Y", "super": "Y", "makes_accounts": "Y", "role": "N", "more": []}
 {"user": "PUBLIC", "host": "", "plugin": "", "all_tables": "N", "changes_all": "N", "files": "N", "super": "N", "makes_accounts": "N", "role": "Y", "more": []}
@@ -197,3 +197,30 @@ def test_mysql_a_list_without_its_end_proves_nothing():
     functions = functions_of(adapter.source)
     texts = {**adapter.cases["healthy"], "passwords": adapter.cases["healthy"]["passwords"].replace('{"end": 1}\n', "")}
     assert cases.verdict(adapter, functions, "MY-NO-PASSWORD", cases.answers_of(adapter, functions, texts)) == "not proved"
+
+
+HELPER = '"helper", "host": "10.20.0.%", "plugin": "mysql_native_password", "all_tables": "N", "changes_all": '
+PUBLIC = '{"user": "PUBLIC", "host": "", "plugin": "", "all_tables": "N", "changes_all": "N", "files": '
+
+
+@pytest.mark.parametrize(("old", "new", "want"), [("", "", "pass"), (PUBLIC + '"N"', PUBLIC + '"Y"', "fail"), (HELPER + '"N"', HELPER + '"Y"', "fail")], ids=["as it was", "FILE for PUBLIC", "INSERT everywhere"])
+def test_mariadb_what_everybody_may_do_counts_for_each_account(old, new, want):
+    adapter = load(CHECKS / "mysql")
+    functions, weak = functions_of(adapter.source), '"super": "N", "makes_accounts": "Y", "role": "Y"'
+    assert weak in MARIADB["accounts"] and old in MARIADB["accounts"]
+    texts = {**MARIADB, "accounts": MARIADB["accounts"].replace(weak, weak.replace('"Y"', '"N"', 1)).replace(old or "nothing", new)}
+    assert cases.verdict(adapter, functions, "MY-ADMIN-FROM-NETWORK", cases.answers_of(adapter, functions, texts)) == want
+
+
+@pytest.mark.parametrize(("roles", "want"), [("`chief`@`%`", "fail"), ("reader@%", "pass"), ("nobody_knows@%", "not proved"), ("a b @@ c,", "not proved")])
+def test_mysql_roles_that_everybody_has(roles, want):
+    first = '{"host": "%", "more": [], "role": "N", "user": "reader"'
+    chief = '{"host": "%", "more": [], "role": "N", "user": "chief", "files": "Y", "super": "Y", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}'
+    locked = '{"host": "%", "kind": "set", "user": "chief", "locked": "Y"}'
+    assert verdict("mysql", "MY-ADMIN-FROM-NETWORK", {"server": ('"for_everybody": ""', f'"for_everybody": "{roles}"'), "accounts": (first, f"{chief}\n{first}"),
+                                                      "passwords": ('{"host": "%", "kind"', f'{locked}\n{{"host": "%", "kind"')}) == want
+
+
+def test_the_questions_read_the_right_to_insert_and_the_roles_of_everybody():
+    adapter = load(CHECKS / "mysql")
+    assert "Insert_priv" in adapter.questions["accounts"].line and "@@mandatory_roles" in adapter.questions["server"].line

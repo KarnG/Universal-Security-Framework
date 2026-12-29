@@ -224,3 +224,23 @@ def test_locked_accounts_are_not_in_the_headline_number():
     line = data_line(ask(facts))
     assert line.startswith("No way found") and "Not counted: 2 locked accounts that could too, if somebody gives them a password or key." in line
     assert data_line(ask(locked("nils", becomes=facts["becomes"]))).startswith("1 person who should not can reach plans. Not counted: 1 locked account")
+
+
+# Each of these numbers once gave a wrong answer: "none found" where somebody gets in, or a way that was missed
+@pytest.mark.parametrize("seed", [364, 4413, 4927, 8898, 12887, 20448, 22783, 23000, 25145, 25372, 25459, 28528, 44282, 44335, 46562, 60962, 78387, 96629, 101626])
+def test_companies_that_were_once_judged_wrong(seed):
+    world = company.some_world(seed)
+    facts, truth = company.facts(world), company.truth(world)
+    cut, _ = company.take_away(facts, random.Random(seed))
+    for data, whole, part in zip(world.data, *(answer(one, company.wanted(world), MOMENT)["data"] for one in (facts, cut)), strict=True):
+        right = truth[data["id"]] - company.on_list(world, data)
+        assert set(whole["people"]) <= right <= set(whole["people"]) | set(whole["possible"])
+        assert not right or part["verdict"] != "none found" or part["asked"] < 14 or part["unread"]
+
+
+@pytest.mark.parametrize("modes", [(0o2770, 0o2775), (0o2775, 0o2770)])
+def test_a_folder_that_was_read_twice_with_different_rights_decides_nothing(modes):
+    facts = small()
+    facts["rights"] = [{**facts["rights"][0], "mode": mode} for mode in modes]
+    told = answer(facts, {"data": [{"id": "d", "title": "D", "owner": "o", "places": [facts["rights"][0]["place"]], "may": []}], "administrators": ["account:root"], "none_here": []}, MOMENT)["data"][0]
+    assert told["verdict"] != "none found" and not told["people"] and any("read twice" in q["question"] for q in told["questions"])

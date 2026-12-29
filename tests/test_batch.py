@@ -158,3 +158,13 @@ def test_slurm_programs_that_nobody_saw_are_a_question(answer, want):
     texts["stats"] = {**texts["stats"], "/etc/slurm/job_container.conf": answer}
     functions = functions_of(adapter.source)
     assert cases.verdict(adapter, functions, "SLURM-WRITABLE", cases.answers_of(adapter, functions, texts)) == want
+
+
+@pytest.mark.parametrize(("line", "paths"), [
+    ("/opt/lsf/check.sh > /tmp/check.log 2>&1", ["/opt", "/opt/lsf", "/opt/lsf/check.sh"]), ("/bin/sh /home/jonas/check.sh", ["/bin", "/bin/sh", "/home", "/home/jonas", "/home/jonas/check.sh"]),
+    ("env LIST=/srv/a.txt /opt/b.sh -x '/srv/c d'", ["/opt", "/opt/b.sh", "/srv", "/srv/a.txt", "/srv/c", "env"])])
+def test_lsf_every_file_in_a_line_of_a_queue_counts(line, paths):
+    adapter = load(CHECKS / "lsf")
+    queues = adapter.cases["healthy"]["queues"].replace("/opt/lsf/scripts/check.sh > /tmp/check.log 2>&1", line)
+    assert line in queues
+    assert sorted(row["path"] for row in functions_of(adapter.source)["read_scripts"](queues)) == paths

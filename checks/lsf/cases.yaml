@@ -132,3 +132,6 @@ healthy:
     /opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc: "755 root 0 d /opt/lsf/10.1/linux3.10-glibc2.17-x86_64/etc"
   script_stats:
     /opt/lsf/scripts/check.sh: "755 root 0 f /opt/lsf/scripts/check.sh"
+    /opt/lsf/scripts: "755 root 0 d /opt/lsf/scripts"
+    /opt/lsf: "755 root 0 d /opt/lsf"
+    /opt: "755 root 0 d /opt"

@@ -79,19 +79,20 @@ def approve(home: Path, vault: Vault, log: AuditLog, target: str, area: str, by:
         raise UsvafError("area", "name one folder that holds the homes of many people, for example /home")
     if not reference.strip():
         raise UsvafError("reference", "say what allows this, for example the rule that people agreed to or the agreement with the works council: --reference")
-    row = setup.approve(home, [target], ["homes"], days, "standard", reference, networks, by, {"areas": [area]})
-    try:
-        from .. import config
+    with setup.changing(home):
+        row = setup.approve(home, [target], ["homes"], days, "standard", reference, networks, by, {"areas": [area]})
+        try:
+            from .. import config
 
-        approval = next(a for a in config.load(home).approvals if a.id == row["id"])
-        many = setup.rows(home, "approvals", "approvals")
-        for old in many:
-            if old["id"] == row["id"]:
-                old["signature"] = vault.owner().sign(PURPOSE, _signed_part(approval))
-        setup.store(home, "approvals", "approvals", many)
-    except BaseException:
-        setup.drop(home, "approvals", "approvals", "id", row["id"])
-        raise
+            approval = next(a for a in config.load(home).approvals if a.id == row["id"])
+            many = setup.rows(home, "approvals", "approvals")
+            for old in many:
+                if old["id"] == row["id"]:
+                    old["signature"] = vault.owner().sign(PURPOSE, _signed_part(approval))
+            setup.store(home, "approvals", "approvals", many)
+        except BaseException:
+            setup.drop(home, "approvals", "approvals", "id", row["id"])
+            raise
     log.write("approved", by=by, approval=row["id"], detail=row)
     return row
 

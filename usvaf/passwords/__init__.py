@@ -203,11 +203,11 @@ def _account(config: Config, target: Target, address: str, places: list[ways.Spo
     """Tries the published passwords of one account. Returns why nothing more may be tried on this target, or "" when it may go on."""
     for pair in pairs:
         with file_lock(ledger.log.path.with_name("tries.lock"), QUEUE):
-            approval = allowed(config, target, attended)
+            policy.still_there(target, approval := allowed(config, target, attended), address)
             spot = _ready(address, target, places, pair, row)
             if row["state"] == ACCEPTED or not spot:
                 return ""
-            approval = allowed(config, target, attended)       # the look before took time, and somebody may have ended it meanwhile
+            policy.still_there(target, approval := allowed(config, target, attended), address)       # the look before took time, and somebody may have ended it meanwhile
             if why := ledger.take(target, address, approval, pair.account, spot, product.name):
                 row["state"], row["note"] = LEFT if not row["tried"] else UNCLEAR, why
                 return ""

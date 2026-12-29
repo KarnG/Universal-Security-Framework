@@ -354,7 +354,9 @@ class Sources:
 
     def _strange_servers(self) -> list[str]:
         """Names in front of folders of which no answer says what they are: no computer that was asked, and no system that holds files."""
-        known = {*self.computers.order, *(self.computers.find(r["system"]) for part in (self.rows, self.gaps) for n in ("runs", "admin") for r in part[n] if r.get("system"))}
+        find, runs, admins = self.computers.find, (*self.rows["runs"], *self.gaps["runs"]), (*self.rows["admin"], *self.gaps["admin"])
+        itself = {find(r["system"]) for r in runs if r.get("system") and find(r["system"]) in {find(h) for h in r.get("hosts") or ()}}         # what holds itself is a computer that serves files
+        known = {*self.computers.order, *({find(r["system"]) for r in (*runs, *admins) if r.get("system")} - itself)}
         named = {self.computers.place(r["place"]).partition(":/")[0] for part in (self.rows, self.gaps) for n in ("rights", "access", "volume") for r in part[n] if ":/" in (r.get("place") or "")}
         return sorted(named - known)
 

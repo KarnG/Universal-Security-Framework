@@ -590,9 +590,9 @@ def play(w: World, person: str, home: str) -> list[Play]:
         world, known, joined, number = todo.pop()
         p = Play(world, person, home, known, before=w).run()
         plays.append(p)
-        mine = sorted(n for realm, n in p.has["password"] if not realm) if home else [person]      # somebody from one computer's own list uses the accounts whose passwords turned up
-        if not mine:
-            continue
+        mine = [person]
+        if home:         # somebody from one computer's own list uses the accounts whose passwords turned up, and a group that names this name counts there too
+            mine = sorted({n for realm, n in p.has["password"] if not realm} | ({person} & set(w.accounts)))
         keep = {k: frozenset(v) for k, v in p.has.items() if k not in ("session", "own")}
         for new_joined, new_number in _edits(w, p, joined, number, bool(home)):
             key = new_joined, new_number, tuple(sorted((k, v) for k, v in ((k, tuple(sorted(map(str, v)))) for k, v in keep.items())))

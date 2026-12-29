@@ -84,6 +84,7 @@ class Session:
 
     def _send(self, question: Question, line: str) -> dict:
         self.approval = self.gateway.permit(self.target, self.depth, self._action)
+        policy.still_there(self.target, self.approval, self.address)
         if self._over:
             return answer("failed", why=self._over)
         time.sleep(max(0.0, self._last + 1 / self._calm["per_second"] - time.monotonic()))

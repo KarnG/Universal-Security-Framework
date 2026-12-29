@@ -1,7 +1,9 @@
 """What somebody meets who uses the program for the first time and only has the guides: each refusal says what to do next."""
 
+import datetime as dt
 import json
 import os
+import re
 import subprocess
 
 import pytest
@@ -98,6 +100,18 @@ def test_a_slip_in_a_word_gets_a_hint(usvaf, capsys, slip, meant):  # noqa: F811
 def test_the_days_of_an_approval(two, days):
     code, said = two("approve", "one", "--by", "Owner", f"--days={days}")
     assert code == 2 and "--days is a number from 1 to 365" in said
+
+
+def test_an_approval_that_has_not_begun_can_be_ended(two, tmp_path):
+    two("target", "add", "later", "192.0.2.9", "--class", "linux")
+    two("approve", "later", "--by", "Owner")
+    path, = tmp_path.rglob("approvals.yaml")
+    which, begins = f"{engine.now():%Y%m%d}-3", engine.now() + dt.timedelta(days=5)
+    text = path.read_text().split(f"- id: {which}")
+    path.write_text(text[0] + f"- id: {which}" + re.sub(r"from: .*", f"from: '{begins:%Y-%m-%d}'", text[1], count=1))
+    assert [line.split()[1] for line in two("approve", "--list")[1].splitlines() if line.startswith(which)] == ["not"]
+    assert two("approve", "--end", which)[0] == 0
+    assert [line.split()[1] for line in two("approve", "--list")[1].splitlines() if line.startswith(which)] == ["ENDED"]
 
 
 def test_an_ended_approval_is_marked_in_the_list(two):

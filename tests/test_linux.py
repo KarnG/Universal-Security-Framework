@@ -89,6 +89,16 @@ def test_a_library_of_the_caller_makes_every_program_a_way():
     assert said("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/uptime", defaults=kept % "LANG")) == PASS
 
 
+@pytest.mark.parametrize(("bound", "option", "want"), [
+    ('{"username": "mara"}', '{"operation": "list_add", "env_keep": ["LD_PRELOAD"]}', FAIL), ('{"command": "/usr/bin/uptime"}', '{"setenv": true}', FAIL), ('{"command": "/usr/bin/"}', '{"setenv": true}', FAIL), ('{"hostname": "ALL"}', '{"setenv": true}', FAIL),
+    ('{"username": "jonas"}', '{"setenv": true}', PASS), ('{"command": "/usr/bin/id"}', '{"setenv": true}', PASS), ('{"username": "mara"}', '{"operation": "list_remove", "env_keep": ["LD_PRELOAD"]}', PASS), ('{"username": "mara"}', '{"setenv": false}', PASS),
+    ('{"username": "jonas", "negated": true}', '{"setenv": true}', NOT_PROVED)])
+def test_a_library_that_only_some_may_bring(bound, option, want):
+    lines = f'[{{"Options": [{{"env_reset": true}}]}}, {{"Binding": [{bound}], "Options": [{option}]}}]'
+    assert said("LNX-SUDO-WAY-OUT", sudoers=rule("/usr/bin/uptime", defaults=lines)) == want
+    assert said("LNX-SUDO-NO-PASSWORD", sudoers=rule("/usr/bin/uptime", defaults=lines)) == want
+
+
 def test_what_an_exclusion_is_worth():
     """`!` takes a name away and no program: whoever runs everything makes a copy. Only a later `!ALL`, or the same command again, takes it all."""
     without = '[{"command": "%s"}, {"command": "%s", "negated": true}]'

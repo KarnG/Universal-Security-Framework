@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from pathlib import PurePosixPath
 
 from usvaf.readers import Odd, lines
 from usvaf.shared import some
@@ -83,12 +84,18 @@ def read_queues(raw: str) -> list[dict]:
 
 
 def read_scripts(raw: str) -> list[dict]:
-    """The same answer, one row for each program that a queue starts before, after or around the jobs of everybody."""
+    """The same answer, one row for each program that a queue starts before, after or around the jobs of everybody, for each further file that its
+    line names, and for the folders above: whoever may write there puts another file in its place. A file that only takes the output is left out."""
     found: dict[str, str] = {}
     for row in read_queues(raw):
         for name in ("PRE_EXEC", "POST_EXEC", "HOST_PRE_EXEC", "HOST_POST_EXEC", "JOB_STARTER"):
             if row.get(name):
-                found.setdefault(row[name].split()[0], f"{name} of {row['queue']}")
+                line = re.sub(r"(?:\d|&)?>{1,2}\s*\S+", " ", row[name])
+                named = [part.rstrip("/") for part in re.findall(r"(?<![\w./$}*-])/[^\s\"';|&<>(),:=]+", line) if not part.startswith("/dev/")]
+                for path in dict.fromkeys([line.split()[0].strip("\"'"), *named]) if line.split() else ():
+                    found.setdefault(path, f"{name} of {row['queue']}")
+                    for above in list(PurePosixPath(path).parents)[:-1] if path.startswith("/") else ():
+                        found.setdefault(str(above), f"a folder above {path}, {name} of {row['queue']}")
     return [{"path": path, "what": what} for path, what in found.items()]
 
 

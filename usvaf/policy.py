@@ -101,6 +101,13 @@ def never(address: str) -> bool:
     return ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved or str(ip) in ("255.255.255.255", "168.63.129.16", "fd00:ec2::254")
 
 
+def still_there(target: Target, approval: Approval, address: str) -> None:
+    """A run stays with the address that it chose. Somebody may take the network of that address out of the approval meanwhile."""
+    ip = inner(address)
+    if approval.networks and not any(ip.version == network.version and ip in network for network in approval.networks):
+        raise Denied("address_not_approved", f"{approval.id} no longer names a network with {address}, the address of {target.name}")
+
+
 def address_of(target: Target, approval: Approval, resolve: Callable[[str], list[str]] = look_up) -> str:
     """The one address that will be used. A name may lead anywhere, so the approval has to name the network it leads to."""
     try:

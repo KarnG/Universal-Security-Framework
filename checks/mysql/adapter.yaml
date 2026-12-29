@@ -19,7 +19,7 @@ account: |
     CREATE VIEW usvaf.passwords AS SELECT User AS user, Host AS host, CASE WHEN plugin = 'auth_socket' THEN 'socket'
       WHEN plugin NOT IN ('caching_sha2_password', 'sha256_password', 'mysql_native_password') THEN 'elsewhere'
       WHEN COALESCE(authentication_string, '') = '' THEN 'none' ELSE 'set' END AS kind, account_locked AS locked FROM mysql.user;
-    GRANT SELECT (User, Host, plugin, Select_priv, Update_priv, File_priv, Super_priv, Create_user_priv) ON mysql.user TO usvaf@localhost;
+    GRANT SELECT (User, Host, plugin, Select_priv, Insert_priv, Update_priv, File_priv, Super_priv, Create_user_priv) ON mysql.user TO usvaf@localhost;
     GRANT SELECT ON mysql.global_grants TO usvaf@localhost;
     GRANT SELECT ON mysql.role_edges TO usvaf@localhost;
     GRANT SELECT ON mysql.component TO usvaf@localhost;
@@ -31,7 +31,7 @@ account: |
       WHEN COALESCE(JSON_VALUE(Priv, '$.plugin'), '') NOT IN ('', 'mysql_native_password', 'mysql_old_password', 'ed25519', 'parsec') THEN 'elsewhere'
       WHEN COALESCE(JSON_VALUE(Priv, '$.authentication_string'), '') = '' THEN 'none' ELSE 'set' END AS kind,
       IF(JSON_VALUE(Priv, '$.account_locked'), 'Y', 'N') AS locked FROM mysql.global_priv;
-    GRANT SELECT (User, Host, plugin, is_role, Select_priv, Update_priv, File_priv, Super_priv, Create_user_priv) ON mysql.user TO usvaf@localhost;
+    GRANT SELECT (User, Host, plugin, is_role, Select_priv, Insert_priv, Update_priv, File_priv, Super_priv, Create_user_priv) ON mysql.user TO usvaf@localhost;
     GRANT SELECT ON mysql.roles_mapping TO usvaf@localhost;
   In both:
     GRANT SELECT ON usvaf.passwords TO usvaf@localhost;
@@ -45,11 +45,11 @@ notes: |
 ask:
   server:
     ask: >-
-      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("version", VERSION(), "comment", @@version_comment, "me", CURRENT_USER(), "bind", IF(@@skip_networking, "none", COALESCE(@@bind_address, "*")), "port", @@port, "data", @@datadir, "name", @@hostname, "require_tls", IF(@@require_secure_transport, "ON", "OFF"), "local_infile", IF(@@local_infile, "ON", "OFF") /*!80000 , "tls", IF(@@ssl_cert = "", "DISABLED", "YES"), "files", COALESCE(@@secure_file_priv, "NULL") */ /*M! , "tls", @@have_ssl, "files", COALESCE(@@secure_file_priv, "") */)'
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("version", VERSION(), "comment", @@version_comment, "me", CURRENT_USER(), "bind", IF(@@skip_networking, "none", COALESCE(@@bind_address, "*")), "port", @@port, "data", @@datadir, "name", @@hostname, "require_tls", IF(@@require_secure_transport, "ON", "OFF"), "local_infile", IF(@@local_infile, "ON", "OFF") /*!80000 , "tls", IF(@@ssl_cert = "", "DISABLED", "YES"), "files", COALESCE(@@secure_file_priv, "NULL"), "for_everybody", @@mandatory_roles */ /*M! , "tls", @@have_ssl, "files", COALESCE(@@secure_file_priv, ""), "for_everybody", "" */)'
     as: json
   accounts:
     ask: >-
-      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("user", User, "host", Host, "plugin", plugin, "all_tables", Select_priv, "changes_all", Update_priv, "files", File_priv, "super", Super_priv, "makes_accounts", Create_user_priv /*!80000 , "role", "N", "more", COALESCE((SELECT JSON_ARRAYAGG(PRIV) FROM mysql.global_grants g WHERE g.USER = u.User AND g.HOST = u.Host), JSON_ARRAY()) */ /*M! , "role", is_role, "more", JSON_ARRAY() */) FROM mysql.user u UNION ALL SELECT JSON_OBJECT("end", 1)'
+      mysql --no-defaults --connect-timeout=10 -NBr -e 'SET SESSION sql_mode=TRADITIONAL; SET SESSION TRANSACTION READ ONLY; SELECT JSON_OBJECT("user", User, "host", Host, "plugin", plugin, "all_tables", Select_priv, "changes_all", IF(Insert_priv = "Y" OR Update_priv = "Y", "Y", "N"), "files", File_priv, "super", Super_priv, "makes_accounts", Create_user_priv /*!80000 , "role", "N", "more", COALESCE((SELECT JSON_ARRAYAGG(PRIV) FROM mysql.global_grants g WHERE g.USER = u.User AND g.HOST = u.Host), JSON_ARRAY()) */ /*M! , "role", is_role, "more", JSON_ARRAY() */) FROM mysql.user u UNION ALL SELECT JSON_OBJECT("end", 1)'
     as: rows
   passwords:
     ask: >-

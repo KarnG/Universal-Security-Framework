@@ -41,12 +41,15 @@ class Targets:
     def __init__(self, sources: Sources):
         self.s, self.join, c = sources, sources.join, sources.computers
         self.nodes: dict[str, Row] = {}
+        self.unread_rights = {c.place(r["place"]): r["gap"] for r in sources.gaps["rights"] if r.get("place")}
         for row in sources.rows["rights"]:
             place = c.place(row["place"])
             old = self.nodes.setdefault(place, row)
-            if self._facts(old) != self._facts(row):
+            if self._facts(old) != self._facts(row):         # nobody knows which of the two is true, so neither decides
                 sources.loose["folders that were read twice with different rights"].add(place)
-        self.unread_rights = {c.place(r["place"]): r["gap"] for r in sources.gaps["rights"] if r.get("place")}
+                self.unread_rights[place] = "It was read twice, with different rights."
+        for place in sources.loose.get("folders that were read twice with different rights", ()):
+            del self.nodes[place]
         self.lists: dict[str, list[Row]] = defaultdict(list)       # Windows access lists
         for row in sorted(sources.rows["access"], key=lambda r: r["order"]):
             self.lists[c.place(row["place"])].append(row)

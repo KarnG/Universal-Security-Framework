@@ -5,16 +5,19 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import getpass
+import os
 import ssl
 import sys
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import yaml
 
 from . import config, policy
 from .config import Config, Target
 from .gateway import PORT
+from .locks import file_lock
 from .transports import NotReached, Way
 from .util import Denied, UsvafError, load_yaml, now, write_private
 from .vault import KINDS, SECRET, Vault
@@ -25,6 +28,24 @@ NOTE = "# Written by usvaf. You can edit it, but the next `usvaf ... add` writes
 def rows(place: Path, name: str, top: str) -> list[dict]:
     path = place / f"{name}.yaml"
     return list((load_yaml(path) or {}).get(top) or []) if path.exists() else []
+
+
+_HELD: set[str] = set()
+
+
+@contextmanager
+def changing(place: Path) -> Iterator[None]:
+    """Reading a list, changing it and writing it back is one step. Two commands at the same moment would otherwise undo each other."""
+    key = os.path.realpath(place)
+    if key in _HELD:         # a step inside a step
+        yield
+        return
+    with file_lock(place / ".changing"):
+        _HELD.add(key)
+        try:
+            yield
+        finally:
+            _HELD.discard(key)
 
 
 def store(place: Path, name: str, top: str, new: list[dict], more: dict | None = None) -> None:
@@ -43,6 +64,11 @@ def store(place: Path, name: str, top: str, new: list[dict], more: dict | None =
 
 
 def add(place: Path, name: str, top: str, key: str, row: dict) -> None:
+    with changing(place):
+        _add(place, name, top, key, row)
+
+
+def _add(place: Path, name: str, top: str, key: str, row: dict) -> None:
     now_there = rows(place, name, top)
     if any(old.get(key) == row[key] for old in now_there):
         raise UsvafError("already_there", f"{row[key]} is already in {place / name}.yaml. " + ("Take it out first, or choose another name: usvaf target remove " + str(row[key]) if name == "targets" else "Edit the file, or remove it first"))
@@ -50,11 +76,12 @@ def add(place: Path, name: str, top: str, key: str, row: dict) -> None:
 
 
 def drop(place: Path, name: str, top: str, key: str, value: str) -> None:
-    now_there = rows(place, name, top)
-    left = [row for row in now_there if row.get(key) != value]
-    if len(left) == len(now_there):
-        raise UsvafError("not_there", f"{value} is not in {name}.yaml")
-    store(place, name, top, left)
+    with changing(place):
+        now_there = rows(place, name, top)
+        left = [row for row in now_there if row.get(key) != value]
+        if len(left) == len(now_there):
+            raise UsvafError("not_there", f"{value} is not in {name}.yaml")
+        store(place, name, top, left)
 
 
 def _free(place: Path, day: str) -> str:
@@ -65,17 +92,26 @@ def _free(place: Path, day: str) -> str:
 
 def end(place: Path, which: str) -> None:
     """An ended approval stays in the file, so the log can still be read."""
-    many = rows(place, "approvals", "approvals")
-    found = [row for row in many if row.get("id") == which]
-    if not found:
-        raise UsvafError("not_there", f"there is no approval {which}")
-    found[0]["until"] = now().isoformat(timespec="seconds")
-    store(place, "approvals", "approvals", many)
+    with changing(place):
+        many = rows(place, "approvals", "approvals")
+        found = [row for row in many if row.get("id") == which]
+        if not found:
+            raise UsvafError("not_there", f"there is no approval {which}")
+        moment = now().replace(microsecond=0)
+        if any(a.id == which and a.starts >= moment for a in config.load(place).approvals):         # it had not begun, so it never will
+            found[0]["from"] = (moment - dt.timedelta(seconds=1)).isoformat()
+        found[0]["until"] = moment.isoformat()
+        store(place, "approvals", "approvals", many)
 
 
 def approve(place: Path, targets: list[str], may: list[str], days: int, depth: str, reference: str, networks: list[str], by: str, more: dict | None = None) -> dict:
     if not 1 <= days <= 365:
         raise UsvafError("days", "--days is a number from 1 to 365")
+    with changing(place):
+        return _approve(place, targets, may, days, depth, reference, networks, by, more)
+
+
+def _approve(place: Path, targets: list[str], may: list[str], days: int, depth: str, reference: str, networks: list[str], by: str, more: dict | None) -> dict:
     today = now().date()
     row: dict[str, Any] = {"id": _free(place, f"{today:%Y%m%d}"), "by": by or getpass.getuser(), "from": today.isoformat(), "until": (today + dt.timedelta(days=days)).isoformat(),
                            "may": may, "depth": depth}

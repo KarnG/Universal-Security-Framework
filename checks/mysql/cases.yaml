@@ -3,7 +3,7 @@ target:
   name: db2
 healthy:
   server: |
-    {"me": "usvaf@localhost", "tls": "YES", "bind": "10.20.0.12", "data": "/var/lib/mysql/", "name": "db2", "port": 3306, "files": "NULL", "comment": "MySQL Community Server - GPL", "version": "8.4.2", "require_tls": "ON", "local_infile": "OFF"}
+    {"me": "usvaf@localhost", "tls": "YES", "bind": "10.20.0.12", "data": "/var/lib/mysql/", "name": "db2", "port": 3306, "files": "NULL", "comment": "MySQL Community Server - GPL", "version": "8.4.2", "require_tls": "ON", "for_everybody": "", "local_infile": "OFF"}
   accounts: |
     {"host": "%", "more": [], "role": "N", "user": "reader", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}
     {"host": "10.20.0.%", "more": [], "role": "N", "user": "app", "files": "N", "super": "N", "plugin": "caching_sha2_password", "all_tables": "N", "changes_all": "N", "makes_accounts": "N"}

@@ -22,6 +22,7 @@ REPAIRED_BY_OTHERS = re.compile(r"ubuntu|debian|\+deb|red hat|\.el\d|suse|enterp
 # Rights of the new kind in MySQL with which an account makes itself administrator, or takes all data at once
 STRONG = {"SYSTEM_VARIABLES_ADMIN", "PERSIST_RO_VARIABLES_ADMIN", "SET_USER_ID", "SET_ANY_DEFINER", "ROLE_ADMIN", "SYSTEM_USER", "CLONE_ADMIN"}
 NO_LIST = {"@", "skip-grants user@skip-grants host"}      # what CURRENT_USER() is after skip-grant-tables: MariaDB, MySQL
+ROLE = re.compile(r"[`'\"]?(?P<name>[^`'\"@,]+)[`'\"]?(?:@[`'\"]?(?P<host>[^`'\"@,]*)[`'\"]?)?")
 HERE = {"localhost", "127.0.0.1", "::1"}
 
 
@@ -53,7 +54,7 @@ def _who(row) -> str:
 
 def _own_rights(row, see) -> set[str]:
     """The rights with which an account rules the whole server, by their names in GRANT."""
-    out = {name for name, field in (("SUPER", "super"), ("FILE", "files"), ("CREATE USER", "makes_accounts"), ("UPDATE on everything", "changes_all")) if _yes(row[field])}
+    out = {name for name, field in (("SUPER", "super"), ("FILE", "files"), ("CREATE USER", "makes_accounts"), ("INSERT or UPDATE on everything", "changes_all")) if _yes(row[field])}
     out |= STRONG & set(row["more"])
     if any(right["holds_accounts"] and right["changes"] for right in see.all("databases") if (right["user"], right["host"]) == (row["user"], row["host"])):
         out.add("changes the list of accounts")
@@ -66,11 +67,21 @@ def _yes(value: str) -> bool:
     return value == "Y"
 
 
+def _for_everybody(see) -> list[tuple[str, str]]:
+    """MariaDB gives every account the rights of PUBLIC, MySQL the roles in mandatory_roles."""
+    public = [(one["user"], one["host"]) for one in see.all("accounts") if one["user"].upper() == "PUBLIC" and one["host"] == "" and _yes(one["role"])]
+    named = see.one("server")["for_everybody"].strip()
+    roles = [ROLE.fullmatch(name.strip()) for name in named.split(",")] if named else []
+    if not all(roles):
+        raise NotProved(f"nobody can read which roles everybody has: {named[:80]}")
+    return public + [(one["name"], one["host"] or "%") for one in roles]
+
+
 def _rights(row, see) -> set[str]:
-    """Its own rights and those of the roles that it may take, and of the roles inside these."""
+    """Its own rights and those of the roles that it may take, of the roles inside these, and of what everybody has."""
     everybody = {(one["user"], one["host"]): one for one in see.all("accounts")}
     taken = [(one["user"], one["host"], one["role"], one["role_host"]) for one in see.all("roles")]
-    out, todo, seen = set(), [(row["user"], row["host"])], set()
+    out, todo, seen = set(), [(row["user"], row["host"]), *_for_everybody(see)], set()
     while todo:
         name = todo.pop()
         if name in seen:

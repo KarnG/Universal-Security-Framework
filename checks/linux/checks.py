@@ -22,7 +22,7 @@ def read_sudoers(raw: str) -> list[dict]:
     """One row for each person and command of each rule, from `cvtsudoers -f json -e`, where every alias is already filled in."""
     try:
         data = json.loads(raw)
-        general, password_lines = _defaults(data.get("Defaults", []))
+        general, password_lines, load_lines = _defaults(data.get("Defaults", []))
         out = []
         for spec in data["User_Specs"]:
             hosts = [_thing(host) for host in spec["Host_List"]]
@@ -37,7 +37,7 @@ def read_sudoers(raw: str) -> list[dict]:
                 for kind, who, no in people:
                     out.append({"who": who, "kind": kind, "negated": no, "hosts": [list(host) for host in hosts], "as": users, "as_groups": groups, "password": "as Defaults say" if option is None else "asked" if option else "not asked", "password_lines": password_lines,
                                 "exempt": general.get("exempt_group") or "", "asks_for": "another" if any(general.get(name) for name in ("targetpw", "rootpw", "runaspw")) else "own", "command": text, "taken": taken,
-                                "loads": bool(options.get("setenv", general.get("setenv")) or general["loads"]), "noexec": bool(options.get("noexec", general.get("noexec"))),
+                                "loads": bool(options.get("setenv", general.get("setenv")) or general["loads"]), "load_lines": [] if options.get("setenv") is False else load_lines, "noexec": bool(options.get("noexec", general.get("noexec"))),
                                 "rule": f"({', '.join(users)}{' : ' + ', '.join(groups) if users == [''] else ''}) {'NOPASSWD: ' if option is False else ''}{text}"})
     except (ValueError, KeyError, TypeError, AttributeError):
         raise Odd("rules in a form that we do not know") from None
@@ -60,25 +60,30 @@ def _run_as(entry: dict) -> str:
     return ("!" if no else "") + SIGN.get(kind, "") + name
 
 
-def _defaults(entries: list[dict]) -> tuple[dict, list[dict]]:
+def _defaults(entries: list[dict]) -> tuple[dict, list[dict], list[dict]]:
     """The settings for everybody, and every line about passwords with those for whom it holds, in the order in which sudo reads them (tried
-    with 1.9.15): lines for all, computers and people as they stand in the file, then those for the account one becomes, then those for a command."""
+    with 1.9.15): lines for all, computers and people as they stand in the file, then those for the account one becomes, then those for a command.
+    Last the lines that let only some people, or only some commands, bring their own libraries."""
     general: dict = {"loads": False}
     lines_: list[tuple[int, dict]] = []
+    loads: list[dict] = []
     for entry in entries:
         bound = [_thing(one) for one in entry.get("Binding", [])]
+        kind = "all" if not bound else "computer" if bound[0][0] in ("hostname", "networkaddr") else "command" if bound[0][0] == "command" else "people"
+        # `Defaults>root` and `Defaults:root` look the same here. sudo never asks root, so a line about root means the account one becomes
+        kind = "target" if kind == "people" and {name for _, name, _ in bound} & {"root", "0"} else kind
         for option in entry.get("Options", []):
             if "authenticate" in option:
-                kind = "all" if not bound else "computer" if bound[0][0] in ("hostname", "networkaddr") else "command" if bound[0][0] == "command" else "people"
-                # `Defaults>root` and `Defaults:root` look the same here. sudo never asks root, so a line about root means the account one becomes
-                kind = "target" if kind == "people" and {name for _, name, _ in bound} & {"root", "0"} else kind
                 lines_.append(({"target": 1, "command": 2}.get(kind, 0), {"for": kind, "bound": [list(one) for one in bound], "asks": bool(option["authenticate"])}))
-            elif not bound and "env_keep" in option:
-                kept = option["env_keep"] if isinstance(option["env_keep"], list) else []
-                general["loads"] |= option.get("operation") != "list_remove" and any(fnmatch.fnmatchcase(name, str(one)) for one in kept for name in ("LD_PRELOAD", "LD_LIBRARY_PATH"))
-            else:
-                general |= {name: value for name, value in option.items() if name != "operation"} if not bound else {}
-    return general, [line for _, line in sorted(lines_, key=lambda one: one[0])]
+                continue
+            kept = option["env_keep"] if isinstance(option.get("env_keep"), list) and option.get("operation") != "list_remove" else []
+            brings = any(fnmatch.fnmatchcase(name, str(one)) for one in kept for name in ("LD_PRELOAD", "LD_LIBRARY_PATH"))
+            if bound and (brings or option.get("setenv") is True):
+                loads.append({"for": kind, "bound": [list(one) for one in bound]})
+            elif not bound:
+                general["loads"] |= brings
+                general |= {name: value for name, value in option.items() if name not in ("operation", "env_keep")}
+    return general, [line for _, line in sorted(lines_, key=lambda one: one[0])], loads
 
 
 SSHD, POLICY = "/etc/ssh/sshd_config", "/etc/crypto-policies/back-ends/opensshserver.config"     # Red Hat includes the second one, which holds ciphers only
@@ -469,12 +474,27 @@ def _root(row) -> bool:
     return out
 
 
-def _power(row, root: bool = True, command: str = "") -> sudo.Power:
+def _brings_libraries(row, command: str, see) -> bool:
+    """Whether the caller of this command may set LD_PRELOAD, through a line for everybody or one that fits these people or this command."""
+    if row["loads"]:
+        return True
+    for line in row["load_lines"]:
+        if any(no for _, _, no in line["bound"]):
+            raise NotProved("a Defaults line lets everybody but some bring their own libraries, and that was not followed")
+        if line["for"] == "command":
+            if any(_within(command, one) or _within(one, command) for _, one, _ in line["bound"]):
+                return True
+        elif _holds_for(line, row, see):
+            return True
+    return False
+
+
+def _power(row, see, root: bool = True, command: str = "") -> sudo.Power:
     """What the command is worth. What a later `!` takes away counts only when it takes the whole command."""
     command = command or row["command"]
     if {"ALL", command} & set(row["taken"]):
         return sudo.Power(sudo.HARMLESS, "")
-    found = sudo.power(command, loads=row["loads"], noexec=row["noexec"], root=root)
+    found = sudo.power(command, loads=_brings_libraries(row, command, see), noexec=row["noexec"], root=root)
     if found.grade == sudo.ROOT and command != "ALL" and sudo.is_password(command) and row["taken"]:
         return sudo.Power(sudo.ASK, "may it set the password of another administrator?")
     return found
@@ -558,7 +578,7 @@ def fact_becomes(row, see) -> list[dict] | None:
         return [{**base, "as": "root", "full": False, "perhaps": str(why)}]
     out = []
     for name in targets:
-        found = _power(row, name == "root")
+        found = _power(row, see, name == "root")
         if found.grade != sudo.HARMLESS:
             out.append({**base, "as": name, "full": found.grade == sudo.ROOT, **({} if found.grade == sudo.ROOT else {"perhaps": f"The rule {base['rule'][:120]}: {found.why}"})})
     return out
@@ -711,12 +731,12 @@ def _judged(row, found: sudo.Power, bad: tuple[str, ...]) -> Judged:
 def lnx_sudo_no_password(row, see) -> Judged | None:
     if not _concerns(row, see):
         return None
-    if _power(row).grade == sudo.HARMLESS:
+    if _power(row, see).grade == sudo.HARMLESS:
         return Judged(True, row["rule"])
     free = _free(row, see)
     if not free or not _root(row):
         return Judged(True, row["rule"])
-    found = [_power(row, command=command) for command in free]
+    found = [_power(row, see, command=command) for command in free]
     worst = min(found, key=lambda one: (sudo.ROOT, sudo.READS, sudo.ASK, sudo.HARMLESS).index(one.grade))
     return _judged(row, worst, (sudo.ROOT, sudo.READS))
 
@@ -724,14 +744,14 @@ def lnx_sudo_no_password(row, see) -> Judged | None:
 def lnx_sudo_way_out(row, see) -> Judged | None:
     if row["command"] == "ALL" or not _concerns(row, see):
         return None
-    found = _power(row)
+    found = _power(row, see)
     return Judged(True, row["rule"]) if found.grade == sudo.HARMLESS or not _root(row) else _judged(row, found, (sudo.ROOT, sudo.READS))
 
 
 def lnx_sudo_everybody(row, see) -> Judged | None:
     if not _concerns(row, see):
         return None
-    good = row["who"] != "ALL" or _power(row).grade != sudo.ROOT or not _root(row) or (row["asks_for"] == "another" and not _free(row, see))
+    good = row["who"] != "ALL" or _power(row, see).grade != sudo.ROOT or not _root(row) or (row["asks_for"] == "another" and not _free(row, see))
     return Judged(good, f"{_who(row)}: {row['rule']}")
 
 

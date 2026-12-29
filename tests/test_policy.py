@@ -1,12 +1,19 @@
 """Configuration and approvals: whatever is unclear, unknown, too wide or over is refused."""
 
 import datetime as dt
+import ipaddress
 import os
+import subprocess
+import sys
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from usvaf import config, policy
+from usvaf import config, policy, setup
 from usvaf.util import Denied, UsvafError
+
+ROOT = Path(__file__).resolve().parents[1]
 
 NOW = dt.datetime(2026, 12, 25, 12, tzinfo=dt.timezone.utc)
 TARGETS = "targets:\n  - {name: web1, classes: [ubuntu], at: 192.0.2.10}\n  - {name: press, classes: [plc], at: 192.0.2.99, tags: [ot]}\n"
@@ -196,3 +203,25 @@ def test_an_answer_of_the_owner_has_a_name_and_a_date(home, answers, ok):
     else:
         with pytest.raises(UsvafError):
             home(data=f"answers: {answers}\n")
+
+
+def test_a_run_stays_out_of_a_network_that_was_taken_away(home):
+    settings = home()
+    approval, target = settings.approvals[0], next(iter(settings.targets.values()))
+    narrow = replace(approval, networks=(ipaddress.ip_network("10.9.0.0/24"),))
+    policy.still_there(target, replace(approval, networks=()), "192.0.2.5")
+    policy.still_there(target, narrow, "10.9.0.7")
+    with pytest.raises(Denied, match="no longer names a network"):
+        policy.still_there(target, narrow, "192.0.2.5")
+
+
+def test_two_commands_at_the_same_moment_do_not_undo_each_other(home):
+    place = home().folder
+    before = len(setup.rows(place, "approvals", "approvals"))
+    which = setup.rows(place, "approvals", "approvals")[0]["id"]
+    work = "import sys; from pathlib import Path; from usvaf import setup; place = Path(sys.argv[1]); " \
+           "[setup.add(place, 'targets', 'targets', 'name', {'name': f'{sys.argv[2]}{n}', 'classes': ['linux'], 'at': '192.0.2.9'}) for n in range(12)]; sys.argv[2] == 'a' and setup.end(place, sys.argv[3])"
+    many = [subprocess.Popen([sys.executable, "-c", work, str(place), name, str(which)], cwd=ROOT) for name in "abc"]
+    assert [one.wait(60) for one in many] == [0, 0, 0]
+    assert sum(row["name"][0] in "abc" and row["name"][1:].isdigit() for row in setup.rows(place, "targets", "targets")) == 36
+    assert len(setup.rows(place, "approvals", "approvals")) == before
