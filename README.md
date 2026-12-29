@@ -6,13 +6,13 @@ A read-only security check for a company's own servers, storage, directories and
 2. **What is weak and what lies open**, the worst first, with the repair and what the repair can break.
 3. **What could not be checked.** That stands on top and never counts as fine.
 
-**State: first complete version, not yet used in a real company.** Many checks were only tried on makers' examples: see [docs/products.md](docs/products.md).
+**State: first version, never used in a company.** Many checks only met makers' examples: see [products](docs/products.md).
 
 ## What it never does
 
 - It changes nothing, tries no exploits and guesses no passwords ([one exception](docs/default-passwords.md), if approved). `usvaf admin questions` prints every line it may send.
 - It asks nothing without an approval, and signs in nowhere before you compared the system's key.
-- It tells nobody about your systems.
+- It tells nobody of your systems.
 - It never says "secure". A pass means: at this moment, for this question, on this system.
 
 Only check systems whose owner has allowed it in writing.
@@ -28,7 +28,7 @@ Linux, or Windows with WSL, and Python 3.10 or newer. As yourself, not as root:
 ## A first scan in ten minutes
 
 Your own computer comes first. It needs an SSH server (`sudo apt install openssh-server`). 127.23.0.1 is the computer itself:
-127.0.0.1 would also show services that nobody else can reach. Name a folder and group of your own. A look without login: [open places](docs/open-places.md).
+127.0.0.1 would also show services that nobody else can reach. Name your own folder and group. A look without login: [open places](docs/open-places.md).
 
     mkdir -p -m 700 ~/.ssh
     ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/usvaf
